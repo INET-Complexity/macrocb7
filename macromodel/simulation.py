@@ -259,9 +259,17 @@ class Simulation:
             )
             logging.info("Country: %s", country.country_name)
             country.initialisation_phase(exchange_rate_usd_to_lcu=exchange_rate)
+
+            # Central economic forecasts and firm specific forecast
             country.estimation_phase()
+
+            # Firms and individuals make strategic decisions
             country.target_setting_phase()
+
+            # Labour Market
             country.clear_labour_market()
+
+            # Agents refine their expectations and set further targets in responses to changes in unemployment
             country.update_planning_metrics()
 
         if self.regional_aggregator:
@@ -270,31 +278,28 @@ class Simulation:
 
         for ind, country in enumerate(self.countries.values()):
 
-            # Clearing the housing and the credit market
             logging.info("Clearing the housing and the credit market")
+
+            # House market
             country.prepare_housing_market_clearing()
             country.clear_housing_market()
+
+            # Credit market
             country.prepare_credit_market_clearing()
             country.clear_credit_market()
+
+            # House and credit process
             country.process_housing_market_clearing()
             country.process_credit_market_clearing()
 
-            # Prepare goods market clearing
+            # Prepare country's goods market clearing
             logging.info("Prepare goods market clearing")
             country.prepare_goods_market_clearing()
 
-        # Prepare goods market clearing
-        logging.info("Prepare goods market clearing (ROW)")
 
-        # Prepare goods market clearing
-        aggregate_country_production_index = self.production_price_index
-        total_real_production = self.total_real_production
-        if total_real_production > 0:
-            self.aggregate_country_price_index = self.aggregate_nominal_production / total_real_production
-        self.rest_of_the_world.update_planning_metrics(
-            aggregate_country_production_index=aggregate_country_production_index,
-            aggregate_country_price_index=self.aggregate_country_price_index,
-        )
+        # Prepare goods market clearing (ROW)
+        logging.info("Prepare goods market clearing (ROW)")
+        self.row_prepare_goods_market_clearing()
 
         logging.info("Clearing the goods market")
         # Clearing the goods market
@@ -309,8 +314,18 @@ class Simulation:
             country.update_realised_metrics()
             country.update_population_structure()
 
-        # Next month
+        # Next quarter
         self.timestep.step()
+
+    def row_prepare_goods_market_clearing(self):
+        aggregate_country_production_index = self.production_price_index
+        total_real_production = self.total_real_production
+        if total_real_production > 0:
+            self.aggregate_country_price_index = self.aggregate_nominal_production / total_real_production
+        self.rest_of_the_world.update_planning_metrics(
+            aggregate_country_production_index=aggregate_country_production_index,
+            aggregate_country_price_index=self.aggregate_country_price_index,
+        )
 
     @property
     def aggregate_nominal_production(self) -> float:

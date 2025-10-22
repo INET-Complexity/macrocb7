@@ -477,6 +477,21 @@ class Country:
         Updates production targets, wage offers, and reservation wages based
         on current conditions and expectations.
         """
+        self.firms_targets()
+
+        self.individuals_target()
+
+    def individuals_target(self):
+        # Individuals set reservation wages
+        self.individuals.ts.reservation_wages.append(
+            self.individuals.compute_reservation_wages(
+                unemployment_benefits_by_individual=self.central_government.ts.current(
+                    "unemployment_benefits_by_individual"
+                )[0],
+            )
+        )
+
+    def firms_targets(self):
         # Firms set production targets
         self.firms.set_targets(
             bank_overdraft_rate_on_firm_deposits=self.banks.ts.current("overdraft_rate_on_firm_deposits"),
@@ -500,22 +515,15 @@ class Country:
         )
         """
 
-        # Individuals set reservation wages
-        self.individuals.ts.reservation_wages.append(
-            self.individuals.compute_reservation_wages(
-                unemployment_benefits_by_individual=self.central_government.ts.current(
-                    "unemployment_benefits_by_individual"
-                )[0],
-            )
-        )
-
     def clear_labour_market(self) -> None:
         """Execute labor market clearing.
 
-        Matches job seekers with vacancies and determines employment
+        Matches jobseekers with vacancies and determines employment
         and wages through the labor market mechanism.
         """
         logging.info("Clearing labour market for %s", self.country_name)
+
+        # PolednaLabourMarketClearer
         labour_costs = self.labour_market.clear(
             firms=self.firms,
             households=self.households,
@@ -529,38 +537,40 @@ class Country:
         Computes expected profits, asset values, benefits, and other metrics
         used by agents in their planning decisions.
         """
-        # Firms estimate profits
-        self.firms.ts.expected_profits.append(
-            self.firms.compute_estimated_profits(
-                estimated_growth=self.economy.ts.current("estimated_growth")[0],
-                estimated_inflation=self.economy.ts.current("estimated_ppi_inflation")[0],
-            )
-        )
 
-        # Banks estimate profits
-        self.banks.ts.expected_profits.append(
-            self.banks.compute_estimated_profits(
-                estimated_growth=self.economy.ts.current("estimated_growth")[0],
-                estimated_inflation=self.economy.ts.current("estimated_ppi_inflation")[0],
-            )
-        )
+        # Firms estimate profits based on estimated growth and estimated producer price index (PPI) inflation
+        self.firms_expectations()
 
-        # Firms compute the expected value of its capital stock
-        self.firms.ts.expected_capital_inputs_stock_value.append(
-            self.firms.compute_expected_capital_inputs_stock_value(
-                current_good_prices=self.economy.ts.current("good_prices"),
-                estimated_inflation=self.economy.ts.current("estimated_ppi_inflation")[0],
-            )
-        )
+        # Banks estimate profits based on estimated growth and estimated producer price index (PPI) inflation
+        self.banks_expectations()
 
-        # The central government updates unemployment benefits paid to individuals and social transfers to households
-        self.central_government.update_benefits(
-            historic_ppi_inflation=self.economy.ts.historic("ppi_inflation"),
-            exogenous_ppi_inflation=self.exogenous.inflation_before["PPI Inflation"].values,
-            current_estimated_ppi_inflation=self.economy.ts.current("estimated_ppi_inflation")[0],
-            current_unemployment_rate=self.economy.ts.current("unemployment_rate")[0],
-            current_estimated_growth=self.economy.ts.current("estimated_growth")[0],
-        )
+        # Central government updates
+        self.central_government_update()
+
+        # Updates on individuals wealth and labour input
+        self.individuals_after_central_government()
+
+        # Central government policies
+        self.central_bank_policies()
+
+        # Number of employees for each firm and their productivity
+        self.firms_labour_productivity()
+
+        # Firm labour inputs
+        self.individuals_labour_inputs_after_policies()
+
+        # Firm production
+        self.firms_production()
+
+        # Firm prices
+        self.firms_prices()
+
+        # Firm demand for goods
+        self.firm_unconstrained_demand_targets()
+
+        self.household_decisions()
+
+    def individuals_after_central_government(self):
 
         # Individuals update their income from unemployment benefits
         self.individuals.ts.income_from_unemployment_benefits.append(
@@ -568,11 +578,23 @@ class Country:
                 current_individual_activity_status=self.individuals.states["Activity Status"],
             )
         )
-
         # Individual labour inputs
         self.individuals.ts.labour_inputs.append(self.individuals.compute_labour_inputs())
 
-        # Central bank policy rate
+    def individuals_labour_inputs_after_policies(self):
+
+        # Labour inputs from employees to firms based on individuals' labour inputs
+        labour_inputs_from_employees = self.firms.compute_labour_inputs(
+            corresponding_firm=self.individuals.states["Corresponding Firm ID"], # array of firm IDs for each individual
+            current_labour_inputs=self.individuals.ts.current("labour_inputs"), # array of labour inputs for each individual
+        )
+
+        # Calculate individuals' income based on their labour inputs at their corresponding firms
+        self.individuals_income(labour_inputs_from_employees)
+
+    def central_bank_policies(self):
+
+        # Central bank policy rate using current PPI inflation and total growth.
         self.central_bank.ts.policy_rate.append(
             [
                 self.central_bank.compute_rate(
@@ -582,55 +604,68 @@ class Country:
             ]
         )
 
-        # Number of employees for each firm
-        self.firms.ts.number_of_employees.append(
-            self.firms.compute_n_employees(
-                corresponding_firm=self.individuals.states["Corresponding Firm ID"],
-            )
+    def central_government_update(self):
+
+        # Central government unemployment benefits paid to individuals and social transfers to households
+        self.central_government.update_benefits(
+            historic_ppi_inflation=self.economy.ts.historic("ppi_inflation"), # array of PPI inflation
+            exogenous_ppi_inflation=self.exogenous.inflation_before["PPI Inflation"].values, # array of pre-specified PPI inflation path
+            current_estimated_ppi_inflation=self.economy.ts.current("estimated_ppi_inflation")[0], # current estimated PPI inflation
+            current_unemployment_rate=self.economy.ts.current("unemployment_rate")[0], # current unemployment rate
+            current_estimated_growth=self.economy.ts.current("estimated_growth")[0], # current estimated growth
         )
-        self.firms.ts.number_of_employees_histogram.append(
-            get_histogram(self.firms.ts.current("number_of_employees"), None)
-        )
-        self.firms.ts.output_by_employee_histogram.append(
-            get_histogram(
-                self.firms.ts.current("production") / self.firms.ts.current("number_of_employees"),
-                None,
+
+    def banks_expectations(self):
+
+        # Banks computer their expected profits
+        self.banks.ts.expected_profits.append(
+            self.banks.compute_estimated_profits(
+                estimated_growth=self.economy.ts.current("estimated_growth")[0], # the most recent estimated growth value from the economy time series
+                estimated_inflation=self.economy.ts.current("estimated_ppi_inflation")[0],  # the most recent estimated PPI inflation value from the economy time series
             )
         )
 
-        # Firm labour inputs
-        labour_inputs_from_employees = self.firms.compute_labour_inputs(
+    def firms_expectations(self):
+
+        # Firms compute their expected profits
+        self.firms.ts.expected_profits.append(
+            self.firms.compute_estimated_profits(
+                estimated_growth=self.economy.ts.current("estimated_growth")[0], # the most recent estimated growth value from the economy time series
+                estimated_inflation=self.economy.ts.current("estimated_ppi_inflation")[0], # the most recent estimated PPI inflation value from the economy time series
+            )
+        )
+
+        # Firms estimate the market value of their capital inputs (capital stock) given current prices and expected inflation.
+        self.firms.ts.expected_capital_inputs_stock_value.append(
+            self.firms.compute_expected_capital_inputs_stock_value(
+                current_good_prices=self.economy.ts.current("good_prices"), # array of prices for goods.
+                estimated_inflation=self.economy.ts.current("estimated_ppi_inflation")[0], # the most recent estimated PPI inflation value
+            )
+        )
+
+    def individuals_income(self, labour_inputs_from_employees):
+
+        # Calculate employee income for all individuals
+        wage = self.firms.set_employee_income(
             corresponding_firm=self.individuals.states["Corresponding Firm ID"],
-            current_labour_inputs=self.individuals.ts.current("labour_inputs"),
+            current_individual_labour_inputs=self.individuals.ts.current("labour_inputs"),
+            current_individual_stating_new_job=self.individuals.states["Started New Job"],
+            current_employee_income=self.individuals.ts.current("employee_income"),
+            current_individual_offered_wage=self.individuals.states["Offered Wage of Accepted Job"],
+            labour_inputs_from_employees=labour_inputs_from_employees,
+            estimated_ppi_inflation=self.economy.ts.current("estimated_ppi_inflation")[0],
+            income_taxes=self.central_government.states["Income Tax"],
+            employee_social_insurance_tax=self.central_government.states["Employee Social Insurance Tax"],
+            employer_social_insurance_tax=self.central_government.states["Employer Social Insurance Tax"],
         )
 
-        # Firm wages
-        self.individuals.ts.employee_income.append(
-            self.firms.set_employee_income(
-                corresponding_firm=self.individuals.states["Corresponding Firm ID"],
-                current_individual_labour_inputs=self.individuals.ts.current("labour_inputs"),
-                current_individual_stating_new_job=self.individuals.states["Started New Job"],
-                current_employee_income=self.individuals.ts.current("employee_income"),
-                current_individual_offered_wage=self.individuals.states["Offered Wage of Accepted Job"],
-                labour_inputs_from_employees=labour_inputs_from_employees,
-                estimated_ppi_inflation=self.economy.ts.current("estimated_ppi_inflation")[0],
-                income_taxes=self.central_government.states["Income Tax"],
-                employee_social_insurance_tax=self.central_government.states["Employee Social Insurance Tax"],
-                employer_social_insurance_tax=self.central_government.states["Employer Social Insurance Tax"],
-            )
-        )
+        self.individuals.ts.employee_income.append(wage)
+
         self.individuals.ts.employee_income_histogram.append(
             get_histogram(self.individuals.ts.current("employee_income"), self.scale)
         )
 
-        # Firm production
-        if self.assume_zero_growth:
-            self.firms.ts.production.append(self.firms.ts.initial("production"))
-        else:
-            self.firms.ts.production.append(self.firms.compute_production())
-        self.firms.ts.production_histogram.append(get_histogram(self.firms.ts.current("production"), None))
-
-        # Firm prices
+    def firms_prices(self):
         if not self.assume_zero_growth:
             self.firms.ts.price.append(
                 self.firms.compute_price(
@@ -640,7 +675,17 @@ class Country:
                 )
             )
 
-        # Firm demand for goods
+    def firms_production(self):
+
+        # Firm production
+        if self.assume_zero_growth:
+            self.firms.ts.production.append(self.firms.ts.initial("production"))
+        else:
+            self.firms.ts.production.append(self.firms.compute_production())
+
+        self.firms.ts.production_histogram.append(get_histogram(self.firms.ts.current("production"), None))
+
+    def firm_unconstrained_demand_targets(self):
         self.firms.ts.unconstrained_target_intermediate_inputs.append(
             self.firms.compute_unconstrained_demand_for_intermediate_inputs(
                 good_prices=self.economy.ts.current("good_prices")
@@ -661,6 +706,31 @@ class Country:
                 current_good_prices=self.economy.ts.current("good_prices"),
             )
         )
+
+    def firms_labour_productivity(self):
+
+        # Counts employees for each firm by inspecting individuals Corresponding Firm ID
+        self.firms.ts.number_of_employees.append(
+            self.firms.compute_n_employees(
+                corresponding_firm=self.individuals.states["Corresponding Firm ID"],
+            )
+        )
+
+        # Calculate the histograms for number of employees per firm
+        self.firms.ts.number_of_employees_histogram.append(
+            get_histogram(self.firms.ts.current("number_of_employees"), None)
+        )
+
+        # Calculate the histograms for productivity per employee
+        self.firms.ts.output_by_employee_histogram.append(
+            get_histogram(
+                self.firms.ts.current("production") / self.firms.ts.current("number_of_employees"),
+                None,
+            )
+        )
+
+    def household_decisions(self):
+
 
         # Individual income
         self.individuals.ts.expected_income.append(
