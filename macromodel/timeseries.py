@@ -207,6 +207,28 @@ class TimeSeries:
         # Can't save many columns in attrs field, so saving them as a dataset
         agent_group.create_dataset(f"{field}_columns", data=columns_array, dtype=int)
 
+    def save_to_npy(self, file_path: str) -> None:
+        """Save the entire TimeSeries instance to a NumPy .npy file.
+
+        Args:
+            file_path (str): Path to the .npy file to save to
+        """
+        # Convert the TimeSeries array of dictionaries into a dataframe
+        frame_dict = {}
+        for field in self.get_keys():
+            ts_data = np.array(self.historic(field))
+            if len(ts_data.shape) == 3:
+                multiindex_df = self.create_multiindex_dataframe(ts_data)
+                frame_dict[field] = multiindex_df
+            else:
+                frame_dict[field] = pd.DataFrame(ts_data)
+
+
+        #Convert a dictionary into dataframe
+        frame = pd.concat(frame_dict, axis=1)
+
+        np.save(file_path, frame)
+
     @staticmethod
     def create_multiindex_dataframe(ts_data: np.ndarray) -> pd.DataFrame:
         """Create a multi-index DataFrame from 3D time series data.
