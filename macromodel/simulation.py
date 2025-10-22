@@ -296,7 +296,6 @@ class Simulation:
             logging.info("Prepare goods market clearing")
             country.prepare_goods_market_clearing()
 
-
         # Prepare goods market clearing (ROW)
         logging.info("Prepare goods market clearing (ROW)")
         self.row_prepare_goods_market_clearing()

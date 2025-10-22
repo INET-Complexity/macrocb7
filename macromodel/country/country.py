@@ -585,8 +585,12 @@ class Country:
 
         # Labour inputs from employees to firms based on individuals' labour inputs
         labour_inputs_from_employees = self.firms.compute_labour_inputs(
-            corresponding_firm=self.individuals.states["Corresponding Firm ID"], # array of firm IDs for each individual
-            current_labour_inputs=self.individuals.ts.current("labour_inputs"), # array of labour inputs for each individual
+            corresponding_firm=self.individuals.states[
+                "Corresponding Firm ID"
+            ],  # array of firm IDs for each individual
+            current_labour_inputs=self.individuals.ts.current(
+                "labour_inputs"
+            ),  # array of labour inputs for each individual
         )
 
         # Calculate individuals' income based on their labour inputs at their corresponding firms
@@ -608,11 +612,15 @@ class Country:
 
         # Central government unemployment benefits paid to individuals and social transfers to households
         self.central_government.update_benefits(
-            historic_ppi_inflation=self.economy.ts.historic("ppi_inflation"), # array of PPI inflation
-            exogenous_ppi_inflation=self.exogenous.inflation_before["PPI Inflation"].values, # array of pre-specified PPI inflation path
-            current_estimated_ppi_inflation=self.economy.ts.current("estimated_ppi_inflation")[0], # current estimated PPI inflation
-            current_unemployment_rate=self.economy.ts.current("unemployment_rate")[0], # current unemployment rate
-            current_estimated_growth=self.economy.ts.current("estimated_growth")[0], # current estimated growth
+            historic_ppi_inflation=self.economy.ts.historic("ppi_inflation"),  # array of PPI inflation
+            exogenous_ppi_inflation=self.exogenous.inflation_before[
+                "PPI Inflation"
+            ].values,  # array of pre-specified PPI inflation path
+            current_estimated_ppi_inflation=self.economy.ts.current("estimated_ppi_inflation")[
+                0
+            ],  # current estimated PPI inflation
+            current_unemployment_rate=self.economy.ts.current("unemployment_rate")[0],  # current unemployment rate
+            current_estimated_growth=self.economy.ts.current("estimated_growth")[0],  # current estimated growth
         )
 
     def banks_expectations(self):
@@ -620,8 +628,12 @@ class Country:
         # Banks computer their expected profits
         self.banks.ts.expected_profits.append(
             self.banks.compute_estimated_profits(
-                estimated_growth=self.economy.ts.current("estimated_growth")[0], # the most recent estimated growth value from the economy time series
-                estimated_inflation=self.economy.ts.current("estimated_ppi_inflation")[0],  # the most recent estimated PPI inflation value from the economy time series
+                estimated_growth=self.economy.ts.current("estimated_growth")[
+                    0
+                ],  # the most recent estimated growth value from the economy time series
+                estimated_inflation=self.economy.ts.current("estimated_ppi_inflation")[
+                    0
+                ],  # the most recent estimated PPI inflation value from the economy time series
             )
         )
 
@@ -630,16 +642,22 @@ class Country:
         # Firms compute their expected profits
         self.firms.ts.expected_profits.append(
             self.firms.compute_estimated_profits(
-                estimated_growth=self.economy.ts.current("estimated_growth")[0], # the most recent estimated growth value from the economy time series
-                estimated_inflation=self.economy.ts.current("estimated_ppi_inflation")[0], # the most recent estimated PPI inflation value from the economy time series
+                estimated_growth=self.economy.ts.current("estimated_growth")[
+                    0
+                ],  # the most recent estimated growth value from the economy time series
+                estimated_inflation=self.economy.ts.current("estimated_ppi_inflation")[
+                    0
+                ],  # the most recent estimated PPI inflation value from the economy time series
             )
         )
 
         # Firms estimate the market value of their capital inputs (capital stock) given current prices and expected inflation.
         self.firms.ts.expected_capital_inputs_stock_value.append(
             self.firms.compute_expected_capital_inputs_stock_value(
-                current_good_prices=self.economy.ts.current("good_prices"), # array of prices for goods.
-                estimated_inflation=self.economy.ts.current("estimated_ppi_inflation")[0], # the most recent estimated PPI inflation value
+                current_good_prices=self.economy.ts.current("good_prices"),  # array of prices for goods.
+                estimated_inflation=self.economy.ts.current("estimated_ppi_inflation")[
+                    0
+                ],  # the most recent estimated PPI inflation value
             )
         )
 
@@ -730,7 +748,6 @@ class Country:
         )
 
     def household_decisions(self):
-
 
         # Individual income
         self.individuals.ts.expected_income.append(

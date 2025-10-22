@@ -223,8 +223,7 @@ class TimeSeries:
             else:
                 frame_dict[field] = pd.DataFrame(ts_data)
 
-
-        #Convert a dictionary into dataframe
+        # Convert a dictionary into dataframe
         frame = pd.concat(frame_dict, axis=1)
 
         np.save(file_path, frame)
