@@ -1,0 +1,50 @@
+{
+      "take_consumption_weights_by_income_quantile": false,
+      "substitution_bundles": [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17],
+      "financial_assets": {
+            "income_from_fa_noise_std": 0.0
+        },
+      "consumption": {
+          "consumption_smoothing_fraction": 0.0,
+          "consumption_smoothing_window": 12,
+          "minimum_consumption_fraction": 1.0,
+          "elasticity_of_substitution": 1.0
+        },
+      "property": {
+          "cost_comparison_temperature": 1.0,
+          "maximum_price_income_coefficient": 5.0,
+          "maximum_price_income_exponent": 1.0,
+          "maximum_price_noise_variance": 0.3,
+          "probability_stay_in_owned_property": 0.5,
+          "probability_stay_in_rented_property": 0.5,
+          "psychological_pressure_of_renting": 0.1,
+          "price_initial_markup": 0.0,
+          "price_decrease_probability": 0.0,
+          "price_decrease_mean": 0.0,
+          "price_decrease_variance": 0.0,
+          "rent_initial_markup": 0.0,
+          "rent_decrease_probability": 0.0,
+          "rent_decrease_mean": 0.0,
+          "rent_decrease_variance": 0.0,
+          "maximum_price_noise_mean": 0.0,
+          "maximum_rent_income_coefficient": 0.2,
+          "maximum_rent_income_exponent": 0.0,
+          "partial_rent_inflation_indexation": 0.0,
+          "partial_rent_inflation_delay": 1
+        },
+
+      "rent": {
+          "new_property_rent_markup": 0.1,
+          "offered_rent_decrease": 0.03,
+          "partial_rent_inflation_indexation": 0.0
+      },
+      "target_credit": {
+          "down_payment_fraction": 1.0
+      },
+      "wealth": {
+          "other_real_assets_depreciation_rate": 0.05
+      },
+      "social_transfers": {
+          "independents": ["Income", "Debt"]
+      }
+}
