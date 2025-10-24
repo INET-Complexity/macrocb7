@@ -32,7 +32,7 @@ to their behavioral rules and interactions.
 
 import logging
 from copy import deepcopy
-from typing import Optional
+from typing import Optional, Type
 
 import h5py
 import numpy as np
@@ -56,6 +56,7 @@ from macromodel.markets.credit_market.credit_market import CreditMarket
 from macromodel.markets.housing_market.housing_market import HousingMarket
 from macromodel.markets.labour_market.labour_market import LabourMarket
 from macromodel.rest_of_the_world import RestOfTheWorld
+from macromodel.timeseries import TimeSeries
 from macromodel.util.get_histogram import get_histogram
 
 
@@ -403,6 +404,15 @@ class Country:
             emission_factors_lcu=emission_factors_lcu,
             emitting_indices=emitting_indices,
         )
+
+    def get_agent_timeseries(self, agent: Type[Agent]) -> TimeSeries | None:
+        """Get the time series data for the timeseries type"""
+
+        if self.__getattribute__(agent.__name__.lower()) is not None:
+            agent = self.__getattribute__(agent.__name__.lower())
+            return agent.ts
+        else:
+            return None
 
     def reset(self, configuration: CountryConfiguration) -> None:
         """Reset the country economy to its initial state.
@@ -1509,6 +1519,24 @@ class Country:
         self.housing_market.save_to_h5(group)
 
         self.exogenous.save_to_h5(group)
+
+    def save_agents_to_h5(self, agents: Type[Agent], h5_file: h5py.File) -> None:
+        """Save specified agents' state to HDF5.
+        Saves the state of specified agents to an HDF5 file.
+        Args: agents (Type[Agent]): List of agent types to save.
+            h5_file (h5py.File): Open HDF5 file to save to.
+
+        Returns: None
+        """
+        group = h5_file.create_group(self.country_name)
+
+        # Collect all attribute types in the country
+        types_attr = {type(attr) for attr in self.__dict__.values()}
+
+        for agent in agents:
+            if agent in types_attr:
+                # Save the agent's state to HDF5
+                getattr(self, agent.__name__.lower()).save_to_h5(group)
 
     def shallow_output(self) -> pd.DataFrame:
         """Create summary DataFrame of key economic indicators.

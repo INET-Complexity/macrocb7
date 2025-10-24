@@ -10,10 +10,11 @@ exchange rates, and rest-of-world effects. It provides functionality to:
 """
 
 import logging
+from collections.abc import Iterable
 from copy import deepcopy
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Optional
+from typing import Optional, Union, Type
 
 import h5py
 import numpy as np
@@ -21,6 +22,7 @@ from numba import njit
 
 from macro_data import DataWrapper
 from macro_data.configuration import CountryDataConfiguration
+from macromodel.agents.agent import Agent
 from macromodel.configurations import CountryConfiguration, SimulationConfiguration
 from macromodel.country import Country
 from macromodel.country.regional_aggregator import RegionalAggregator
@@ -277,7 +279,6 @@ class Simulation:
             self.regional_aggregator.sync_central_banks(self.countries)
 
         for ind, country in enumerate(self.countries.values()):
-
             logging.info("Clearing the housing and the credit market")
 
             # House market
@@ -467,6 +468,23 @@ class Simulation:
             pd.DataFrame: DataFrame containing detailed GDP breakdown for the country
         """
         return self.countries[country].gdp_components_df
+
+    def save_agents(self, agents: Iterable[Union[Agent, Type[Agent]]], save_dir, file_name):
+        """Save the time series data of specified agents to an HDF5 file.
+        Args:
+            agents (Iterable[Union[Agent, Type[Agent]]]): List of agent instances or classes to save
+            save_dir (Path | str): Directory to save the file in
+            file_name (str): Name of the output file
+
+        Returns:
+            None
+        """
+
+        if isinstance(save_dir, str):
+            save_dir = Path(save_dir)
+        with h5py.File(save_dir / file_name, "w") as f:
+            for country in self.countries.values():
+                country.save_agents_to_h5(agents, f)
 
 
 def check_compatibility(
