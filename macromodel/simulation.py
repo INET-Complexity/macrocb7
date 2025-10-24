@@ -486,6 +486,23 @@ class Simulation:
             for country in self.countries.values():
                 country.save_agents_to_h5(agents, f)
 
+    def save_markets(self, target_markets, save_dir, file_name):
+        """Save the time series data of specified markets to an HDF5 file.
+        Args:
+            target_markets (Iterable[Type]): List of market classes to save
+            save_dir (Path | str): Directory to save the file in
+            file_name (str): Name of the output file
+
+        Returns:
+            None
+        """
+
+        if isinstance(save_dir, str):
+            save_dir = Path(save_dir)
+        with h5py.File(save_dir / file_name, "w") as f:
+            for country in self.countries.values():
+                country.save_markets_to_h5(target_markets, f)
+
 
 def check_compatibility(
     country_data_configuration: CountryDataConfiguration, country_sim_configuration: CountryConfiguration

@@ -1519,6 +1519,12 @@ class Country:
         self.housing_market.save_to_h5(group)
 
         self.exogenous.save_to_h5(group)
+    def get_attr_by_type(obj, attr_type):
+        """Return the first attribute of obj that is an instance of attr_type."""
+        for value in vars(obj).values():
+            if isinstance(value, attr_type):
+                return value
+        return None
 
     def save_agents_to_h5(self, agents: Type[Agent], h5_file: h5py.File) -> None:
         """Save specified agents' state to HDF5.
@@ -1530,13 +1536,27 @@ class Country:
         """
         group = h5_file.create_group(self.country_name)
 
-        # Collect all attribute types in the country
-        types_attr = {type(attr) for attr in self.__dict__.values()}
-
         for agent in agents:
-            if agent in types_attr:
-                # Save the agent's state to HDF5
-                getattr(self, agent.__name__.lower()).save_to_h5(group)
+            agent_instance = self.get_attr_by_type(agent)
+            if agent_instance is not None:
+                agent_instance.save_to_h5(group)
+
+    def save_markets_to_h5(self, target_markets, f):
+        """Save specified markets' state to HDF5.
+        Saves the state of specified markets to an HDF5 file.
+        Args:
+            target_markets: List of market types to save.
+            f (h5py.File): Open HDF5 file to save to.
+
+        Returns: None
+        """
+        group = f.create_group(self.country_name)
+
+        for market in target_markets:
+            market_instance = self.get_attr_by_type(market)
+            if market_instance is not None:
+                market_instance.save_to_h5(group)
+
 
     def shallow_output(self) -> pd.DataFrame:
         """Create summary DataFrame of key economic indicators.
