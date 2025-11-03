@@ -313,7 +313,7 @@ class Simulation:
             country.update_realised_metrics()
             country.update_population_structure()
 
-        # Next quarter
+        # Next month
         self.timestep.step()
 
     def row_prepare_goods_market_clearing(self):
