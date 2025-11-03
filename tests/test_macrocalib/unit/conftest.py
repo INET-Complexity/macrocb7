@@ -20,7 +20,8 @@ from macromodel.simulation import Simulation
 def instantiate_datawrapper() -> DataWrapper:
     data_config = default_data_configuration(countries=["FRA"])
     raw_data_path = Path(__file__).parent.parent.parent / "test_macro_data" / "unit" / "sample_raw_data"
-    return DataWrapper.from_config(data_config, raw_data_path, single_hfcs_survey=True)
+    dataset_info = {"single_hfcs_survey": True, "single_icio_survey": True}
+    return DataWrapper.from_config(data_config, raw_data_path, dataset_info=dataset_info)
 
 
 @pytest.fixture(scope="module", name="configuration_updater")

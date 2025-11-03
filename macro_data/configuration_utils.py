@@ -79,7 +79,7 @@ def create_country_configurations(
     countries: list[str | Country],
     scale: dict[str | Country, int] | int,
     proxy_country_dict: Optional[dict[str | Country, Country | str]] = None,
-    use_compustat: bool =False
+    use_compustat: bool = False,
 ) -> dict[Country, CountryDataConfiguration]:
     """
     Create a dictionary of country configurations with appropriate settings and relationships.
@@ -167,8 +167,9 @@ def default_data_configuration(
     single_firm_per_industry: bool = True,
     scale: dict[str | Country, int] | int = 10_000,
     seed: Optional[int] = None,
+    use_disagg_can_2014_reader: bool = False,
     dataset_info=None,
-    configuration_info=None
+    configuration_info=None,
 ) -> DataConfiguration:
     """
     Create a complete data configuration with sensible defaults for model initialization.
@@ -235,13 +236,21 @@ def default_data_configuration(
 
         ```
     """
+    # if we use the disaggregated reader for Canada, we can only have CAN in the list of countries, and
+    # it can't be empty
 
     if configuration_info is None:
-        configuration_info = {"purpose": "simulation", "author": "INET"}
+        configuration_info = {"purpose": "simulation", "author": "INET", "can_disaggregation": False}
     if dataset_info is None:
         dataset_info = {"dataset_name": "simulation", "use_compustat": False}
-    country_configurations = create_country_configurations(countries, scale, proxy_country_dict,
-                                                           dataset_info.get("use_compustat", False))
+
+    if use_disagg_can_2014_reader:
+        if countries != ["CAN"]:
+            raise ValueError("If using the disaggregated reader for Canada, only CAN can be in the list of countries.")
+
+    country_configurations = create_country_configurations(
+        countries, scale, proxy_country_dict, dataset_info.get("use_compustat")
+    )
 
     return DataConfiguration(
         year=year,
@@ -249,5 +258,6 @@ def default_data_configuration(
         aggregate_industries=aggregate_industries,
         single_firm_per_industry=single_firm_per_industry,
         seed=seed,
-        configuration_info=configuration_info
+        can_disaggregation=use_disagg_can_2014_reader,
+        configuration_info=configuration_info,
     )

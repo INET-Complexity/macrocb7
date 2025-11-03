@@ -421,26 +421,33 @@ def test_country(
 def instantiate_datawrapper() -> DataWrapper:
     data_config = default_data_configuration(countries=["FRA"])
     raw_data_path = Path(__file__).parent.parent.parent / "test_macro_data" / "unit" / "sample_raw_data"
-    return DataWrapper.from_config(data_config, raw_data_path, single_hfcs_survey=True)
+    dataset_info = {"single_hfcs_survey": True, "single_icio_survey": True}
+    return DataWrapper.from_config(data_config, raw_data_path, dataset_info=dataset_info)
 
 
 @pytest.fixture(scope="module", name="allind_datawrapper")
 def instantiate_allind_datawrapper() -> DataWrapper:
     data_config = default_data_configuration(countries=["FRA"], aggregate_industries=False)
     raw_data_path = Path(__file__).parent.parent.parent / "test_macro_data" / "unit" / "sample_raw_data"
-    return DataWrapper.from_config(data_config, raw_data_path, single_hfcs_survey=True)
+    dataset_info = {"single_hfcs_survey": True, "single_icio_survey": True}
+    return DataWrapper.from_config(data_config, raw_data_path, dataset_info=dataset_info)
 
 
 @pytest.fixture(scope="module", name="can_disagg_datawrapper")
 def instantiate_can_disagg_datawrapper() -> DataWrapper:
+
+    configuration_info = {"purpose": "simulation", "author": "INET"}
+
     data_config = default_data_configuration(
         countries=["CAN"],
         aggregate_industries=False,
         proxy_country_dict={"CAN": "FRA"},
         use_disagg_can_2014_reader=True,
+        configuration_info=configuration_info,
     )
+    dataset_info = {"single_hfcs_survey": True, "single_icio_survey": True}
     raw_data_path = Path(__file__).parent.parent.parent / "test_macro_data" / "unit" / "sample_raw_data"
-    return DataWrapper.from_config(data_config, raw_data_path, single_hfcs_survey=True)
+    return DataWrapper.from_config(data_config, raw_data_path, dataset_info=dataset_info)
 
 
 @pytest.fixture(scope="module", name="can_provincial_datawrapper")
@@ -498,7 +505,10 @@ def instantiate_can_provincial_datawrapper() -> DataWrapper:
         data_config.aggregation_structure = {CountryCode("CAN"): provinces}
 
         raw_data_path = Path(__file__).parent.parent.parent / "test_macro_data" / "unit" / "sample_raw_data"
-        data_wrapper = DataWrapper.from_config(data_config, raw_data_path, single_hfcs_survey=True)
+
+        dataset_info = {"single_hfcs_survey": True, "single_icio_survey": True}
+
+        data_wrapper = DataWrapper.from_config(data_config, raw_data_path, dataset_info=dataset_info)
 
         with open(pkl_path, "wb") as f:
             pkl.dump(data_wrapper, f)

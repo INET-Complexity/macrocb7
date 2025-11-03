@@ -199,7 +199,6 @@ class DataConfiguration(BaseModel):
         row_data_config (ROWDataConfiguration): Rest of world configuration
         configuration_info: Optional metadata about the configuration
         aggregate_industries (bool): Whether to aggregate industries
-        can_disaggregation (bool): Whether to enable Canadian industry disaggregation
         seed (int, optional): Random seed for reproducibility
         aggregation_structure (dict[Country, list[Country | Region]], optional):
             Maps parent entities to their components (regions/countries)
@@ -228,6 +227,7 @@ class DataConfiguration(BaseModel):
     aggregate_industries: bool = False
     can_disaggregation: bool = False
     seed: Optional[int] = None
+    can_disaggregation: bool = False
     aggregation_structure: Optional[dict[Country, list[Country | Region]]] = None
     configuration_info: Any = None
 

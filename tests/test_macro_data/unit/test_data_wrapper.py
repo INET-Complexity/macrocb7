@@ -8,8 +8,6 @@ import yaml
 from macro_data import DataWrapper, SyntheticCountry
 from macro_data.configuration import DataConfiguration
 from macro_data.configuration.countries import Country
-from macro_data.configuration.region import Region
-from macro_data.readers import ALL_INDUSTRIES
 
 TEST_PATH = Path(__file__).parent.parent.resolve()
 
@@ -23,12 +21,12 @@ class TestCreator:
         configuration = DataConfiguration(**config_dict)
         configuration.prune_date = None
         configuration.seed = 0
+        dataset_info = {"single_hfcs_survey": True, "single_icio_survey": True}
+
         raw_data_path = TEST_PATH / "unit" / "sample_raw_data"
         # Check if there is a file in raw data path
         creator = DataWrapper.from_config(
-            configuration=configuration,
-            raw_data_path=raw_data_path,
-            single_hfcs_survey=True,
+            configuration=configuration, raw_data_path=raw_data_path, dataset_info=dataset_info
         )
 
         check_country_credit(creator.synthetic_countries["FRA"])
@@ -71,11 +69,11 @@ class TestCreator:
         configuration.seed = 0
         configuration.aggregate_industries = False
         raw_data_path = TEST_PATH / "unit" / "sample_raw_data"
+        dataset_info = {"single_hfcs_survey": True, "single_icio_survey": True}
+
         # Check if there is a file in raw data path
         creator = DataWrapper.from_config(
-            configuration=configuration,
-            raw_data_path=raw_data_path,
-            single_hfcs_survey=True,
+            configuration=configuration, raw_data_path=raw_data_path, dataset_info=dataset_info
         )
 
         check_country_credit(creator.synthetic_countries["FRA"])
@@ -95,10 +93,10 @@ class TestCreator:
         configuration.country_configs[Country("FRA")].firms_configuration.zero_initial_debt = False
         raw_data_path = TEST_PATH / "unit" / "sample_raw_data"
         configuration.prune_date = None
+        dataset_info = {"single_hfcs_survey": True, "single_icio_survey": True}
+
         creator = DataWrapper.from_config(
-            configuration=configuration,
-            raw_data_path=raw_data_path,
-            single_hfcs_survey=True,
+            configuration=configuration, raw_data_path=raw_data_path, dataset_info=dataset_info
         )
         assert creator.synthetic_countries.keys() == {"FRA"}
 
@@ -111,10 +109,9 @@ class TestCreator:
         configuration.country_configs[Country("FRA")].single_bank = True
         raw_data_path = TEST_PATH / "unit" / "sample_raw_data"
         configuration.prune_date = None
+        dataset_info = {"single_hfcs_survey": True, "single_icio_survey": True}
         creator = DataWrapper.from_config(
-            configuration=configuration,
-            raw_data_path=raw_data_path,
-            single_hfcs_survey=True,
+            configuration=configuration, raw_data_path=raw_data_path, dataset_info=dataset_info
         )
         assert creator.synthetic_countries.keys() == {"FRA"}
 
@@ -128,10 +125,9 @@ class TestCreator:
         configuration.country_configs[Country("FRA")].firms_configuration.zero_initial_debt = True
         raw_data_path = TEST_PATH / "unit" / "sample_raw_data"
         configuration.prune_date = None
+        dataset_info = {"single_hfcs_survey": True, "single_icio_survey": True}
         creator = DataWrapper.from_config(
-            configuration=configuration,
-            raw_data_path=raw_data_path,
-            single_hfcs_survey=True,
+            configuration=configuration, raw_data_path=raw_data_path, dataset_info=dataset_info
         )
         assert creator.synthetic_countries.keys() == {"FRA"}
 
@@ -162,10 +158,13 @@ class TestCreator:
         configuration.country_configs[canada].eu_proxy_country = france
 
         raw_data_path = TEST_PATH / "unit" / "sample_raw_data"
+
+        dataset_info = {"single_hfcs_survey": True, "single_icio_survey": True}
+
         creator = DataWrapper.from_config(
             configuration=configuration,
             raw_data_path=raw_data_path,
-            single_hfcs_survey=True,
+            dataset_info=dataset_info,
         )
 
         assert creator.synthetic_countries.keys() == {"FRA", "USA", "CAN"}
@@ -239,11 +238,13 @@ class TestCreator:
 
         configuration.aggregate_industries = False
 
+        dataset_info = {"single_hfcs_survey": True, "single_icio_survey": True}
+
         raw_data_path = TEST_PATH / "unit" / "sample_raw_data"
         creator = DataWrapper.from_config(
             configuration=configuration,
             raw_data_path=raw_data_path,
-            single_hfcs_survey=True,
+            dataset_info=dataset_info,
         )
 
         assert creator.synthetic_countries.keys() == {"FRA", "USA", "CAN"}
@@ -276,11 +277,13 @@ class TestCreator:
 
         del configuration.country_configs[france]
 
+        dataset_info = {"single_hfcs_survey": True, "single_icio_survey": True}
+
         raw_data_path = TEST_PATH / "unit" / "sample_raw_data"
         creator = DataWrapper.from_config(
             configuration=configuration,
             raw_data_path=raw_data_path,
-            single_hfcs_survey=True,
+            dataset_info=dataset_info,
         )
 
         assert creator.synthetic_countries.keys() == {"CAN"}
@@ -305,11 +308,13 @@ class TestCreator:
 
         del configuration.country_configs[france]
 
+        dataset_info = {"single_hfcs_survey": True, "single_icio_survey": True}
+
         raw_data_path = TEST_PATH / "unit" / "sample_raw_data"
         creator = DataWrapper.from_config(
             configuration=configuration,
             raw_data_path=raw_data_path,
-            single_hfcs_survey=True,
+            dataset_info=dataset_info,
         )
 
         assert creator.synthetic_countries.keys() == {"USA"}
@@ -339,11 +344,14 @@ class TestCreator:
         configuration.prune_date = None
         configuration.seed = 0
         raw_data_path = TEST_PATH / "unit" / "sample_raw_data"
+
+        dataset_info = {"single_hfcs_survey": True, "single_icio_survey": True}
+
         # Check if there is a file in raw data path
         creator = DataWrapper.from_config(
             configuration=configuration,
             raw_data_path=raw_data_path,
-            single_hfcs_survey=True,
+            dataset_info=dataset_info,
         )
 
         check_country_credit(creator.synthetic_countries["CAN"])
@@ -390,10 +398,11 @@ class TestCreator:
 
     def test__create_can_provincial(self, canada_disagg_config):
         raw_data_path = TEST_PATH / "unit" / "sample_raw_data"
+        dataset_info = {"single_hfcs_survey": True, "single_icio_survey": True}
         creator = DataWrapper.from_config(
             configuration=canada_disagg_config,
             raw_data_path=raw_data_path,
-            single_hfcs_survey=True,
+            dataset_info=dataset_info,
         )
 
         # check country gdp and credit

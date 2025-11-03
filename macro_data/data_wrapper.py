@@ -36,11 +36,13 @@ Example usage:
 import pickle as pkl
 import time
 from dataclasses import dataclass
+from datetime import date
 from pathlib import Path
-from typing import Optional
+from typing import Optional, Any
 
 import numpy as np
 import pandas as pd
+from pandas import DataFrame, Series
 
 from macro_data.configuration import DataConfiguration
 from macro_data.configuration.countries import Country
@@ -133,8 +135,7 @@ class DataWrapper:
         cls,
         configuration: DataConfiguration,
         raw_data_path: Path | str,
-        single_hfcs_survey: bool = True,
-        single_icio_survey: bool = True,
+        dataset_info: object = None,
     ) -> "DataWrapper":
         """
         Create a DataWrapper instance from a configuration.
@@ -145,10 +146,8 @@ class DataWrapper:
         Args:
             configuration (DataConfiguration): Configuration specifying countries, industries, and other settings
             raw_data_path (Path | str): Path to the directory containing raw data files
-            single_hfcs_survey (bool, optional): Whether to use a single Household Finance and Consumption Survey.
-                                               Defaults to True.
-            single_icio_survey (bool, optional): Whether to use a single Inter-Country Input-Output table.
-                                               Defaults to True.
+            dataset_info (Optional[dict]): Additional dataset information for processing
+
 
         Returns:
             DataWrapper: Initialized DataWrapper instance with processed synthetic data
@@ -161,34 +160,15 @@ class DataWrapper:
         if isinstance(raw_data_path, str):
             raw_data_path = Path(raw_data_path)
 
-        if configuration.seed is not None:
-            np.random.seed(configuration.seed)
-        else:
-            np.random.seed(int(time.time()))
+        single_hfcs_survey, single_icio_survey = cls.read_dataset_info(dataset_info)
 
-        for country, country_config in configuration.country_configs.items():
-            if country_config.eu_proxy_country is None and not country.is_eu_country:
-                raise ValueError(f"{country} is not in EU: please set an EU proxy country.")
-
-        proxy_country_dict = {
-            country: configuration.country_configs[country].eu_proxy_country
-            for country in configuration.countries
-            if not country.is_eu_country
-        }
-
-        country_names = configuration.countries
-        industries = AGGREGATED_INDUSTRIES if configuration.aggregate_industries else ALL_INDUSTRIES
-
-        year = configuration.year
-        quarter = configuration.quarter
-
-        scale_dict = {country: configuration.country_configs[country].scale for country in country_names}
-
-        prune_date = configuration.prune_date
+        country_names, industries, proxy_country_dict, prune_date, quarter, scale_dict, year = cls.read_configuration(
+            configuration)
 
         # Check if we need to use provincial Canadian reader or handle aggregation structure
         use_provincial_can_reader = False
         regions_dict = None
+
         if configuration.aggregation_structure:
             regions_dict = configuration.aggregation_structure
             # If Canada is in the configuration and has regions, use provincial reader
@@ -220,17 +200,7 @@ class DataWrapper:
         # override industries
         industries = readers.icio[year].industries
 
-        emission_factors = readers.emissions.get_emissions_factors(year)
-
-        add_emissions = False
-
-        if all([emitting_ind in industries for emitting_ind in ["B05a", "B05b", "B05c"]]):
-            emission_factors["coke_refining"] = get_coke_refining_emissions(
-                readers.icio[year], emission_factors, country_names + ["ROW"], year
-            )
-            add_emissions = True
-        else:
-            emission_factors["coke_refining"] = np.mean(list(emission_factors.values()))
+        add_emissions, emission_factors = cls.set_emissions(country_names, industries, readers, year)
 
         single_firm_dict = {
             country: configuration.country_configs[country].single_firm_per_industry for country in country_names
@@ -245,114 +215,30 @@ class DataWrapper:
 
         year_range = 1 if single_hfcs_survey else 10
 
-        # exogenous_data = create_all_exogenous_data(readers, country_names, proxy_countries=proxy_country_dict)
+        exogenous_data = cls.create_exogenous_data(country_names, industry_data, proxy_country_dict, quarter, readers,
+                                                   year)
 
-        exogenous_data = {
-            country: ExogenousCountryData.from_data_readers(
-                country_name=country,
-                readers=readers,
-                year=year,
-                quarter=quarter,
-                industry_vectors=industry_data[country]["industry_vectors"],
-                proxy_country=proxy_country_dict.get(country, None),
-            )
-            for country in country_names
-        }
+        proxy_inflation = cls.set_proxy_inflation(country_names, proxy_country_dict, readers)
 
-        proxy_inflation = {}
-
-        non_eu_countries = [country for country in country_names if not country.is_eu_country]
-
-        for country in non_eu_countries:
-            if proxy_country_dict[country] is not None:
-                proxy_country = proxy_country_dict[country]
-                inflation = readers.imf_reader.get_inflation(proxy_country)
-                if inflation is None:
-                    inflation = readers.world_bank.get_inflation(proxy_country)
-                proxy_inflation[country] = inflation
-            else:
-                proxy_inflation[country] = None
-
-        calibration_data = pd.concat(
-            [exogenous_data[country].get_calibration_data(year, quarter) for country in country_names], axis=1
-        )
-
-        calibration_data = add_row_to_calibration(
-            calibration_data=calibration_data,
-            industry_data=industry_data,
-            year=year,
-            quarter=quarter,
-        )
-
-        # currently only EU countries implemented
-
-        synthetic_countries = {
-            country: SyntheticCountry.eu_synthetic_country(
-                country=country,
-                year=year,
-                quarter=quarter,
-                country_configuration=configuration.country_configs[country],
-                industries=industries,
-                readers=readers,
-                exogenous_country_data=exogenous_data[country],
-                country_industry_data=industry_data[country],
-                year_range=year_range,
-                goods_criticality_matrix=readers.goods_criticality.criticality_matrix,
-                emission_factors=(
-                    EmissionsData.from_readers(
-                        emission_factors, exchange_rate=readers.exchange_rates.from_usd_to_lcu(country, year)
-                    )
-                    if add_emissions
-                    else None
-                ),
-            )
-            for country in country_names
-            if country.is_eu_country
-        }
-
-        for country in country_names:
-            if not country.is_eu_country:
-                synthetic_countries[country] = SyntheticCountry.proxied_synthetic_country(
-                    country=country,
-                    proxy_country=configuration.country_configs[country].eu_proxy_country,
-                    year=year,
-                    country_configuration=configuration.country_configs[country],
-                    industries=industries,
-                    readers=readers,
-                    exogenous_country_data=exogenous_data[country],
-                    country_industry_data=industry_data[country],
-                    year_range=year_range,
-                    goods_criticality_matrix=readers.goods_criticality.criticality_matrix,
-                    quarter=quarter,
-                    proxy_inflation_data=proxy_inflation[country],
-                    emission_factors=(
-                        EmissionsData.from_readers(
-                            emission_factors, exchange_rate=readers.exchange_rates.from_usd_to_lcu(country, year)
-                        )
-                        if add_emissions
-                        else None
-                    ),
-                )
-
+        calibration_data = cls.set_calibration_data(country_names, exogenous_data, industry_data, quarter, year)
         row_exports_growth = calibration_data[("ROW", "Exports (Growth)")]
         row_imports_growth = calibration_data[("ROW", "Imports (Growth)")]
 
-        total_number_sellers = np.sum(
-            [synthetic_countries[country].n_sellers_by_industry for country in synthetic_countries], axis=1
-        )
+        # currently only EU countries implemented
+        synthetic_countries = {}
 
-        total_number_buyers = np.sum([synthetic_countries[country].n_buyers for country in synthetic_countries])
+        for country in country_names:
+            if country.is_eu_country:
+                cls.generate_synthetic_data_for_eu_country(add_emissions, configuration, country, emission_factors,
+                                                           exogenous_data, industries, industry_data, quarter, readers,
+                                                           synthetic_countries, year, year_range)
+            else:
+                cls.generate_synthetic_data_for_non_eu_country(add_emissions, configuration, country, emission_factors,
+                                                               exogenous_data, industries, industry_data, proxy_inflation,
+                                                               quarter, readers, synthetic_countries, year, year_range)
 
-        synthetic_row = DefaultSyntheticRestOfTheWorld.from_readers(
-            readers=readers,
-            year=year,
-            industry_data=industry_data,
-            n_sellers_by_industry=total_number_sellers,
-            n_buyers=total_number_buyers,
-            row_configuration=configuration.row_data_config,
-            row_exports_growth=row_exports_growth,
-            row_imports_growth=row_imports_growth,
-        )
+        synthetic_row = cls.generate_synthetic_data_row(configuration, industry_data, readers, row_exports_growth,
+                                                        row_imports_growth, synthetic_countries, year)
 
         exchange_rates = readers.exchange_rates.df
         origin_trade_proportions = readers.icio[year].get_origin_trade_proportions()
@@ -374,6 +260,188 @@ class DataWrapper:
             aggregation_structure=configuration.aggregation_structure,
             time_unit=configuration.time_unit,
         )
+
+    @classmethod
+    def generate_synthetic_data_row(cls, configuration: DataConfiguration,
+                                    industry_data: dict[str, dict[str, DataFrame]], readers: DataReaders,
+                                    row_exports_growth: Series | None | Any, row_imports_growth: Series | None | Any,
+                                    synthetic_countries: dict[Any, Any], year: int) -> DefaultSyntheticRestOfTheWorld:
+        total_number_sellers = np.sum(
+            [synthetic_countries[country].n_sellers_by_industry for country in synthetic_countries], axis=1
+        )
+
+        total_number_buyers = np.sum([synthetic_countries[country].n_buyers for country in synthetic_countries])
+
+        synthetic_row = DefaultSyntheticRestOfTheWorld.from_readers(
+            readers=readers,
+            year=year,
+            industry_data=industry_data,
+            n_sellers_by_industry=total_number_sellers,
+            n_buyers=total_number_buyers,
+            row_configuration=configuration.row_data_config,
+            row_exports_growth=row_exports_growth,
+            row_imports_growth=row_imports_growth,
+        )
+        return synthetic_row
+
+    @classmethod
+    def generate_synthetic_data_for_non_eu_country(cls, add_emissions: bool, configuration: DataConfiguration,
+                                                   country: Country, emission_factors: dict[str, float],
+                                                   exogenous_data: dict[Country, ExogenousCountryData],
+                                                   industries: list[str], industry_data: dict[str, dict[str, DataFrame]],
+                                                   proxy_inflation: dict[Any, Any], quarter: date | None,
+                                                   readers: DataReaders, synthetic_countries: dict[Any, Any], year: int,
+                                                   year_range: int):
+        synthetic_countries[country] = SyntheticCountry.proxied_synthetic_country(
+            country=country,
+            proxy_country=configuration.country_configs[country].eu_proxy_country,
+            year=year,
+            country_configuration=configuration.country_configs[country],
+            industries=industries,
+            readers=readers,
+            exogenous_country_data=exogenous_data[country],
+            country_industry_data=industry_data[country],
+            year_range=year_range,
+            goods_criticality_matrix=readers.goods_criticality.criticality_matrix,
+            quarter=quarter,
+            proxy_inflation_data=proxy_inflation[country],
+            emission_factors=(
+                EmissionsData.from_readers(
+                    emission_factors, exchange_rate=readers.exchange_rates.from_usd_to_lcu(country, year)
+                )
+                if add_emissions
+                else None
+            ),
+        )
+
+    @classmethod
+    def generate_synthetic_data_for_eu_country(cls, add_emissions: bool, configuration: DataConfiguration,
+                                               country: Country, emission_factors: dict[str, float],
+                                               exogenous_data: dict[Country, ExogenousCountryData], industries: list[str],
+                                               industry_data: dict[str, dict[str, DataFrame]], quarter: date | None,
+                                               readers: DataReaders, synthetic_countries: dict[Any, Any], year: int,
+                                               year_range: int):
+        synthetic_countries[country] = SyntheticCountry.eu_synthetic_country(
+            country=country,
+            year=year,
+            quarter=quarter,
+            country_configuration=configuration.country_configs[country],
+            industries=industries,
+            readers=readers,
+            exogenous_country_data=exogenous_data[country],
+            country_industry_data=industry_data[country],
+            year_range=year_range,
+            goods_criticality_matrix=readers.goods_criticality.criticality_matrix,
+            emission_factors=(
+                EmissionsData.from_readers(
+                    emission_factors, exchange_rate=readers.exchange_rates.from_usd_to_lcu(country, year)
+                )
+                if add_emissions
+                else None
+            ),
+        )
+
+    @classmethod
+    def set_calibration_data(cls, country_names: list[Country], exogenous_data: dict[Country, ExogenousCountryData],
+                             industry_data: dict[str, dict[str, DataFrame]], quarter: date | None, year: int) -> DataFrame:
+        calibration_data = pd.concat(
+            [exogenous_data[country].get_calibration_data(year, quarter) for country in country_names], axis=1
+        )
+
+        calibration_data = add_row_to_calibration(
+            calibration_data=calibration_data,
+            industry_data=industry_data,
+            year=year,
+            quarter=quarter,
+        )
+        return calibration_data
+
+    @classmethod
+    def set_proxy_inflation(cls, country_names: list[Country], proxy_country_dict: int, readers: DataReaders) -> dict[
+        Any, Any]:
+        proxy_inflation = {}
+
+        non_eu_countries = [country for country in country_names if not country.is_eu_country]
+
+        for country in non_eu_countries:
+            if proxy_country_dict[country] is not None:
+                proxy_country = proxy_country_dict[country]
+                inflation = readers.imf_reader.get_inflation(proxy_country)
+                if inflation is None:
+                    inflation = readers.world_bank.get_inflation(proxy_country)
+                proxy_inflation[country] = inflation
+            else:
+                proxy_inflation[country] = None
+        return proxy_inflation
+
+    @classmethod
+    def create_exogenous_data(cls, country_names: list[Country], industry_data: dict[str, dict[str, DataFrame]],
+                              proxy_country_dict: int, quarter: date | None, readers: DataReaders, year: int) -> dict[
+        Country, ExogenousCountryData]:
+        exogenous_data = {
+            country: ExogenousCountryData.from_data_readers(
+                country_name=country,
+                readers=readers,
+                year=year,
+                quarter=quarter,
+                industry_vectors=industry_data[country]["industry_vectors"],
+                proxy_country=proxy_country_dict.get(country, None),
+            )
+            for country in country_names
+        }
+        return exogenous_data
+
+    @classmethod
+    def set_emissions(cls, country_names: list[Country], industries: list[str], readers: DataReaders, year: int) -> tuple[
+        bool, dict[str, float]]:
+        emission_factors = readers.emissions.get_emissions_factors(year)
+
+        add_emissions = False
+
+        if all([emitting_ind in industries for emitting_ind in ["B05a", "B05b", "B05c"]]):
+            emission_factors["coke_refining"] = get_coke_refining_emissions(
+                readers.icio[year], emission_factors, country_names + ["ROW"], year
+            )
+            add_emissions = True
+        else:
+            emission_factors["coke_refining"] = np.mean(list(emission_factors.values()))
+        return add_emissions, emission_factors
+
+    @classmethod
+    def read_dataset_info(cls, dataset_info: object | None) -> tuple[bool | Any, bool | Any]:
+        single_hfcs_survey = dataset_info.get("single_hfcs_survey", False) if dataset_info else False
+        single_icio_survey = dataset_info.get("single_icio_survey", False) if dataset_info else False
+        return single_hfcs_survey, single_icio_survey
+
+    @classmethod
+    def read_configuration(cls, configuration: DataConfiguration) -> tuple[
+        list[Country], list[str | Any], int, dict[Country, int], date | None, dict[Country, Country | None], int]:
+        # validate that non-EU countries have proxy countries set
+        for country, country_config in configuration.country_configs.items():
+            if country_config.eu_proxy_country is None and not country.is_eu_country:
+                raise ValueError(f"{country} is not in EU: please set an EU proxy country.")
+
+        proxy_country_dict = {
+            country: configuration.country_configs[country].eu_proxy_country
+            for country in configuration.countries
+            if not country.is_eu_country
+        }
+
+        if configuration.seed is not None:
+            np.random.seed(configuration.seed)
+        else:
+            np.random.seed(int(time.time()))
+
+        country_names = configuration.countries
+        industries = AGGREGATED_INDUSTRIES if configuration.aggregate_industries else ALL_INDUSTRIES
+
+        year = configuration.year
+        quarter = configuration.quarter
+
+        scale_dict = {country: configuration.country_configs[country].scale for country in country_names}
+
+        prune_date = configuration.prune_date
+        return country_names, industries, proxy_country_dict, prune_date, quarter, scale_dict, year
 
     @classmethod
     def init_from_pickle(cls, path: str | Path) -> "DataWrapper":
