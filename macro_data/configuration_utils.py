@@ -79,7 +79,7 @@ def create_country_configurations(
     countries: list[str | Country],
     scale: dict[str | Country, int] | int,
     proxy_country_dict: Optional[dict[str | Country, Country | str]] = None,
-    use_compustat: bool = False,
+    use_compustat: bool =False
 ) -> dict[Country, CountryDataConfiguration]:
     """
     Create a dictionary of country configurations with appropriate settings and relationships.
@@ -167,7 +167,8 @@ def default_data_configuration(
     single_firm_per_industry: bool = True,
     scale: dict[str | Country, int] | int = 10_000,
     seed: Optional[int] = None,
-    use_disagg_can_2014_reader: bool = False,
+    dataset_info=None,
+    configuration_info=None
 ) -> DataConfiguration:
     """
     Create a complete data configuration with sensible defaults for model initialization.
@@ -181,6 +182,8 @@ def default_data_configuration(
     aggregation, firm structure, and synthetic agent scaling.
 
     Args:
+        configuration_info:
+        dataset_info:
         countries (list[str | Country]): List of countries to include in the model.
             Can be either string country codes or Country enum values.
         proxy_country_dict (Optional[dict[str | Country, Country | str]]): Maps non-EU
@@ -198,8 +201,6 @@ def default_data_configuration(
             Defaults to 10,000 agents per synthetic agent.
         seed (Optional[int]): Random seed for reproducibility. If None, uses
             system time.
-        use_disagg_can_2014_reader (bool): Whether to use Canada's disaggregated
-            energy sector reader. Only applicable when modeling Canada alone.
 
     Returns:
         DataConfiguration: Complete configuration object ready for model initialization.
@@ -232,25 +233,21 @@ def default_data_configuration(
             aggregate_industries=True
         )
 
-        # Canada with disaggregated energy sector
-        config = default_data_configuration(
-            countries=["CAN"],
-            use_disagg_can_2014_reader=True
-        )
         ```
     """
-    # if we use the disaggregated reader for Canada, we can only have CAN in the list of countries, and
-    # it can't be empty
-    if use_disagg_can_2014_reader:
-        if countries != ["CAN"]:
-            raise ValueError("If using the disaggregated reader for Canada, only CAN can be in the list of countries.")
 
-    country_configurations = create_country_configurations(countries, scale, proxy_country_dict)
+    if configuration_info is None:
+        configuration_info = {"purpose": "simulation", "author": "INET"}
+    if dataset_info is None:
+        dataset_info = {"dataset_name": "simulation", "use_compustat": False}
+    country_configurations = create_country_configurations(countries, scale, proxy_country_dict,
+                                                           dataset_info.get("use_compustat", False))
+
     return DataConfiguration(
         year=year,
         country_configs=country_configurations,
         aggregate_industries=aggregate_industries,
         single_firm_per_industry=single_firm_per_industry,
         seed=seed,
-        can_disaggregation=use_disagg_can_2014_reader,
+        configuration_info=configuration_info
     )

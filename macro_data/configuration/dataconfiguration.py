@@ -197,8 +197,7 @@ class DataConfiguration(BaseModel):
         prune_date (date, optional): Date to prune data before
         country_configs (dict[Country, CountryDataConfiguration]): Per-country configurations
         row_data_config (ROWDataConfiguration): Rest of world configuration
-        purpose (str): Description of the simulation's purpose
-        author (str): Author of the simulation configuration
+        configuration_info: Optional metadata about the configuration
         aggregate_industries (bool): Whether to aggregate industries
         can_disaggregation (bool): Whether to enable Canadian industry disaggregation
         seed (int, optional): Random seed for reproducibility
@@ -226,12 +225,11 @@ class DataConfiguration(BaseModel):
     prune_date: Optional[date] = None
     country_configs: dict[Country, CountryDataConfiguration]
     row_data_config: ROWDataConfiguration = ROWDataConfiguration()
-    purpose: str = ""
-    author: str = "INET"
     aggregate_industries: bool = False
     can_disaggregation: bool = False
     seed: Optional[int] = None
     aggregation_structure: Optional[dict[Country, list[Country | Region]]] = None
+    configuration_info: Any = None
 
     def model_post_init(self, __context: Any) -> None:
         """
