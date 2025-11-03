@@ -79,7 +79,7 @@ def create_country_configurations(
     countries: list[str | Country],
     scale: dict[str | Country, int] | int,
     proxy_country_dict: Optional[dict[str | Country, Country | str]] = None,
-    use_compustat: bool = False,
+    dataset_info: Optional[dict] = None,
 ) -> dict[Country, CountryDataConfiguration]:
     """
     Create a dictionary of country configurations with appropriate settings and relationships.
@@ -108,6 +108,7 @@ def create_country_configurations(
     Raises:
         ValueError: If a non-EU country is included without a proxy, or if a non-EU
             country is specified as a proxy.
+        ValueError: If scale is neither an integer nor a dictionary.
 
     Example:
         ```python
@@ -125,8 +126,9 @@ def create_country_configurations(
         )
         ```
     """
-    country_configs: dict[Country, CountryDataConfiguration] = {}
 
+    # Country configurations
+    country_configs: dict[Country, CountryDataConfiguration] = {}
     countries = [Country(country) if isinstance(country, str) else country for country in countries]
 
     if proxy_country_dict is None:
@@ -134,29 +136,56 @@ def create_country_configurations(
         if any(not country.is_eu_country for country in countries):
             raise ValueError("Non-EU countries must have a proxy country. Please provide a proxy country dictionary.")
 
-    if isinstance(scale, int):
-        scale = {country: scale for country in countries}
+    scale = set_experiment_scale(countries, scale)
+
     for country in countries:
         if country.is_eu_country:
-            country_configs[country] = read_country_conf().copy(update={"scale": scale[country]})
+            country_configs[country] = configuration_for_eu_country(country, scale)
         else:
-            proxy_country = proxy_country_dict.get(country, None)
-            if proxy_country is None:
-                raise ValueError(f"{country} is not in EU: please set an EU proxy country.")
-            if isinstance(proxy_country, str):
-                proxy_country = Country(proxy_country)
-            if not proxy_country.is_eu_country:
-                raise ValueError(
-                    f"{proxy_country} is not in EU, but was set as a proxy country for {country}."
-                    f"Please set an EU country as a proxy country."
-                )
-            country_configs[country] = read_country_conf().copy(
-                update={"eu_proxy_country": proxy_country, "scale": scale[country]}
-            )
-        if not use_compustat:
+            country_configs[country] = configuration_non_eu_country(country, country_configs, proxy_country_dict, scale)
+        if not dataset_info or not dataset_info.get("use_compustat", False):
             country_configs[country].firms_configuration.constructor = "Default"
             country_configs[country].banks_configuration.constructor = "Default"
+
     return country_configs
+
+
+def configuration_non_eu_country(
+    country: Country,
+    country_configs: dict[Country, CountryDataConfiguration],
+    proxy_country_dict: dict[str | Country, Country | str] | None,
+    scale: dict[str | Country, int] | int,
+) -> CountryDataConfiguration:
+    proxy_country = proxy_country_dict.get(country, None)
+    if proxy_country is None:
+        raise ValueError(f"{country} is not in EU: please set an EU proxy country.")
+    if isinstance(proxy_country, str):
+        proxy_country = Country(proxy_country)
+    if not proxy_country.is_eu_country:
+        raise ValueError(
+            f"{proxy_country} is not in EU, but was set as a proxy country for {country}."
+            f"Please set an EU country as a proxy country."
+        )
+    return read_country_conf().model_copy(update={"eu_proxy_country": proxy_country, "scale": scale[country]})
+
+
+def configuration_for_eu_country(country: Country, scale: dict[str | Country, int] | int) -> CountryDataConfiguration:
+    return read_country_conf().model_copy(update={"scale": scale[country]})
+
+
+def set_experiment_scale(
+    countries: list[str | Country], scale: dict[str | Country, int] | int
+) -> dict[str | Country, int] | int:
+    if isinstance(scale, int):
+        scale = {country: scale for country in countries}
+    elif isinstance(scale, dict):
+        scale = {
+            Country(country) if isinstance(country, str) else country: scale_value
+            for country, scale_value in scale.items()
+        }
+    else:
+        raise ValueError("Scale must be either an integer or a dictionary mapping countries to integers.")
+    return scale
 
 
 def default_data_configuration(
@@ -183,8 +212,11 @@ def default_data_configuration(
     aggregation, firm structure, and synthetic agent scaling.
 
     Args:
-        configuration_info:
-        dataset_info:
+        use_disagg_can_2014_reader: Whether to use the disaggregated reader for Canada.
+        configuration_info: Optional[dict]: Metadata about the configuration,
+            such as purpose and author.
+        dataset_info: Optional[dict]: Information about the dataset,
+            such as dataset name and whether to use Compustat.
         countries (list[str | Country]): List of countries to include in the model.
             Can be either string country codes or Country enum values.
         proxy_country_dict (Optional[dict[str | Country, Country | str]]): Maps non-EU
@@ -241,6 +273,7 @@ def default_data_configuration(
 
     if configuration_info is None:
         configuration_info = {"purpose": "simulation", "author": "INET", "can_disaggregation": False}
+
     if dataset_info is None:
         dataset_info = {"dataset_name": "simulation", "use_compustat": False}
 
@@ -260,4 +293,5 @@ def default_data_configuration(
         seed=seed,
         can_disaggregation=use_disagg_can_2014_reader,
         configuration_info=configuration_info,
+        dataset_info=dataset_info,
     )

@@ -230,6 +230,7 @@ class DataConfiguration(BaseModel):
     can_disaggregation: bool = False
     aggregation_structure: Optional[dict[Country, list[Country | Region]]] = None
     configuration_info: Any = None
+    dataset_info: Any = None
 
     def model_post_init(self, __context: Any) -> None:
         """
