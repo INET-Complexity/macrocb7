@@ -287,17 +287,31 @@ Basic usage:
 from macro_data.configuration_utils import default_data_configuration
 from macro_data import DataWrapper
 
+
+# Specify dataset information
+dataset_info = {
+    "dataset_name": "simulation",
+    "use_compustat": False,
+    "use_disagg_can_2014_reader": False,
+    "single_hfcs_survey": True,  # Whether to use a single Household Finance and Consumption Survey.
+    "single_icio_survey": True,  #  Whether to use a single Inter-Country Input-Output table
+}
+
+configuration_info = {"purpose": "simulation", "author": "INET"}
+
 # Configure data preprocessing
 data_config = default_data_configuration(
     countries=["FRA", "CAN", "USA"],
-    proxy_country_dict={"CAN": "FRA", "USA": "FRA"}  # Use France as proxy for non-EU countries
+    proxy_country_dict={"CAN": "FRA", "USA": "FRA"},  # Use France as proxy for non-EU countries
+    dataset_info=dataset_info,
+    configuration_info=configuration_info,
 )
 
 # Create DataWrapper instance
 creator = DataWrapper.from_config(
     configuration=data_config,
     raw_data_path="path/to/raw/data",
-    single_hfcs_survey=True  # Use single survey for household finance data
+     dataset_info=dataset_info
 )
 
 # Save processed data
