@@ -5,7 +5,9 @@ import pandas as pd
 import pytest
 
 from macro_data.configuration.countries import Country
-from macro_data.configuration.data_configuration.firms_data_config import FirmsDataConfiguration
+from macro_data.configuration.data_configuration.firms_data_config import (
+    FirmsDataConfiguration,
+)
 from macro_data.processing.synthetic_firms.default_synthetic_firms import (
     DefaultSyntheticFirms,
 )

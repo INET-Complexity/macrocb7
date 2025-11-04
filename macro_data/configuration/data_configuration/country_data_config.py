@@ -3,9 +3,15 @@ from typing import Optional
 from pydantic import BaseModel
 
 from macro_data.configuration.countries import Country
-from macro_data.configuration.data_configuration.banks_data_config import BanksDataConfiguration
-from macro_data.configuration.data_configuration.central_bank_data_config import CentralBankDataConfiguration
-from macro_data.configuration.data_configuration.firms_data_config import FirmsDataConfiguration
+from macro_data.configuration.data_configuration.banks_data_config import (
+    BanksDataConfiguration,
+)
+from macro_data.configuration.data_configuration.central_bank_data_config import (
+    CentralBankDataConfiguration,
+)
+from macro_data.configuration.data_configuration.firms_data_config import (
+    FirmsDataConfiguration,
+)
 
 
 class CountryDataConfiguration(BaseModel):

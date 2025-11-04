@@ -3,7 +3,9 @@ import pathlib
 import numpy as np
 import pandas as pd
 
-from macro_data.configuration.data_configuration.central_bank_data_config import CentralBankDataConfiguration
+from macro_data.configuration.data_configuration.central_bank_data_config import (
+    CentralBankDataConfiguration,
+)
 from macro_data.processing.synthetic_central_bank.default_synthetic_central_bank import (
     DefaultSyntheticCentralBank,
 )

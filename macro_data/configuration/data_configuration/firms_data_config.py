@@ -25,4 +25,3 @@ class FirmsDataConfiguration(BaseModel):
     initial_inventory_to_input_fraction: float = 0
     intermediate_inputs_utilisation_rate: float = 1.0
     capital_inputs_utilisation_rate: float = 1.0
-

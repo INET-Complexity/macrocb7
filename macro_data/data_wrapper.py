@@ -43,8 +43,10 @@ from typing import Any, Optional
 import numpy as np
 import pandas as pd
 
-from macro_data.configuration.data_configuration.synthetic_data_config import DataConfiguration
 from macro_data.configuration.countries import Country
+from macro_data.configuration.data_configuration.synthetic_data_config import (
+    DataConfiguration,
+)
 from macro_data.configuration.region import Region
 from macro_data.processing.synthetic_country import SyntheticCountry
 from macro_data.processing.synthetic_rest_of_the_world.default_synthetic_rest_of_the_world import (
