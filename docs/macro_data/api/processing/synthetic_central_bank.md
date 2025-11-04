@@ -97,9 +97,10 @@ where:
 ### Usage Example
 
 ```python
-from macro_data import DataReaders, ExogenousCountryData
-from macro_data.configuration.dataconfiguration import CentralBankDataConfiguration
-from macro_data.processing.synthetic_central_bank import DefaultSyntheticCentralBank
+from macro_data.readers import DataReaders
+from macro_data.readers.exogenous_data import ExogenousCountryData
+from macro_data.configuration.data_configuration.central_bank_data_config import CentralBankDataConfiguration
+from macro_data.processing.synthetic_central_bank.default_synthetic_central_bank import DefaultSyntheticCentralBank
 
 # Initialize data readers and configuration
 readers = DataReaders.from_raw_data(...)

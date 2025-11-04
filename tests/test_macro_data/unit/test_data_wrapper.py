@@ -5,8 +5,11 @@ import numpy as np
 import pytest
 import yaml
 
-from macro_data import DataConfiguration, DataWrapper, SyntheticCountry
+from macro_data import DataWrapper, SyntheticCountry
 from macro_data.configuration.countries import Country
+from macro_data.configuration.data_configuration.synthetic_data_config import (
+    DataConfiguration,
+)
 
 TEST_PATH = Path(__file__).parent.parent.resolve()
 

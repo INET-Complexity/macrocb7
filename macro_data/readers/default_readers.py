@@ -52,7 +52,7 @@ from macro_data.readers.io_tables.mappings import ICIO_AGGREGATE, ICIO_ALL
 from macro_data.readers.population_data.compustat_banks_reader import (
     CompustatBanksReader,
 )
-from macro_data.readers.population_data.compustat_firms_reader import (
+from macro_data.readers.population_data.firms.compustat_firms_reader import (
     CompustatFirmsReader,
 )
 from macro_data.readers.population_data.hfcs_reader import HFCSReader

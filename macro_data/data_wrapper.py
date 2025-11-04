@@ -42,6 +42,7 @@ from typing import Any, Optional
 
 import numpy as np
 import pandas as pd
+from pandas import DataFrame
 
 from macro_data.configuration.countries import Country
 from macro_data.configuration.data_configuration.synthetic_data_config import (
@@ -436,7 +437,7 @@ class DataWrapper:
     def create_exogenous_data(
         cls,
         country_names: list[Country],
-        industry_data: dict[str, dict[str, pd.DataFrame]],
+        industry_data: dict[str, dict[str, DataFrame]],
         proxy_country_dict: int,
         quarter: date | None,
         readers: DataReaders,

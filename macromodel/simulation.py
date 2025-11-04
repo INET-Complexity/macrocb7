@@ -20,7 +20,9 @@ import numpy as np
 from numba import njit
 
 from macro_data import DataWrapper
-from macro_data.configuration import CountryDataConfiguration
+from macro_data.configuration.data_configuration.country_data_config import (
+    CountryDataConfiguration,
+)
 from macromodel.configurations import CountryConfiguration, SimulationConfiguration
 from macromodel.country import Country
 from macromodel.country.regional_aggregator import RegionalAggregator

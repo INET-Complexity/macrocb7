@@ -3,12 +3,11 @@ from typing import Any, Optional
 
 from pydantic import BaseModel, Field
 
-from macro_data.configuration import CountryDataConfiguration
 from macro_data.configuration.countries import Country
-from macro_data.configuration.data_configuration.row_data_config import (
-    ROWDataConfiguration,
-)
 from macro_data.configuration.region import Region
+
+from .country_data_config import CountryDataConfiguration
+from .row_data_config import ROWDataConfiguration
 
 
 class DataConfiguration(BaseModel):

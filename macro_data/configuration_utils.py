@@ -40,9 +40,13 @@ from typing import Optional
 
 import yaml
 
-from macro_data import DataConfiguration
-from macro_data.configuration import CountryDataConfiguration
 from macro_data.configuration.countries import Country
+from macro_data.configuration.data_configuration.country_data_config import (
+    CountryDataConfiguration,
+)
+from macro_data.configuration.data_configuration.synthetic_data_config import (
+    DataConfiguration,
+)
 
 COUNTRY_CONF_PATH = Path(__file__).parent / "default_country_conf.yaml"
 

@@ -452,65 +452,56 @@ def instantiate_can_disagg_datawrapper() -> DataWrapper:
 
 @pytest.fixture(scope="module", name="can_provincial_datawrapper")
 def instantiate_can_provincial_datawrapper() -> DataWrapper:
-    pkl_path = (
-        Path(__file__).parent.parent.parent / "test_macro_data" / "unit" / "sample_raw_data" / "canada_provincial.pkl"
+
+    data_config = default_data_configuration(
+        countries=["CAN"],
+        aggregate_industries=False,
+        proxy_country_dict={"CAN": "FRA"},
+        use_disagg_can_2014_reader=True,
     )
 
-    if os.path.exists(pkl_path):
-        with open(pkl_path, "rb") as f:
-            data_wrapper = pkl.load(f)
-        return data_wrapper
-    else:
+    data_config.can_disaggregation = False
+    data_config.aggregate_industries = False
+    data_config.prune_date = None
+    data_config.seed = 0
 
-        data_config = default_data_configuration(
-            countries=["CAN"],
-            aggregate_industries=False,
-            proxy_country_dict={"CAN": "FRA"},
-            use_disagg_can_2014_reader=True,
-        )
+    base_config = data_config.country_configs[CountryCode("CAN")]
+    base_config.single_firm_per_industry = True
+    base_config.single_bank = True
+    base_config.single_government_entity = True
 
-        data_config.can_disaggregation = False
-        data_config.aggregate_industries = False
-        data_config.prune_date = None
-        data_config.seed = 0
+    base_config.firms_configuration.constructor = "Default"
 
-        base_config = data_config.country_configs[CountryCode("CAN")]
-        base_config.single_firm_per_industry = True
-        base_config.single_bank = True
-        base_config.single_government_entity = True
+    base_config.scale = 1000
 
-        base_config.firms_configuration.constructor = "Default"
+    # Define Canadian provinces
+    provinces = [
+        Region.from_code("CAN_AB", "Alberta"),
+        Region.from_code("CAN_BC", "British Columbia"),
+        Region.from_code("CAN_MB", "Manitoba"),
+        Region.from_code("CAN_NB", "New Brunswick"),
+        Region.from_code("CAN_NL", "Newfoundland and Labrador"),
+        Region.from_code("CAN_NS", "Nova Scotia"),
+        Region.from_code("CAN_ON", "Ontario"),
+        Region.from_code("CAN_PE", "Prince Edward Island"),
+        Region.from_code("CAN_QC", "Quebec"),
+        Region.from_code("CAN_SK", "Saskatchewan"),
+    ]
 
-        base_config.scale = 1000
+    # Add configurations for all provinces
+    for province in provinces:
+        data_config.country_configs[province] = base_config
+        data_config.country_configs[province].eu_proxy_country = CountryCode("FRA")
 
-        # Define Canadian provinces
-        provinces = [
-            Region.from_code("CAN_AB", "Alberta"),
-            Region.from_code("CAN_BC", "British Columbia"),
-            Region.from_code("CAN_MB", "Manitoba"),
-            Region.from_code("CAN_NB", "New Brunswick"),
-            Region.from_code("CAN_NL", "Newfoundland and Labrador"),
-            Region.from_code("CAN_NS", "Nova Scotia"),
-            Region.from_code("CAN_ON", "Ontario"),
-            Region.from_code("CAN_PE", "Prince Edward Island"),
-            Region.from_code("CAN_QC", "Quebec"),
-            Region.from_code("CAN_SK", "Saskatchewan"),
-        ]
+    data_config.aggregation_structure = {CountryCode("CAN"): provinces}
 
-        # Add configurations for all provinces
-        for province in provinces:
-            data_config.country_configs[province] = base_config
-            data_config.country_configs[province].eu_proxy_country = CountryCode("FRA")
+    raw_data_path = Path(__file__).parent.parent.parent / "test_macro_data" / "unit" / "sample_raw_data"
 
-        data_config.aggregation_structure = {CountryCode("CAN"): provinces}
+    dataset_info = {"single_hfcs_survey": True, "single_icio_survey": True}
 
-        raw_data_path = Path(__file__).parent.parent.parent / "test_macro_data" / "unit" / "sample_raw_data"
+    data_wrapper = DataWrapper.from_config(data_config, raw_data_path, dataset_info=dataset_info)
 
-        dataset_info = {"single_hfcs_survey": True, "single_icio_survey": True}
-
-        data_wrapper = DataWrapper.from_config(data_config, raw_data_path, dataset_info=dataset_info)
-
-        with open(pkl_path, "wb") as f:
-            pkl.dump(data_wrapper, f)
+    with open(pkl_path, "wb") as f:
+        pkl.dump(data_wrapper, f)
 
     return data_wrapper

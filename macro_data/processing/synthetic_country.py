@@ -47,8 +47,10 @@ from typing import Optional
 import numpy as np
 import pandas as pd
 
-from macro_data.configuration import CountryDataConfiguration
 from macro_data.configuration.countries import Country
+from macro_data.configuration.data_configuration.country_data_config import (
+    CountryDataConfiguration,
+)
 from macro_data.configuration.region import Region
 from macro_data.processing.country_data import TaxData
 from macro_data.processing.synthetic_banks.default_synthetic_banks import (
