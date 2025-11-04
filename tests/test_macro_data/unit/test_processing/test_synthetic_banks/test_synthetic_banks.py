@@ -4,7 +4,7 @@ import numpy as np
 import pandas as pd
 
 from macro_data.configuration.countries import Country
-from macro_data.configuration.dataconfiguration import BanksDataConfiguration
+from macro_data.configuration.data_configuration.banks_data_config import BanksDataConfiguration
 from macro_data.processing.synthetic_banks.default_synthetic_banks import (
     DefaultSyntheticBanks,
 )

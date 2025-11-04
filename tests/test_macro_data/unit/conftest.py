@@ -3,8 +3,9 @@ import pathlib
 import pytest
 import yaml
 
-from macro_data.configuration import DataConfiguration
+
 from macro_data.configuration.countries import Country
+from macro_data.configuration.data_configuration.synthetic_data_config import DataConfiguration
 from macro_data.configuration.region import Region
 from macro_data.readers import AGGREGATED_INDUSTRIES, ALL_INDUSTRIES
 from macro_data.readers.default_readers import DataReaders
