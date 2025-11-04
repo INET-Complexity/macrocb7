@@ -452,6 +452,10 @@ def instantiate_can_disagg_datawrapper() -> DataWrapper:
 
 @pytest.fixture(scope="module", name="can_provincial_datawrapper")
 def instantiate_can_provincial_datawrapper() -> DataWrapper:
+    pkl_path = (
+        Path(__file__).parent.parent.parent / "test_macro_data" / "unit" / "sample_raw_data" / "canada_provincial.pkl"
+    )
+
 
     data_config = default_data_configuration(
         countries=["CAN"],
