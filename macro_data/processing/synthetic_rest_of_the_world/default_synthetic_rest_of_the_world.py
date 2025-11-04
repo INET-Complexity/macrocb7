@@ -57,7 +57,9 @@ import numpy as np
 import pandas as pd
 from sklearn.linear_model import LinearRegression
 
-from macro_data.configuration.dataconfiguration import ROWDataConfiguration
+from macro_data.configuration.data_configuration.row_data_config import (
+    ROWDataConfiguration,
+)
 from macro_data.processing.synthetic_rest_of_the_world.synthetic_rest_of_the_world import (
     SyntheticRestOfTheWorld,
 )

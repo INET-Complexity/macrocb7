@@ -2,7 +2,10 @@ import pytest
 import yaml
 from pydantic import ValidationError
 
-from macro_data.configuration import DataConfiguration, split_country_configs
+from macro_data.configuration import split_country_configs
+from macro_data.configuration.data_configuration.synthetic_data_config import (
+    DataConfiguration,
+)
 
 
 def test_read_config(gen_data_config_path):

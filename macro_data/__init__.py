@@ -1,4 +1,4 @@
-from .configuration import DataConfiguration
+from .configuration.data_configuration.synthetic_data_config import DataConfiguration
 from .data_wrapper import DataWrapper
 from .processing import (
     SyntheticBanks,

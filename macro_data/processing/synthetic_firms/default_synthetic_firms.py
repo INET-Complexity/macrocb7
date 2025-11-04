@@ -34,7 +34,9 @@ import numpy as np
 import pandas as pd
 
 from macro_data.configuration.countries import Country
-from macro_data.configuration.dataconfiguration import FirmsDataConfiguration
+from macro_data.configuration.data_configuration.firms_data_config import (
+    FirmsDataConfiguration,
+)
 from macro_data.processing.country_data import TaxData
 from macro_data.processing.synthetic_banks.synthetic_banks import SyntheticBanks
 from macro_data.processing.synthetic_credit_market.loan_data import (
