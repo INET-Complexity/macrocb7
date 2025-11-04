@@ -38,11 +38,10 @@ import time
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
-from typing import Optional, Any
+from typing import Any, Optional
 
 import numpy as np
 import pandas as pd
-from pandas import DataFrame, Series
 
 from macro_data.configuration import DataConfiguration
 from macro_data.configuration.countries import Country
@@ -291,10 +290,10 @@ class DataWrapper:
     def generate_synthetic_data_row(
         cls,
         configuration: DataConfiguration,
-        industry_data: dict[str, dict[str, DataFrame]],
+        industry_data: dict[str, dict[str, pd.DataFrame]],
         readers: DataReaders,
-        row_exports_growth: Series | None | Any,
-        row_imports_growth: Series | None | Any,
+        row_exports_growth: pd.Series | None | Any,
+        row_imports_growth: pd.Series | None | Any,
         synthetic_countries: dict[Any, Any],
         year: int,
     ) -> DefaultSyntheticRestOfTheWorld:
@@ -325,7 +324,7 @@ class DataWrapper:
         emission_factors: dict[str, float],
         exogenous_data: dict[Country, ExogenousCountryData],
         industries: list[str],
-        industry_data: dict[str, dict[str, DataFrame]],
+        industry_data: dict[str, dict[str, pd.DataFrame]],
         proxy_inflation: dict[Any, Any],
         quarter: date | None,
         readers: DataReaders,
@@ -364,7 +363,7 @@ class DataWrapper:
         emission_factors: dict[str, float],
         exogenous_data: dict[Country, ExogenousCountryData],
         industries: list[str],
-        industry_data: dict[str, dict[str, DataFrame]],
+        industry_data: dict[str, dict[str, pd.DataFrame]],
         quarter: date | None,
         readers: DataReaders,
         synthetic_countries: dict[Any, Any],
@@ -396,10 +395,10 @@ class DataWrapper:
         cls,
         country_names: list[Country],
         exogenous_data: dict[Country, ExogenousCountryData],
-        industry_data: dict[str, dict[str, DataFrame]],
+        industry_data: dict[str, dict[str, pd.DataFrame]],
         quarter: date | None,
         year: int,
-    ) -> DataFrame:
+    ) -> pd.DataFrame:
         calibration_data = pd.concat(
             [exogenous_data[country].get_calibration_data(year, quarter) for country in country_names], axis=1
         )
@@ -435,7 +434,7 @@ class DataWrapper:
     def create_exogenous_data(
         cls,
         country_names: list[Country],
-        industry_data: dict[str, dict[str, DataFrame]],
+        industry_data: dict[str, dict[str, pd.DataFrame]],
         proxy_country_dict: int,
         quarter: date | None,
         readers: DataReaders,
