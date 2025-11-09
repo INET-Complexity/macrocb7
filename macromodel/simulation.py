@@ -343,14 +343,32 @@ class Simulation:
         initial_production = [self.countries[c].firms.ts.initial("production").sum() for c in self.countries.keys()]
         return np.sum(current_production) / np.sum(initial_production)
 
-    def run(self) -> None:
-        """Run the complete simulation for the configured number of timesteps.
+    # def run(self) -> None:
+    #     """Run the complete simulation for the configured number of timesteps.
+    #
+    #     Executes the simulation from the current state until t_max iterations
+    #     have been completed. Each iteration represents one time period in the model.
+    #     """
+    #     for _ in range(self.t_max):
+    #         self.iterate()
 
-        Executes the simulation from the current state until t_max iterations
-        have been completed. Each iteration represents one time period in the model.
-        """
-        for _ in range(self.t_max):
+    def run(self) -> None:
+        """Run the complete simulation for the configured number of timesteps."""
+        for t in range(self.t_max):
+            # PRE: scalars + (optional) investment push
+            for country in self.countries.values():
+                pe = getattr(country, "policy_engine", None)
+                if pe:
+                    pe.apply_pre(t=t, country=country)
+
+            # Original one-step
             self.iterate()
+
+            # POST: book carbon tax using realised emissions of period t
+            for country in self.countries.values():
+                pe = getattr(country, "policy_engine", None)
+                if pe:
+                    pe.apply_post(t=t, country=country)
 
     def save_random_seed(self, h5_file: h5py.File) -> None:
         """Save the random seed to the HDF5 file metadata.
