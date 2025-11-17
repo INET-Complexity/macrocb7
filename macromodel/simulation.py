@@ -99,7 +99,7 @@ class Simulation:
                     zero_initial_debt=False,
                     zero_initial_deposits=False,
                 )
-                
+        
         countries_without_row = [c for c in datawrapper.all_country_names if c != 'ROW']
         countries_with_row = datawrapper.all_country_names
 
