@@ -354,21 +354,21 @@ class Simulation:
 
     def run(self) -> None:
         """Run the complete simulation for the configured number of timesteps."""
-        for t in range(self.t_max):
-            # PRE: scalars + (optional) investment push
-            for country in self.countries.values():
-                pe = getattr(country, "policy_engine", None)
-                if pe:
-                    pe.apply_pre(t=t, country=country)
-
-            # Original one-step
+        for _ in range(self.t_max):
             self.iterate()
 
-            # POST: book carbon tax using realised emissions of period t
-            for country in self.countries.values():
-                pe = getattr(country, "policy_engine", None)
-                if pe:
-                    pe.apply_post(t=t, country=country)
+        # for t in range(self.t_max):
+        #     # PRE: scalars + (optional) investment push
+        #     for country in self.countries.values():
+        #         pe = getattr(country, "policy_engine", None)
+        #         if pe:
+        #             pe.apply_pre(t=t, country=country)
+        #
+        #     # POST: book carbon tax using realised emissions of period t
+        #     for country in self.countries.values():
+        #         pe = getattr(country, "policy_engine", None)
+        #         if pe:
+        #             pe.apply_post(t=t, country=country)
 
     def save_random_seed(self, h5_file: h5py.File) -> None:
         """Save the random seed to the HDF5 file metadata.

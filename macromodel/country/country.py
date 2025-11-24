@@ -207,7 +207,6 @@ class Country:
         self.add_emissions = add_emissions
         self.emission_factors_lcu = emission_factors_lcu
         self.emitting_indices = emitting_indices
-        self.policy_engine = None
 
     @classmethod
     def from_pickled_country(
