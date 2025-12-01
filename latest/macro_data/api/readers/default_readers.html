@@ -2347,6 +2347,21 @@ and preprocessing for all data sources.</p>
             </td>
           </tr>
           <tr class="doc-section-item">
+            <td><code><a class="autorefs autorefs-internal" title="was: dict[str, WASReader]
+
+  
+      instance-attribute
+   (macro_data.readers.default_readers.DataReaders.was)" href="#macro_data.readers.default_readers.DataReaders.was">was</a></code></td>
+            <td>
+                  <code><span title="dict">dict</span>[<span title="str">str</span>, <span title="macro_data.readers.population_data.was_reader.WASReader">WASReader</span>]</code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Wealth and Assets Survey readers</p>
+              </div>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
             <td><code><a class="autorefs autorefs-internal" title="eurostat: EuroStatReader
 
   
@@ -2642,6 +2657,26 @@ and preprocessing for all data sources.</p>
 
 
 
+<h5 id="macro_data.readers.default_readers.DataReaders.was" class="doc doc-heading">
+            <code class="highlight language-python"><span class="n">was</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">WASReader</span><span class="p">]</span></code>
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-instance-attribute"><code>instance-attribute</code></small>
+  </span>
+
+<a href="#macro_data.readers.default_readers.DataReaders.was" class="headerlink" title="Permanent link">&para;</a></h5>
+
+
+    <div class="doc doc-contents ">
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-attribute">
+
+
+
 <h5 id="macro_data.readers.default_readers.DataReaders.eurostat" class="doc doc-heading">
             <code class="highlight language-python"><span class="n">eurostat</span><span class="p">:</span> <span class="n">EuroStatReader</span></code>
 
@@ -2866,7 +2901,7 @@ and preprocessing for all data sources.</p>
 
 
 <h5 id="macro_data.readers.default_readers.DataReaders.__init__" class="doc doc-heading">
-            <code class="highlight language-python"><span class="fm">__init__</span><span class="p">(</span><span class="n">icio</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">int</span><span class="p">,</span> <span class="n">ICIOReader</span><span class="p">],</span> <span class="n">wiod_sea</span><span class="p">:</span> <span class="n">WIODSEAReader</span><span class="p">,</span> <span class="n">oecd_econ</span><span class="p">:</span> <span class="n">OECDEconData</span><span class="p">,</span> <span class="n">world_bank</span><span class="p">:</span> <span class="n">WorldBankReader</span><span class="p">,</span> <span class="n">hfcs</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">HFCSReader</span><span class="p">],</span> <span class="n">eurostat</span><span class="p">:</span> <span class="n">EuroStatReader</span><span class="p">,</span> <span class="n">ons</span><span class="p">:</span> <span class="n">ONSReader</span><span class="p">,</span> <span class="n">policy_rates</span><span class="p">:</span> <span class="n">PolicyRatesReader</span><span class="p">,</span> <span class="n">imf_reader</span><span class="p">:</span> <span class="n">IMFReader</span><span class="p">,</span> <span class="n">exchange_rates</span><span class="p">:</span> <span class="n">ExchangeRatesReader</span><span class="p">,</span> <span class="n">goods_criticality</span><span class="p">:</span> <span class="n">GoodsCriticalityReader</span><span class="p">,</span> <span class="n">ecb_reader</span><span class="p">:</span> <span class="n">ECBReader</span><span class="p">,</span> <span class="n">compustat_firms</span><span class="p">:</span> <span class="n">CompustatFirmsReader</span><span class="p">,</span> <span class="n">compustat_banks</span><span class="p">:</span> <span class="n">CompustatBanksReader</span><span class="p">,</span> <span class="n">emissions</span><span class="p">:</span> <span class="n">EmissionsReader</span><span class="p">,</span> <span class="n">regions_dict</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">dict</span><span class="p">[</span><span class="n">Country</span><span class="p">,</span> <span class="nb">list</span><span class="p">[</span><span class="n">Region</span><span class="p">]]]</span> <span class="o">=</span> <span class="kc">None</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span></code>
+            <code class="highlight language-python"><span class="fm">__init__</span><span class="p">(</span><span class="n">icio</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">int</span><span class="p">,</span> <span class="n">ICIOReader</span><span class="p">],</span> <span class="n">wiod_sea</span><span class="p">:</span> <span class="n">WIODSEAReader</span><span class="p">,</span> <span class="n">oecd_econ</span><span class="p">:</span> <span class="n">OECDEconData</span><span class="p">,</span> <span class="n">world_bank</span><span class="p">:</span> <span class="n">WorldBankReader</span><span class="p">,</span> <span class="n">hfcs</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">HFCSReader</span><span class="p">],</span> <span class="n">was</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">WASReader</span><span class="p">],</span> <span class="n">eurostat</span><span class="p">:</span> <span class="n">EuroStatReader</span><span class="p">,</span> <span class="n">ons</span><span class="p">:</span> <span class="n">ONSReader</span><span class="p">,</span> <span class="n">policy_rates</span><span class="p">:</span> <span class="n">PolicyRatesReader</span><span class="p">,</span> <span class="n">imf_reader</span><span class="p">:</span> <span class="n">IMFReader</span><span class="p">,</span> <span class="n">exchange_rates</span><span class="p">:</span> <span class="n">ExchangeRatesReader</span><span class="p">,</span> <span class="n">goods_criticality</span><span class="p">:</span> <span class="n">GoodsCriticalityReader</span><span class="p">,</span> <span class="n">ecb_reader</span><span class="p">:</span> <span class="n">ECBReader</span><span class="p">,</span> <span class="n">compustat_firms</span><span class="p">:</span> <span class="n">CompustatFirmsReader</span><span class="p">,</span> <span class="n">compustat_banks</span><span class="p">:</span> <span class="n">CompustatBanksReader</span><span class="p">,</span> <span class="n">emissions</span><span class="p">:</span> <span class="n">EmissionsReader</span><span class="p">,</span> <span class="n">regions_dict</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">dict</span><span class="p">[</span><span class="n">Country</span><span class="p">,</span> <span class="nb">list</span><span class="p">[</span><span class="n">Region</span><span class="p">]]]</span> <span class="o">=</span> <span class="kc">None</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span></code>
 
 <a href="#macro_data.readers.default_readers.DataReaders.__init__" class="headerlink" title="Permanent link">&para;</a></h5>
 
@@ -3850,6 +3885,21 @@ indicators, and more.</p>
             </td>
           </tr>
           <tr class="doc-section-item">
+            <td><code><a class="autorefs autorefs-internal" title="was_path: Path
+
+  
+      instance-attribute
+   (macro_data.readers.default_readers.DataPaths.was_path)" href="#macro_data.readers.default_readers.DataPaths.was_path">was_path</a></code></td>
+            <td>
+                  <code><span title="pathlib.Path">Path</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Path to Wealth and Assets Survey data</p>
+              </div>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
             <td><code><a class="autorefs autorefs-internal" title="icio_paths: dict[int, Path]
 
   
@@ -4179,6 +4229,26 @@ indicators, and more.</p>
 
 
 
+<h5 id="macro_data.readers.default_readers.DataPaths.was_path" class="doc doc-heading">
+            <code class="highlight language-python"><span class="n">was_path</span><span class="p">:</span> <span class="n">Path</span></code>
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-instance-attribute"><code>instance-attribute</code></small>
+  </span>
+
+<a href="#macro_data.readers.default_readers.DataPaths.was_path" class="headerlink" title="Permanent link">&para;</a></h5>
+
+
+    <div class="doc doc-contents ">
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-attribute">
+
+
+
 <h5 id="macro_data.readers.default_readers.DataPaths.icio_paths" class="doc doc-heading">
             <code class="highlight language-python"><span class="n">icio_paths</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">int</span><span class="p">,</span> <span class="n">Path</span><span class="p">]</span></code>
 
@@ -4482,7 +4552,7 @@ indicators, and more.</p>
 
 
 <h5 id="macro_data.readers.default_readers.DataPaths.__init__" class="doc doc-heading">
-            <code class="highlight language-python"><span class="fm">__init__</span><span class="p">(</span><span class="n">goods_criticality_path</span><span class="p">:</span> <span class="n">Path</span><span class="p">,</span> <span class="n">exchange_rates_path</span><span class="p">:</span> <span class="n">Path</span><span class="p">,</span> <span class="n">eurostat_path</span><span class="p">:</span> <span class="n">Path</span><span class="p">,</span> <span class="n">hfcs_path</span><span class="p">:</span> <span class="n">Path</span><span class="p">,</span> <span class="n">icio_paths</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">int</span><span class="p">,</span> <span class="n">Path</span><span class="p">],</span> <span class="n">icio_pivot_paths</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">int</span><span class="p">,</span> <span class="n">Path</span><span class="p">],</span> <span class="n">wiod_sea_path</span><span class="p">:</span> <span class="n">Path</span><span class="p">,</span> <span class="n">oecd_econ_path</span><span class="p">:</span> <span class="n">Path</span><span class="p">,</span> <span class="n">oecd_econ_mapping_path</span><span class="p">:</span> <span class="n">Path</span><span class="p">,</span> <span class="n">policy_rates_path</span><span class="p">:</span> <span class="n">Path</span><span class="p">,</span> <span class="n">country_codes_path</span><span class="p">:</span> <span class="n">Path</span><span class="p">,</span> <span class="n">imf_path</span><span class="p">:</span> <span class="n">Path</span><span class="p">,</span> <span class="n">ons_path</span><span class="p">:</span> <span class="n">Path</span><span class="p">,</span> <span class="n">world_bank_path</span><span class="p">:</span> <span class="n">Path</span><span class="p">,</span> <span class="n">ecb_path</span><span class="p">:</span> <span class="n">Path</span><span class="p">,</span> <span class="n">compustat_firms_annual_path</span><span class="p">:</span> <span class="n">Path</span><span class="p">,</span> <span class="n">compustat_firms_quarterly_path</span><span class="p">:</span> <span class="n">Path</span><span class="p">,</span> <span class="n">compustat_banks_path</span><span class="p">:</span> <span class="n">Path</span><span class="p">,</span> <span class="n">emissions_path</span><span class="p">:</span> <span class="n">Path</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span></code>
+            <code class="highlight language-python"><span class="fm">__init__</span><span class="p">(</span><span class="n">goods_criticality_path</span><span class="p">:</span> <span class="n">Path</span><span class="p">,</span> <span class="n">exchange_rates_path</span><span class="p">:</span> <span class="n">Path</span><span class="p">,</span> <span class="n">eurostat_path</span><span class="p">:</span> <span class="n">Path</span><span class="p">,</span> <span class="n">hfcs_path</span><span class="p">:</span> <span class="n">Path</span><span class="p">,</span> <span class="n">was_path</span><span class="p">:</span> <span class="n">Path</span><span class="p">,</span> <span class="n">icio_paths</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">int</span><span class="p">,</span> <span class="n">Path</span><span class="p">],</span> <span class="n">icio_pivot_paths</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">int</span><span class="p">,</span> <span class="n">Path</span><span class="p">],</span> <span class="n">wiod_sea_path</span><span class="p">:</span> <span class="n">Path</span><span class="p">,</span> <span class="n">oecd_econ_path</span><span class="p">:</span> <span class="n">Path</span><span class="p">,</span> <span class="n">oecd_econ_mapping_path</span><span class="p">:</span> <span class="n">Path</span><span class="p">,</span> <span class="n">policy_rates_path</span><span class="p">:</span> <span class="n">Path</span><span class="p">,</span> <span class="n">country_codes_path</span><span class="p">:</span> <span class="n">Path</span><span class="p">,</span> <span class="n">imf_path</span><span class="p">:</span> <span class="n">Path</span><span class="p">,</span> <span class="n">ons_path</span><span class="p">:</span> <span class="n">Path</span><span class="p">,</span> <span class="n">world_bank_path</span><span class="p">:</span> <span class="n">Path</span><span class="p">,</span> <span class="n">ecb_path</span><span class="p">:</span> <span class="n">Path</span><span class="p">,</span> <span class="n">compustat_firms_annual_path</span><span class="p">:</span> <span class="n">Path</span><span class="p">,</span> <span class="n">compustat_firms_quarterly_path</span><span class="p">:</span> <span class="n">Path</span><span class="p">,</span> <span class="n">compustat_banks_path</span><span class="p">:</span> <span class="n">Path</span><span class="p">,</span> <span class="n">emissions_path</span><span class="p">:</span> <span class="n">Path</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span></code>
 
 <a href="#macro_data.readers.default_readers.DataPaths.__init__" class="headerlink" title="Permanent link">&para;</a></h5>
 
