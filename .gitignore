@@ -156,3 +156,5 @@ spoof_data/*.md
 # Model runs
 /inet-macro-dev/
 /dev/
+macro_data/data_processing.py
+macromodel/run_simulation.py
