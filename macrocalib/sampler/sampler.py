@@ -1,5 +1,6 @@
 import os
 from pathlib import Path
+import pickle
 from typing import Callable, Optional, Protocol, Self
 
 import numpy as np
@@ -173,11 +174,14 @@ class Sampler:
             A dictionary containing the sampled parameters and the simulation observables, with keys "thetas"
             for the parameters and "simulations" for the observables.
         """
+        runs_dict = np.empty(n_runs, dtype=dict)
         model = self.instantiate_model()
         thetas = prior(n_runs)
         sim = self.simulator_from_model(model)
         simulations = [sim(theta) for theta in thetas]
-        return {"thetas": thetas, "simulations": simulations}
+        for i in range(len(simulations)):
+            runs_dict[i] = {"thetas": thetas[i], "simulations": simulations[i]}
+        return runs_dict
 
     def parallel_run(self, n_runs: int, prior_sampler: PriorSampler) -> list[np.ndarray]:
         """
@@ -253,3 +257,57 @@ def process_runs(runs_dict: dict) -> (torch.tensor, torch.tensor):
     theta = torch.cat([torch.tensor(res["thetas"]) for res in runs_dict])
 
     return x, theta
+
+def prior_sampler(n_samples: int):
+        return prior_distribution.sample((n_samples,)).numpy()  # type: ignore
+
+def configuration_updater(configuration: SimulationConfiguration, theta: np.ndarray) -> SimulationConfiguration:
+    return configuration
+
+def observer(model: Simulation) -> np.ndarray:
+    return np.array([0, 0, 0, 0, 0])
+
+from sbi.utils import BoxUniform
+
+if __name__ == "__main__":
+    prior_distribution = BoxUniform(
+        low=torch.tensor([0, 0, 0, -4, -4]),
+        high=torch.tensor([1, 1, 1, -1, -1]),
+    )
+
+# Load preprocessed data
+data = DataWrapper.init_from_pickle("/home/marves/code/oxford/MACROABM/dev/output/processed_data_main.pkl")
+
+# Configure country-specific parameters
+country_configurations = {
+    "FRA": CountryConfiguration(),
+    "GBR": CountryConfiguration()
+}
+
+# Create simulation configuration
+configuration = SimulationConfiguration(
+    country_configurations=country_configurations,
+    t_max=5  # Number of time steps
+)
+
+# Initialize simulation
+model = Simulation.from_datawrapper(
+    datawrapper=data,
+    simulation_configuration=configuration
+)
+
+sampler = Sampler(
+    simulation_configuration=configuration,
+    datawrapper=data,
+    n_cores=4,
+    configuration_updater=configuration_updater,
+    observer=observer,
+)
+
+runs_dict = sampler.core_run(n_runs=10, prior=prior_sampler)
+
+process_runs(runs_dict)
+
+save_path = Path("/home/marves/code/oxford/MACROABM/dev/output/runs_dict_v0.pkl")
+with open(save_path, "wb") as f:
+    pickle.dump(runs_dict, f)

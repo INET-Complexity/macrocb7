@@ -1,0 +1,19 @@
+  
+{
+    "agents": {
+      "individuals": "WAS",
+      "households": "WAS",
+      "firms": "ICIO",
+      "banks": "CompustatBanks",
+      "government": "WorldBank",
+      "central_bank": "ECB"
+    },
+    "markets": {
+      "goods_market": "ICIO|WIOD_SEA|Eurostat|ExchangeRates",
+      "labour_market": "OECD_Econ|WorldBank|ONS",
+      "credit_market": "CompustatBanks|CompustatFirms|Eurostat|ECB|PolicyRates",
+      "housing_market": "OECD_Econ",
+      "exchange_rates": "ExchangeRates",
+      "emissions": "Emissions"
+    }
+}

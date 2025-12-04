@@ -82,3 +82,33 @@ def training_pipeline(simulation_data: torch.Tensor, theta: torch.Tensor, **kwar
     inference, density_estimator = train_model(simulation_data, theta)
     posterior = build_posterior(inference, density_estimator, **kwargs)
     return posterior
+
+import pickle
+import numpy as np
+from sbi.analysis import pairplot
+import matplotlib.pyplot as plt
+
+def plot_posterior(posterior: Posterior, real_data: torch.Tensor) -> None:
+    """
+    Plot the posterior distribution.
+    """
+    parameter_samples = posterior.sample((100,), x=real_data)
+    _  = pairplot(parameter_samples, points= real_data, figsize=(6, 6))
+    plt.show()
+
+if __name__ == "__main__":
+    # Read pickle file with thetas and simulations
+    with open("/home/marves/code/oxford/MACROABM/dev/output/runs_dict_v0.pkl", "rb") as f:
+        runs_dict = pickle.load(f)
+    simulation_data = torch.tensor(np.stack([runs_dict["simulations"] for runs_dict in runs_dict]))
+    theta = torch.tensor(np.stack([runs_dict["thetas"] for runs_dict in runs_dict]))
+
+    real_data = torch.tensor([0, 0, 0, 0, 0])
+
+    posterior = training_pipeline(simulation_data, theta)
+
+    parameter_samples = posterior.sample((100,), x=real_data)
+
+    plot_posterior(posterior, real_data)
+    
+
