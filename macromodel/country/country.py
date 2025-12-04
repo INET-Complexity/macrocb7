@@ -480,6 +480,9 @@ class Country:
         # Firms set production targets
         self.firms.set_targets(
             bank_overdraft_rate_on_firm_deposits=self.banks.ts.current("overdraft_rate_on_firm_deposits"),
+            estimated_growth=self.economy.ts.current("estimated_growth")[0],
+            estimated_inflation=self.economy.ts.current("estimated_ppi_inflation")[0],
+            current_good_prices=self.economy.ts.current("good_prices"),
         )
 
         # Changes in labour productivity
@@ -622,6 +625,12 @@ class Country:
         self.individuals.ts.employee_income_histogram.append(
             get_histogram(self.individuals.ts.current("employee_income"), self.scale)
         )
+
+        # Update TFP before production (only if TFP growth is configured)
+        if not self.assume_zero_growth:
+            self.firms.update_tfp()
+            # Update technical coefficient multipliers
+            self.firms.update_technical_coefficients()
 
         # Firm production
         if self.assume_zero_growth:
@@ -1069,6 +1078,9 @@ class Country:
             current_good_prices=self.economy.ts.current("good_prices"),
         )
 
+        # Execute and record productivity investment after capital purchases are known
+        self.firms.execute_productivity_investment()
+
         self.firms.ts.demand.append(self.firms.compute_demand())
 
         self.firms.ts.production_nominal.append(
@@ -1481,7 +1493,7 @@ class Country:
                 )
 
         return pd.DataFrame(data_dict)
-
+        
     def headlines(self) -> pd.DataFrame:
         """Create a DataFrame of headlines for the country."""
         data_dict = {
