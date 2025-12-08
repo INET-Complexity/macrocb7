@@ -1,7 +1,9 @@
 import os.path
 import time
-from macromodel.simulation import Simulation
+
 from joblib import Parallel, delayed
+
+from macromodel.simulation import Simulation
 
 
 def run_simulation(data, configuration, local_save_path) -> None:
