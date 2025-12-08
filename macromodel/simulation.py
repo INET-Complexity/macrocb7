@@ -462,9 +462,6 @@ class Simulation:
         Returns:
             pd.DataFrame: DataFrame containing detailed GDP breakdown for the country
         """
-        return self.countries[country].gdp_debug_output()
-            pd.DataFrame: DataFrame containing headlines for the country
-        """
         return self.countries[country].headlines()
 
     def get_country_gdp_components_df(self, country: str):
