@@ -3,6 +3,7 @@ import time
 from macromodel.simulation import Simulation
 from joblib import Parallel, delayed
 
+
 def run_simulation(data, configuration, local_save_path) -> None:
     """Run a single simulation and save the output to a CSV file."""
     model = Simulation.from_datawrapper(datawrapper=data, simulation_configuration=configuration)
@@ -14,8 +15,6 @@ def run_simulation(data, configuration, local_save_path) -> None:
     shallow_output.to_csv(os.path.join(local_save_path, f"GBR_shallow_output_{time_in_string}.csv"))
 
 
-
 def run_parallel_simulations(data, configuration, local_save_path, n_runs=5) -> None:
     """Run multiple simulations in parallel."""
     Parallel(n_jobs=n_runs)(delayed(run_simulation)(data, configuration, local_save_path) for _ in range(n_runs))
-
