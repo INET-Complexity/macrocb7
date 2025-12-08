@@ -25,6 +25,8 @@ class Clearing(BaseModel):
         "buyer_minimum_fill_macro": 0.0,
         "buyer_minimum_fill_micro": 0.95,
         "deterministic": True,
+        "remedy_rounding_errors": True,
+        "allow_additional_row_exports": True
     }
 
 
