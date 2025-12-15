@@ -51,6 +51,7 @@ class Simulation:
         timestep (Timestep): Current simulation timestep
         configuration (SimulationConfiguration): Simulation parameters and settings
         initial_year (int): Starting year of the simulation
+        timesteps_run (list[Timestep]): List of all timesteps executed in the simulation
         aggregate_country_price_index (float): Aggregate price index across all countries
     """
 
@@ -61,6 +62,7 @@ class Simulation:
     timestep: Timestep
     configuration: SimulationConfiguration
     initial_year: int
+    timesteps_run: list[Timestep] = field(default_factory=list)
     aggregate_country_price_index: float = 1.0
     regional_aggregator: Optional[RegionalAggregator] = None
     prehooks: list[Callable] = field(default_factory=list)
@@ -100,8 +102,8 @@ class Simulation:
                     zero_initial_debt=False,
                     zero_initial_deposits=False,
                 )
-        
-        countries_without_row = [c for c in datawrapper.all_country_names if c != 'ROW']
+
+        countries_without_row = [c for c in datawrapper.all_country_names if c != "ROW"]
         countries_with_row = datawrapper.all_country_names
 
         running_multi_country = len(countries_without_row) > 1
@@ -175,6 +177,8 @@ class Simulation:
 
         timestep = Timestep(year=datawrapper.configuration.year, month=1, increment=datawrapper.time_unit)
 
+        timesteps_run = [Timestep(year=timestep.year, month=timestep.month)]
+
         if simulation_configuration.seed is not None:
             np.random.seed(simulation_configuration.seed)
             set_seed(simulation_configuration.seed)
@@ -195,6 +199,7 @@ class Simulation:
             timestep=timestep,
             configuration=deepcopy(simulation_configuration),
             initial_year=datawrapper.configuration.year,
+            timesteps_run=timesteps_run,
             regional_aggregator=aggregator,
         )
 
@@ -213,6 +218,9 @@ class Simulation:
             configuration = self.configuration
 
         self.timestep = Timestep(year=self.initial_year, month=1)
+
+        self.timesteps_run.clear()
+        self.timesteps_run.append(self.timestep)
 
         self.rest_of_the_world.reset(configuration.row_configuration)
         self.goods_market.reset(configuration.goods_market_configuration)
@@ -332,6 +340,7 @@ class Simulation:
 
         # Next month
         self.timestep.step()
+        self.timesteps_run.append(Timestep(year=self.timestep.year, month=self.timestep.month))
 
     @property
     def aggregate_nominal_production(self) -> float:
@@ -438,6 +447,9 @@ class Simulation:
             save_dir = Path(save_dir)
         for country_name, country in self.countries.items():
             df = country.shallow_output()
+            # Add "year" and "month" columns from the timestep_run list
+            df["year"] = [t.year for t in self.timesteps_run]
+            df["month"] = [t.month for t in self.timesteps_run]
             industry_df = country.firms.industries_dataframe
             df.to_hdf(save_dir / file_name, key=country_name, mode="a")
             industry_df.to_hdf(save_dir / file_name, key=f"{country_name}_industries", mode="a")
