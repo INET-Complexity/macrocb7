@@ -89,8 +89,12 @@ base_var_mapping = {
     "Dvtotvehval{round}": "Total value of all vehicles",  # Total value of all vehicles
     "Allgd{round}": "Value of all household goods and collectables",  # Value of all household goods and collectables
     "bworthb{round}": "Approximate value of share of business after deducting outstanding debts",  # Approximate value of share of business
-    "DVSaVal{round}_SUM": "Total value of savings accounts",  # Total value of savings accounts
-    "DVFFAssets{round}_SUM": "Total value of all formal financial assets",  # Total value of formal financial assets (covers mutual funds, bonds, shares, managed accounts)
+    "DVSaVal{round}_SUM": "Total value of savings accounts",  # Total value of savings accounts (person file)
+    "DVSaVal{round}_sum": "Total value of savings accounts",  # Total value of savings accounts (lowercase variant)
+    "DVSaVal{round}_aggr": "Total value of savings accounts",  # Total value of savings accounts (household file)
+    "DVFFAssets{round}_SUM": "Total value of all formal financial assets",  # Total value of formal financial assets (person file)
+    "DVFFAssets{round}_sum": "Total value of all formal financial assets",  # Total value of formal financial assets (lowercase variant)
+    "DVFFAssets{round}_aggr": "Total value of all formal financial assets",  # Total value of formal financial assets (household file)
     "DVFInvOtV{round}": "Value of other investments (formal financial assets)",  # Value of other investments
     "TOTPEN{round}": "Total value of individual pension wealth",  # Total value of individual pension wealth
     
@@ -478,22 +482,82 @@ class WASReader:
         # Get the appropriate variable mapping for this round/wave
         var_mapping = get_var_mapping(variable_suffix)
         
+        # Debug: Print all columns in the file (helpful for troubleshooting)
+        print(f"\nDEBUG WAS Reader: Reading file: {path}")
+        print(f"DEBUG WAS Reader: Total columns in file: {len(df.columns)}")
+        print(f"DEBUG WAS Reader: Looking for variable suffix: {variable_suffix}")
+        
+        # Check for savings and financial assets columns specifically
+        savings_patterns = [f"DVSaVal{variable_suffix}_SUM", f"DVSaVal{variable_suffix}_sum", 
+                           f"DVSaVal{variable_suffix.upper()}_SUM", f"DVSaVal{variable_suffix.upper()}_sum"]
+        ffassets_patterns = [f"DVFFAssets{variable_suffix}_SUM", f"DVFFAssets{variable_suffix}_sum",
+                            f"DVFFAssets{variable_suffix.upper()}_SUM", f"DVFFAssets{variable_suffix.upper()}_sum"]
+        
+        print(f"\nDEBUG WAS Reader: Checking for savings columns...")
+        for pattern in savings_patterns:
+            matching_cols = [col for col in df.columns if col.lower() == pattern.lower()]
+            if matching_cols:
+                print(f"  ✓ Found: {matching_cols[0]} (matches pattern: {pattern})")
+            else:
+                print(f"  ✗ Not found: {pattern}")
+        
+        print(f"\nDEBUG WAS Reader: Checking for financial assets columns...")
+        for pattern in ffassets_patterns:
+            matching_cols = [col for col in df.columns if col.lower() == pattern.lower()]
+            if matching_cols:
+                print(f"  ✓ Found: {matching_cols[0]} (matches pattern: {pattern})")
+            else:
+                print(f"  ✗ Not found: {pattern}")
+        
+        # Show all columns that contain "DVSaVal" or "DVFFAssets" (case-insensitive)
+        all_cols_lower = [col.lower() for col in df.columns]
+        savings_related = [col for col in df.columns if "dvsaval" in col.lower()]
+        ffassets_related = [col for col in df.columns if "dvffassets" in col.lower()]
+        
+        if savings_related:
+            print(f"\nDEBUG WAS Reader: All columns containing 'DVSaVal': {savings_related}")
+        if ffassets_related:
+            print(f"DEBUG WAS Reader: All columns containing 'DVFFAssets': {ffassets_related}")
+        
         # Create case-insensitive column lookup
         df_columns_lower = {col.lower(): col for col in df.columns}
         
         # Match variables case-insensitively and build actual column mapping
         available_vars = []
         actual_column_mapping = {}
+        matched_targets = set()  # Track which target names have been matched to avoid duplicates
+        
         for expected_var, mapped_name in var_mapping.items():
+            # Skip if we've already matched this target name (avoid duplicates)
+            if mapped_name in matched_targets:
+                continue
+                
             # Try exact match first
             if expected_var in df.columns:
                 available_vars.append(expected_var)
                 actual_column_mapping[expected_var] = mapped_name
+                matched_targets.add(mapped_name)
             # Try case-insensitive match
             elif expected_var.lower() in df_columns_lower:
                 actual_col = df_columns_lower[expected_var.lower()]
-                available_vars.append(actual_col)
-                actual_column_mapping[actual_col] = mapped_name
+                # Only add if we haven't already matched this column
+                if actual_col not in actual_column_mapping:
+                    available_vars.append(actual_col)
+                    actual_column_mapping[actual_col] = mapped_name
+                    matched_targets.add(mapped_name)
+        
+        # Debug: Show what we successfully matched
+        if "Total value of savings accounts" in matched_targets:
+            matched_col = [k for k, v in actual_column_mapping.items() if v == "Total value of savings accounts"][0]
+            print(f"\nDEBUG WAS Reader: ✓ Successfully matched 'Total value of savings accounts' to column: {matched_col}")
+        else:
+            print(f"\nDEBUG WAS Reader: ✗ Failed to match 'Total value of savings accounts'")
+            
+        if "Total value of all formal financial assets" in matched_targets:
+            matched_col = [k for k, v in actual_column_mapping.items() if v == "Total value of all formal financial assets"][0]
+            print(f"DEBUG WAS Reader: ✓ Successfully matched 'Total value of all formal financial assets' to column: {matched_col}")
+        else:
+            print(f"DEBUG WAS Reader: ✗ Failed to match 'Total value of all formal financial assets'")
         
         # Keep only matched variables
         df = df[available_vars].copy()

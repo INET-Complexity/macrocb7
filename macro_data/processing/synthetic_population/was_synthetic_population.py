@@ -3,9 +3,6 @@ from typing import Optional
 
 import numpy as np
 import pandas as pd
-from scipy.optimize import minimize
-from sklearn.experimental import enable_iterative_imputer  # noqa
-from sklearn.impute import IterativeImputer  # noqa
 from sklearn.linear_model import LinearRegression
 
 from macro_data.configuration.countries import Country
@@ -25,10 +22,6 @@ from macro_data.processing.synthetic_population.utils import (
 )
 from macro_data.readers.default_readers import DataReaders
 from macro_data.readers.exogenous_data import ExogenousCountryData
-from macro_data.readers.io_tables.industries import ALL_INDUSTRIES
-from macro_data.util.clean_data import remove_outliers
-from macro_data.util.imputation import apply_iterative_imputer
-from macro_data.util.regressions import fit_linear
 
 # WAS-specific column restrictions - using standard column names (matching HFCS and households.py expectations)
 RESTRICT_COLS = [
@@ -177,7 +170,7 @@ class SyntheticWASPopulation(SyntheticPopulation):
         consumption_weights_by_income: np.ndarray,
         investment: np.ndarray,
     ):
-        # WAS data is UK-specific, so UK values hardcodedregardless of input
+        # WAS data is UK-specific, so UK values hardcoded regardless of input
         # This maintains interface compatibility while ensuring UK-only usage
         uk_country_name = "GBR"
         uk_country_name_short = "GB"
@@ -277,6 +270,8 @@ class SyntheticWASPopulation(SyntheticPopulation):
         key_cols_check = [
             "Value of main residence",
             "Total value of savings accounts", 
+            "Total value of all formal financial assets",
+            "Total debt houses not main residence",
             "Total mortgage on main residence",
             "Total gross regular household annual income"
         ]
@@ -508,7 +503,7 @@ class SyntheticWASPopulation(SyntheticPopulation):
             if "How much is usual household rent" in households_df.columns:
                 households_df["Rent Paid"] = households_df["How much is usual household rent"]
             # Also check for original WAS column name variations
-            elif "dvrentpaid" in households_df.columns.str.lower().str[:9].any():
+            elif any(c.lower().startswith("dvrentpaid") for c in households_df.columns):
                 rent_col = [c for c in households_df.columns if c.lower().startswith("dvrentpaid")][0]
                 households_df["Rent Paid"] = households_df[rent_col]
         
@@ -1020,7 +1015,12 @@ class SyntheticWASPopulation(SyntheticPopulation):
         investment_weights = self.investment_weights
         
         # Calculate desired investment
-        desired_investment = default_target_investment(income, investment_weights, investment_rates, tau_cf)
+        desired_investment = default_target_investment(
+            income_=income,
+            investment_weights_=investment_weights,
+            investment_rate=investment_rates,
+            tau_cf_=tau_cf,
+        )
         
         # Normalize to match IOT investment
         total_desired = desired_investment.sum()
@@ -1064,9 +1064,11 @@ class SyntheticWASPopulation(SyntheticPopulation):
             consumption_weights_by_income = weights_by_income
         
         # Apply weights to households based on their income quantile
-        household_weights = np.zeros((len(self.household_data), len(consumption_weights_by_income)))
+        # consumption_weights_by_income shape: (n_industries, n_quantiles)
+        n_industries = consumption_weights_by_income.shape[0]
+        household_weights = np.zeros((len(self.household_data), n_industries))
         for i, quantile in enumerate(income_quantiles):
-            if not np.isnan(quantile) and quantile < len(consumption_weights_by_income):
+            if not np.isnan(quantile) and int(quantile) < consumption_weights_by_income.shape[1]:
                 household_weights[i] = consumption_weights_by_income[:, int(quantile)]
         
         self.consumption_weights_by_income = household_weights
@@ -1081,7 +1083,21 @@ class SyntheticWASPopulation(SyntheticPopulation):
         # Use WAS-specific wealth distribution modeling
         # This is a simplified version - can be enhanced with more sophisticated modeling
         income = self.household_data["Income"].values
-        age = self.individual_data["Grouped age (17 categories)"].values if "Grouped age (17 categories)" in self.individual_data.columns else np.ones(len(income)) * 45
+        # Use Age column if available (converted from grouped age), otherwise use grouped age or default
+        if "Age" in self.individual_data.columns:
+            # Aggregate age to household level (use mean age of household members)
+            individual_id_col = "HID" if "HID" in self.individual_data.columns else "Household identifier"
+            household_id_col = "HID" if "HID" in self.household_data.columns else "Household identifier"
+            household_ages = self.individual_data.groupby(individual_id_col)["Age"].mean()
+            age = self.household_data[household_id_col].map(household_ages).fillna(45).values
+        elif "Grouped age (17 categories)" in self.individual_data.columns:
+            # Use grouped age as fallback
+            individual_id_col = "HID" if "HID" in self.individual_data.columns else "Household identifier"
+            household_id_col = "HID" if "HID" in self.household_data.columns else "Household identifier"
+            household_ages = self.individual_data.groupby(individual_id_col)["Grouped age (17 categories)"].mean()
+            age = self.household_data[household_id_col].map(household_ages).fillna(45).values
+        else:
+            age = np.ones(len(income)) * 45
         
         # Simple wealth distribution model based on income and age
         # Higher income and older households tend to have more wealth
