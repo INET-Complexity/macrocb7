@@ -359,6 +359,19 @@ model.run()
 model.save(save_dir=Path("./output/"), file_name="multi_country_simulation.h5")
 ```
 
+If you want to run multiple simulations with the same configuration, you can use the `run_parallel_simulations` method. It uses half of the available CPU cores by default.
+
+```python
+from macromodel.mc_runs import run_parallel_simulations
+# Repeat the previous setup code here...
+n_runs = 100  # Number of parallel runs
+local_save_path = Path("./output/")
+run_parallel_simulations(data, configuration, local_save_path, n_runs=n_runs)
+
+
+```
+
+
 ### Simulation Configuration
 
 The `SimulationConfiguration` class supports extensive customization:
