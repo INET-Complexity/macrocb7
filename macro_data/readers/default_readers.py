@@ -279,7 +279,7 @@ class DataReaders:
             path=datapaths.eurostat_path, country_code_path=datapaths.country_codes_path, total_output=total_output
         )
 
-        proxified = [country if country.is_eu_country else proxy_country_dict[country] for country in country_names]
+        proxified = [country if country.has_microdata else proxy_country_dict[country] for country in country_names]
 
         hfcs = {
             proxy_country: HFCSReader.from_csv(
@@ -296,7 +296,7 @@ class DataReaders:
         # Initialize WAS readers for GBR (Great Britain) - always try to use WAS data for UK
         was = {}
         for country_name, proxy_country in zip(country_names, proxified):
-            if country_name.to_two_letter_code() == "GB":
+            if country_name == "GBR":
                 # Always try to use WAS data for GBR, regardless of proxy settings
                 try:
                     was[country_name] = WASReader.from_stata(
