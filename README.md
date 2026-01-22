@@ -366,7 +366,7 @@ from macromodel.mc_runs import run_parallel_simulations
 # Repeat the previous setup code here...
 n_runs = 100  # Number of parallel runs
 local_save_path = Path("./output/")
-run_parallel_simulations(data, configuration, local_save_path, target_country = "GRB", n_runs=n_runs)
+run_parallel_simulations(data, configuration, local_save_path, target_country = "GBR", n_runs=n_runs)
 
 
 ```
