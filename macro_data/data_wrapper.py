@@ -106,7 +106,7 @@ class DataWrapper:
     emission_factors: dict[str, float]
     emissions_energy_factors: Optional[EmissionsEnergyFactors] = None
     aggregation_structure: Optional[dict[Country, list[Country | Region]]] = None
-    time_unit: int = 4.0
+    time_unit: int = 3.0
 
     @property
     def all_country_names(self) -> list[str]:
