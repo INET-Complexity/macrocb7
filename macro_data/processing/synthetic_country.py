@@ -439,7 +439,7 @@ class SyntheticCountry:
         # If not found, try to find any Country object in the dictionary that represents UK
         if was_reader is None:
             for country_key in readers.was.keys():
-                if (hasattr(country_key, 'value') and country_key.value == "GBR") :
+                if (hasattr(country_key, 'value') and country_key.value == "GBR"):
                     was_reader = readers.was[country_key]
                     break
         

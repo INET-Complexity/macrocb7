@@ -59,61 +59,6 @@ RESTRICT_COLS = [
     "Number of Properties other than Household Main Residence",
 ]
 
-# WAS-specific monetary columns for processing - using original WAS data variable names
-CONVERT_HH_COLS = [
-    "How much is usual household rent",
-    "Amount spent on Consumption of Goods and Services",
-    "Annual Household Income - Gross rental income",
-    "Total income in £ over last 12 months received in dividends, interest or return on investments",
-    "Annual Household Income - Gross occupational or private pension",
-    "Annual Household Income - Total benefits received",
-    "Income",
-    "Value of main residence",
-    "Total value of other houses",
-    "Total value of all vehicles",
-    "Value of all household goods and collectables",
-    "Approximate value of share of business after deducting outstanding debts",
-    "Total value of savings accounts",
-    "Total value of all formal financial assets",
-    "Other Assets",
-    "Total value of individual pension wealth",
-    "Total mortgage on main residence",
-    "Total property debt excluding main residence",
-    "Hhold total outstanding credit/store/charge card balance",
-    "Outstanding Balance of other Non-Mortgage Loans",
-    # WAS-specific monetary variables using original names
-    "Gross annual income employee main job (including bonuses and commission received)",
-    "Net annual income employee main job (including bonuses and commission received)",
-    "Employee Income ASHE",
-    "Gross annual self-employed income main job",
-    "Net annual self-employed income main job",
-    "Total Annual Gross self employed income (main and second job)",
-    "Annual Household Income - Gross rental income",
-    "Annual Household Income - Net rental income",
-    "Annual Household Income - Gross investment income",
-    "Annual Household Income - Net investment income",
-    "Working Age Benefits 1",
-    "Disability Benefits 1",
-    "Pensioner Benefits 1",
-    "Sum of all property values",
-    "Total value of other property excluding main property",
-    "Value of second homes",
-    "Total debt houses not main residence",
-    "Total property debt excluding main residence",
-]
-
-CONVERT_IND_COLS = [
-    "Gross annual income employee main job (including bonuses and commission received)", 
-    "Net annual income employee main job (including bonuses and commission received)",
-    "Employee Income ASHE",
-    "Gross annual self-employed income main job",
-    "Net annual self-employed income main job",
-    "Total Annual Gross self employed income (main and second job)",
-    "Income from Unemployment Benefits", 
-    "Income"
-]
-
-
 class SyntheticWASPopulation(SyntheticPopulation):
     """
     A class representing a synthetic population generated from WAS (Wealth and Assets Survey) data.
@@ -171,7 +116,6 @@ class SyntheticWASPopulation(SyntheticPopulation):
         investment: np.ndarray,
     ):
         # WAS data is UK-specific, so UK values hardcoded regardless of input
-        # This maintains interface compatibility while ensuring UK-only usage
         uk_country_name = "GBR"
         uk_country_name_short = "GB"
         
@@ -363,7 +307,7 @@ class SyntheticWASPopulation(SyntheticPopulation):
             "DV - Education level": "Education",
             "Whether working in reference week": "Labour Status",
             "SICCODE": "Employment Industry",
-            "Gross annual income employee main job (including bonuses and commission received)": "Employee Income",
+            "Usual gross annual earnings for employees (main and second job)": "Employee Income",
             "Total Annual Gross self employed income (main and second job)": "Self-Employment Income Total",
             "Household identifier": "HID",
         }
@@ -824,18 +768,10 @@ class SyntheticWASPopulation(SyntheticPopulation):
     def set_household_employee_income(self) -> None:
         """Set household employee income from WAS data."""
         # Sum employee income across all individuals in household
-        # Use HID if available, otherwise fall back to Household identifier
-        individual_id_col = "HID" if "HID" in self.individual_data.columns else "Household identifier"
-        household_id_col = "HID" if "HID" in self.household_data.columns else "Household identifier"
-        
-        # Use Employee Income column if available, otherwise use original WAS column name
-        income_col = "Employee Income" if "Employee Income" in self.individual_data.columns else "Gross annual income employee main job (including bonuses and commission received)"
-        if income_col not in self.individual_data.columns:
-            # If neither exists, set to 0
-            self.individual_data[income_col] = 0.0
-        
-        employee_income = self.individual_data.groupby(individual_id_col)[income_col].sum()
-        self.household_data["Employee Income"] = self.household_data[household_id_col].map(employee_income).fillna(0)
+        self.household_data["Employee Income"] = [
+            self.individual_data.loc[self.household_data["Household identifier"][i], "Income"].sum()
+            for i in range(len(self.household_data))
+        ]
 
     def set_household_social_transfers(
         self, total_social_transfers: float, independents: Optional[list[str]] = None
