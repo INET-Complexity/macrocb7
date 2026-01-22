@@ -130,7 +130,7 @@ class DataPaths:
             exchange_rates_path=raw_data_path / "exchange_rates" / "exchange_rates.csv",
             eurostat_path=raw_data_path / "eurostat",
             hfcs_path=raw_data_path / "hfcs",
-            was_path=raw_data_path / "was",
+            was_path=raw_data_path / "was" / "stata",
             icio_paths={year: raw_data_path / "icio" / f"{year}_SML.csv" for year in icio_years},
             icio_pivot_paths={year: raw_data_path / "icio" / f"{year}_SML_P.csv" for year in icio_years},
             wiod_sea_path=raw_data_path / "wiod_sea" / "wiod_sea.csv",
@@ -304,13 +304,11 @@ class DataReaders:
                         country_name_short=country_name.to_two_letter_code(),
                         was_data_path=datapaths.was_path,
                         year=simulation_year,
-                        exchange_rates=exchange_rates,
                         round_number=7,  # Use Round 7 as default
                     )
                 except FileNotFoundError:
-                    # WAS data files not found, skip WAS initialization
-                    # The synthetic country will fall back to HFCS data
-                    logging.warning(f"WAS data files not found for {country_name}. Falling back to HFCS data.")
+                    # WAS data files not found, fall back to HFCS data
+                    logging.warning(f"WAS data files not found for GBR. Falling back to HFCS data.")
                     pass
 
         if use_disagg_can_2014_reader:
