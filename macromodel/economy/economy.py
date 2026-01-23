@@ -1300,7 +1300,12 @@ class Economy:
         """
         self.ts.write_to_h5("economy", group)
 
-    def gini_coefficient(self, income_values: np.ndarray, income_weights: Optional[np.ndarray] = None, shift_nonpositive:Optional[Boolean] = False) -> float:
+    def gini_coefficient(
+        self,
+        income_values: np.ndarray,
+        income_weights: Optional[np.ndarray] = None,
+        shift_nonpositive: Optional[Boolean] = False,
+    ) -> float:
         """Get Gini coefficient time series.
 
         Returns:
@@ -1333,7 +1338,7 @@ class Economy:
         cum_w /= cum_w[-1]  # P: cumulative population share
 
         cum_xw = np.cumsum(x * w)
-        cum_xw /= total      # L: cumulative income/wealth share
+        cum_xw /= total  # L: cumulative income/wealth share
 
         # Prepend origin for Lorenz curve
         P = np.concatenate(([0.0], cum_w))
@@ -1343,8 +1348,6 @@ class Economy:
         area = np.trapz(L, P)
         g = 1.0 - 2.0 * area
         return float(np.clip(g, 0.0, 1.0))
-
-
 
     def total_imports(self):
         """Get aggregate imports time series.

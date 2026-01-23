@@ -1496,7 +1496,7 @@ class Country:
                 )
 
         return pd.DataFrame(data_dict)
-        
+
     def headlines(self) -> pd.DataFrame:
         """Create a DataFrame of headlines for the country."""
         data_dict = {
