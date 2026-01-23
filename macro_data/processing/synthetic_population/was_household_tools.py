@@ -118,11 +118,6 @@ def set_household_housing_data(
     household_data = fill_rent(household_data, households_owning, households_renting, scale, social_housing_rent)
 
     # Number of additional properties
-    # household_data["Number of Properties other than Household Main Residence"].fillna(0, inplace=True)
-    household_data.fillna({"Number of Properties other than Household Main Residence": 0}, inplace=True)
-    household_data["Number of Properties other than Household Main Residence"] = household_data[
-        "Number of Properties other than Household Main Residence"
-    ].astype(int)
     # DO NOT scale "Value of other Properties" - it's already in correct monetary units
     # The scale factor is for population size, not monetary values
     household_without_additional_properties = (

@@ -102,24 +102,12 @@ base_var_mapping = {
     "ten1{round}": "Tenure",  # Tenure
     "llord{round}": "Landlord",  # Landlord – category of landlord
     "dvrentpaid{round}": "How much is usual household rent",  # How much is usual household rent
-    "unumhs{round}": "Number of second homes",  # Number of second homes
-    "unumhs{round}_i": "Number of Second Homes Imputed",  # Imputed Number of second homes
-    "unumhs{round}_iflag": "Second Homes Imputation Flag",  # Imputation flag
-    "ubuylet{round}": "number of buy to let properties",  # number of buy to let properties
-    "ubuylet{round}_i": "Buy to Let Properties Imputed",  # Imputed number of buy to let properties
-    "ubuylet{round}_iflag": "Buy to Let Imputation Flag",  # Imputation flag
-    "unumbd{round}": "Number of buildings",  # Number of buildings
-    "unumbd{round}_i": "Buildings Imputed",  # imputed number of buildings
-    "unumbd{round}_iflag": "Buildings Imputation Flag",  # imputation flag
-    "unumla{round}": "number of pieces of land",  # number of pieces of land
-    "unumla{round}_i": "Land Pieces Imputed",  # imputed number of pieces of land
-    "unumla{round}_iflag": "Land Imputation Flag",  # imputation flag
-    "unumov{round}": "number of properties overseas",  # number of properties overseas
-    "unumov{round}_i": "Overseas Properties Imputed",  # imputed number of properties overseas
-    "unumov{round}_iflag": "Overseas Imputation Flag",  # imputation flag
-    "unumre{round}": "number of other properties",  # number of other properties
-    "unumre{round}_i": "Other Properties Imputed",  # imputed number of other properties
-    "unumre{round}_iflag": "Other Properties Imputation Flag",  # imputation flag
+    "UNumHS{round}": "Number of second homes",  # Number of second homes
+    "UNumHs{round}_i": "Number of Second Homes Imputed",  # Imputed Number of second homes
+    "UNumHs{round}_iflag": "Second Homes Imputation Flag",  # Imputation flag
+    "UBuyLet{round}": "number of buy to let properties",  # number of buy to let properties
+    "UBuyLet{round}_i": "Buy to Let Properties Imputed",  # Imputed number of buy to let properties
+    "UBuyLet{round}_iflag": "Buy to Let Imputation Flag",  # Imputation flag
 }
 
 

@@ -57,6 +57,8 @@ RESTRICT_COLS = [
     "Debt Installments",
     "Tenure Status of the Main Residence",
     "Number of Properties other than Household Main Residence",
+    "Number of second homes",
+    "Number of buy to let properties",
 ]
 
 class SyntheticWASPopulation(SyntheticPopulation):
@@ -410,7 +412,7 @@ class SyntheticWASPopulation(SyntheticPopulation):
             "Value of main residence": "Value of the Main Residence",
             "Total value of other houses": "Value of other Properties",
             "Annual Household Income - Gross rental income": "Rental Income from Real Estate",
-            "Annual Household Income - Net rental income": "Rental Income from Real Estate",  # Fallback
+            "Total gross regular household annual income": "Income"
         }
         
         # Apply household column mappings
@@ -426,92 +428,12 @@ class SyntheticWASPopulation(SyntheticPopulation):
             "Number of Properties other than Household Main Residence": 0,
             "Value of other Properties": 0.0,
             "Rental Income from Real Estate": 0.0,
+            "Income": 0.0,
         }
         
         for col, default_val in required_household_columns.items():
             if col not in households_df.columns:
                 households_df[col] = default_val
-        
-        # Ensure standard column names exist (required by RESTRICT_COLS and households.py)
-        # These columns are created by mapping or computation, but RESTRICT_COLS expects standard names
-        
-        # Ensure "Tenure Status of the Main Residence" exists
-        if "Tenure Status of the Main Residence" not in households_df.columns:
-            if "Tenure" in households_df.columns:
-                households_df["Tenure Status of the Main Residence"] = households_df["Tenure"]
-            else:
-                households_df["Tenure Status of the Main Residence"] = 1
-        
-        # Ensure "Rent Paid" exists (standard name, mapped from "How much is usual household rent")
-        if "Rent Paid" not in households_df.columns:
-            if "How much is usual household rent" in households_df.columns:
-                households_df["Rent Paid"] = households_df["How much is usual household rent"]
-            # Also check for original WAS column name variations
-            elif any(c.lower().startswith("dvrentpaid") for c in households_df.columns):
-                rent_col = [c for c in households_df.columns if c.lower().startswith("dvrentpaid")][0]
-                households_df["Rent Paid"] = households_df[rent_col]
-        
-        # Ensure "Value of the Main Residence" exists (standard name, mapped from "Value of main residence")
-        if "Value of the Main Residence" not in households_df.columns:
-            if "Value of main residence" in households_df.columns:
-                households_df["Value of the Main Residence"] = households_df["Value of main residence"]
-            # Also check for "Current value of main residence" (alternative WAS mapping)
-            elif "Current value of main residence" in households_df.columns:
-                households_df["Value of the Main Residence"] = households_df["Current value of main residence"]
-        
-        # Ensure "Value of other Properties" exists (standard name, mapped from "Total value of other houses")
-        if "Value of other Properties" not in households_df.columns:
-            if "Total value of other houses" in households_df.columns:
-                households_df["Value of other Properties"] = households_df["Total value of other houses"]
-            # Also check for alternative WAS column names
-            elif "Total value of other property excluding main property" in households_df.columns:
-                households_df["Value of other Properties"] = households_df["Total value of other property excluding main property"]
-        
-        # Ensure "Rental Income from Real Estate" exists (standard name, mapped from WAS column)
-        if "Rental Income from Real Estate" not in households_df.columns:
-            if "Annual Household Income - Gross rental income" in households_df.columns:
-                households_df["Rental Income from Real Estate"] = households_df["Annual Household Income - Gross rental income"]
-            elif "Annual Household Income - Net rental income" in households_df.columns:
-                households_df["Rental Income from Real Estate"] = households_df["Annual Household Income - Net rental income"]
-        
-        # Ensure "Employee Income" exists (computed from individual data, will be set later but ensure column exists)
-        if "Employee Income" not in households_df.columns:
-            households_df["Employee Income"] = 0.0
-        
-        # Ensure "Regular Social Transfers" exists (computed later, but ensure column exists)
-        if "Regular Social Transfers" not in households_df.columns:
-            if "Annual Household Income - Total benefits received" in households_df.columns:
-                households_df["Regular Social Transfers"] = households_df["Annual Household Income - Total benefits received"]
-            else:
-                households_df["Regular Social Transfers"] = 0.0
-        
-        # Ensure "Income from Financial Assets" exists (computed later, but ensure column exists)
-        if "Income from Financial Assets" not in households_df.columns:
-            if "Total income in £ over last 12 months received in dividends, interest or return on investments" in households_df.columns:
-                households_df["Income from Financial Assets"] = households_df["Total income in £ over last 12 months received in dividends, interest or return on investments"]
-            else:
-                households_df["Income from Financial Assets"] = 0.0
-        
-        # Ensure "Wealth in Deposits" exists (computed later in compute_household_wealth, but ensure column exists)
-        if "Wealth in Deposits" not in households_df.columns:
-            if "Total value of savings accounts" in households_df.columns:
-                households_df["Wealth in Deposits"] = households_df["Total value of savings accounts"]
-            else:
-                households_df["Wealth in Deposits"] = 0.0
-        
-        # Ensure "Outstanding Balance of HMR Mortgages" exists (computed later, but ensure column exists)
-        if "Outstanding Balance of HMR Mortgages" not in households_df.columns:
-            if "Total mortgage on main residence" in households_df.columns:
-                households_df["Outstanding Balance of HMR Mortgages"] = households_df["Total mortgage on main residence"]
-            else:
-                households_df["Outstanding Balance of HMR Mortgages"] = 0.0
-        
-        # Ensure "Outstanding Balance of Mortgages on other Properties" exists (computed later, but ensure column exists)
-        if "Outstanding Balance of Mortgages on other Properties" not in households_df.columns:
-            if "Total property debt excluding main residence" in households_df.columns:
-                households_df["Outstanding Balance of Mortgages on other Properties"] = households_df["Total property debt excluding main residence"]
-            else:
-                households_df["Outstanding Balance of Mortgages on other Properties"] = 0.0
         
         # Ensure numeric columns are numeric
         household_numeric_cols = [
@@ -520,8 +442,9 @@ class SyntheticWASPopulation(SyntheticPopulation):
             "Value of other Properties", "Rental Income from Real Estate",
             "Employee Income", "Regular Social Transfers", "Income from Financial Assets",
             "Wealth in Deposits", "Outstanding Balance of HMR Mortgages",
-            "Outstanding Balance of Mortgages on other Properties"
+            "Outstanding Balance of Mortgages on other Properties", "Income",
         ]
+
         for col in household_numeric_cols:
             if col in households_df.columns:
                 households_df[col] = pd.to_numeric(households_df[col], errors="coerce")
@@ -538,20 +461,11 @@ class SyntheticWASPopulation(SyntheticPopulation):
 
         # Sample households and individuals
         households_df, individuals_df = sample_households(
-            hfcs_households_data=households_df,
-            hfcs_individuals_data=individuals_df,
+            was_households_data=households_df,
+            was_individuals_data=individuals_df,
             n_households=scale,
         )
         
-        # Debug: Check values after sampling
-        print(f"\nDEBUG WAS: After sampling, household data shape: {households_df.shape}")
-        for col in ["Value of the Main Residence", "Wealth in Deposits", "Total value of savings accounts"]:
-            if col in households_df.columns:
-                non_zero = (households_df[col] != 0).sum()
-                non_na = households_df[col].notna().sum()
-                mean_val = households_df[col].mean() if non_na > 0 else 0
-                print(f"DEBUG WAS: After sampling - {col}: {non_na} non-NA, {non_zero} non-zero, mean={mean_val:,.0f}")
-
         # Set initial values
         set_initial_values(households_df, scale)
 
@@ -603,6 +517,7 @@ class SyntheticWASPopulation(SyntheticPopulation):
         """
         # Set real assets wealth
         self.set_household_other_real_assets_wealth()
+        self.set_household_other_properties()
         self.set_household_total_real_assets()
 
         # Set financial assets wealth
@@ -644,6 +559,15 @@ class SyntheticWASPopulation(SyntheticPopulation):
 
         # Set total income
         self.set_household_income()
+
+    def set_household_other_properties(self) -> None:
+        """Set household other properties from WAS data."""
+        # Sum other properties across all individuals in household
+        self.household_data["Number of Properties other than Household Main Residence"] = [
+            self.individual_data.loc[self.household_data["Household identifier"][i], "Number of second homes"].sum() 
+            + self.individual_data.loc[self.household_data["Household identifier"][i], "Number of buy to let properties"].sum()
+            for i in range(len(self.household_data))
+        ].fillna(0).astype(int)
 
     def set_household_other_real_assets_wealth(self) -> None:
         """Set other real assets wealth from WAS data."""
@@ -1037,7 +961,9 @@ class SyntheticWASPopulation(SyntheticPopulation):
         
         # Simple wealth distribution model based on income and age
         # Higher income and older households tend to have more wealth
-        income_effect = 0.8 * np.log(income + 1)
+        non_zero_income = income
+        non_zero_income[non_zero_income < 0] = 0
+        income_effect = 0.8 * np.log(non_zero_income + 1)
         age_effect = 0.1 * (age - 25) / 10  # Age effect normalized
         
         predicted_wealth = income_effect + age_effect
@@ -1095,8 +1021,8 @@ class SyntheticWASPopulation(SyntheticPopulation):
 
 
 def sample_households(
-    hfcs_households_data: pd.DataFrame,
-    hfcs_individuals_data: pd.DataFrame,
+    was_households_data: pd.DataFrame,
+    was_individuals_data: pd.DataFrame,
     n_households: int,
     output_shares: Optional[dict[str, pd.Series]] = None,
 ) -> tuple[pd.DataFrame, pd.DataFrame]:
@@ -1104,8 +1030,8 @@ def sample_households(
     Sample households and individuals from WAS data.
 
     Args:
-        hfcs_households_data (pd.DataFrame): WAS household data.
-        hfcs_individuals_data (pd.DataFrame): WAS individual data.
+        was_households_data (pd.DataFrame): WAS household data.
+        was_individuals_data (pd.DataFrame): WAS individual data.
         n_households (int): Number of households to sample.
         output_shares (Optional[dict[str, pd.Series]]): Output shares.
 
@@ -1113,10 +1039,10 @@ def sample_households(
         tuple[pd.DataFrame, pd.DataFrame]: Sampled household and individual data.
     """
     # Sample households
-    if len(hfcs_households_data) > n_households:
-        sampled_households = hfcs_households_data.sample(n=n_households, random_state=42)
+    if len(was_households_data) > n_households:
+        sampled_households = was_households_data.sample(n=n_households, random_state=42)
     else:
-        sampled_households = hfcs_households_data.copy()
+        sampled_households = was_households_data.copy()
     
     # Get corresponding individuals
     # Use HID if available, otherwise fall back to Household identifier
@@ -1129,16 +1055,16 @@ def sample_households(
     household_ids = sampled_households[household_id_col].unique()
     
     # Ensure individuals have the same ID column
-    individual_id_col = "HID" if "HID" in hfcs_individuals_data.columns else "Household identifier"
-    if individual_id_col not in hfcs_individuals_data.columns:
+    individual_id_col = "HID" if "HID" in was_individuals_data.columns else "Household identifier"
+    if individual_id_col not in was_individuals_data.columns:
         # If neither exists, try to match by creating HID from index or Corresponding Household ID
-        if "Corresponding Household ID" in hfcs_individuals_data.columns:
-            hfcs_individuals_data["HID"] = hfcs_individuals_data["Corresponding Household ID"]
+        if "Corresponding Household ID" in was_individuals_data.columns:
+            was_individuals_data["HID"] = was_individuals_data["Corresponding Household ID"]
         else:
-            hfcs_individuals_data["HID"] = range(len(hfcs_individuals_data))
+            was_individuals_data["HID"] = range(len(was_individuals_data))
         individual_id_col = "HID"
     
-    sampled_individuals = hfcs_individuals_data[hfcs_individuals_data[individual_id_col].isin(household_ids)]
+    sampled_individuals = was_individuals_data[was_individuals_data[individual_id_col].isin(household_ids)]
     
     # Reset indices to ensure sequential indexing (0, 1, 2, ...) for compatibility with np.flatnonzero
     sampled_households = sampled_households.reset_index(drop=True)
