@@ -99,7 +99,7 @@ base_var_mapping = {
     
     # Housing Characteristics
     "hhldr{round}": "Whether owns or rents accomodation",  # Whether owns or rents accommodation
-    "ten1{round}": "Tenure",  # Tenure
+    "ten1{round}": "Tenure Status of the Main Residence",  # Tenure
     "llord{round}": "Landlord",  # Landlord – category of landlord
     "dvrentpaid{round}": "How much is usual household rent",  # How much is usual household rent
     "UNumHS{round}": "Number of second homes",  # Number of second homes
@@ -171,6 +171,10 @@ var_numerical = [
     "Total value of all formal financial assets",  # Total value of formal financial assets (covers mutual funds, bonds, shares, managed accounts)
     "Value of other investments (formal financial assets)",  # Value of other investments
     "Total value of individual pension wealth",  # Total value of individual pension wealth
+    "Number of second homes", # Number of second homes
+    "Imputed Number of second homes", # Imputed Number of second homes
+    "number of buy to let properties", # Number of buy to let properties
+    "Imputed number of buy to let properties", # Imputed Number of buy to let properties
     
     # Liability variables
     "Burden of mortgage and other debt on household",  # Burden of mortgage and other debt on household

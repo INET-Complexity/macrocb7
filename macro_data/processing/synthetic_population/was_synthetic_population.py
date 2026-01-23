@@ -312,6 +312,8 @@ class SyntheticWASPopulation(SyntheticPopulation):
             "Usual gross annual earnings for employees (main and second job)": "Employee Income",
             "Total Annual Gross self employed income (main and second job)": "Self-Employment Income Total",
             "Household identifier": "HID",
+            "Number of second homes": "Number of second homes",
+            "number of buy to let properties": "number of buy to let properties",
         }
         
         # Apply column mappings (only if source column exists and target doesn't)
@@ -407,7 +409,6 @@ class SyntheticWASPopulation(SyntheticPopulation):
         # Map WAS household column names to expected names and initialize missing columns
         household_column_mapping = {
             "Tenure Status of the Main Residence": "Tenure",
-            "Tenure": "Tenure",  # Keep if already named correctly
             "How much is usual household rent": "Rent Paid",
             "Value of main residence": "Value of the Main Residence",
             "Total value of other houses": "Value of other Properties",
@@ -517,7 +518,7 @@ class SyntheticWASPopulation(SyntheticPopulation):
         """
         # Set real assets wealth
         self.set_household_other_real_assets_wealth()
-        self.set_household_other_properties()
+        #self.set_household_other_properties()
         self.set_household_total_real_assets()
 
         # Set financial assets wealth
