@@ -64,6 +64,7 @@ class Simulation:
     aggregate_country_price_index: float = 1.0
     regional_aggregator: Optional[RegionalAggregator] = None
     prehooks: list[Callable] = field(default_factory=list)
+    posthooks: list[Callable] = field(default_factory=list)
 
     @classmethod
     def from_datawrapper(
@@ -266,6 +267,10 @@ class Simulation:
         5. Housing and credit market clearing
         6. Goods market clearing
         7. Metric updates and recording
+        8. Post-hook execution
+
+        Args:
+            t (int): Current timestep index (0-indexed), used for logging/debugging
         """
         # Execute pre-hooks before any iteration logic
         self.run_prehooks(self.timestep.year, self.timestep.month)
@@ -330,6 +335,9 @@ class Simulation:
             country.update_realised_metrics()
             country.update_population_structure()
 
+        # Execute post-hooks after all metrics are updated
+        self.run_posthooks(t, self.timestep.year, self.timestep.month)
+
         # Next month
         self.timestep.step()
 
@@ -370,8 +378,8 @@ class Simulation:
         Executes the simulation from the current state until t_max iterations
         have been completed. Each iteration represents one time period in the model.
         """
-        for _ in range(self.t_max):
-            self.iterate()
+        for t in range(self.t_max):
+            self.iterate(t)
 
     def save_random_seed(self, h5_file: h5py.File) -> None:
         """Save the random seed to the HDF5 file metadata.
@@ -453,8 +461,8 @@ class Simulation:
         """
         return self.countries[country].shallow_output()
 
-    def get_country_headlines(self, country: str):
-        """Get headlines for a specific country.
+    def get_country_gdp_debug_output(self, country: str):
+        """Get detailed GDP breakdown for a specific country.
 
         Args:
             country (str): Country code to get data for
@@ -462,7 +470,7 @@ class Simulation:
         Returns:
             pd.DataFrame: DataFrame containing detailed GDP breakdown for the country
         """
-        return self.countries[country].headlines()
+        return self.countries[country].gdp_debug_output()
 
     def get_country_gdp_components_df(self, country: str):
         """Get detailed GDP breakdown for a specific country.

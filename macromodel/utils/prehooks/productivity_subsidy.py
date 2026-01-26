@@ -103,6 +103,12 @@ def create_productivity_subsidy_hook(
         # Split subsidy evenly among target firms
         subsidy_per_firm = subsidy_amount / n_target_firms
 
+        # Add subsidy to firm deposits (as government transfer)
+        # Deposits are stored in the time series, modify the current value
+        current_deposits = firms.ts.current("deposits").copy()
+        current_deposits[target_firm_mask] += subsidy_per_firm
+        firms.ts.time_series["deposits"][-1] = current_deposits
+
         # Force subsidy into executed productivity investment time series
         # This ensures it will be used by compute_tfp_growth() when update_tfp() is called
         # during update_planning_metrics() later in this iteration
