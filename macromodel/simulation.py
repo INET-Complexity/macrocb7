@@ -270,7 +270,7 @@ class Simulation:
         for hook in self.posthooks:
             hook(self, t, year, month)
 
-    def iterate(self):
+    def iterate(self, t: int = 0):
         """Execute one timestep of the simulation.
 
         Performs a complete iteration of the economic model, including:
