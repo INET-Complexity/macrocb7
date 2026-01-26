@@ -610,10 +610,10 @@ class SyntheticHFCSPopulation(SyntheticPopulation):
             None
         """
         self.household_data["Income"] = (
-            self.household_data["Employee Income"]
-            + self.household_data["Regular Social Transfers"]
-            + self.household_data["Rental Income from Real Estate"]
-            + self.household_data["Income from Financial Assets"]
+            self.household_data["Employee Income"].fillna(0)
+            + self.household_data["Regular Social Transfers"].fillna(0)
+            + self.household_data["Rental Income from Real Estate"].fillna(0)
+            + self.household_data["Income from Financial Assets"].fillna(0)
         )
 
     @property

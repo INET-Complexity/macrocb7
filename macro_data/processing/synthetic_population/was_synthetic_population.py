@@ -22,6 +22,7 @@ from macro_data.processing.synthetic_population.utils import (
 )
 from macro_data.readers.default_readers import DataReaders
 from macro_data.readers.exogenous_data import ExogenousCountryData
+from macro_data.util.regressions import fit_linear
 
 # WAS-specific column restrictions - using standard column names (matching HFCS and households.py expectations)
 RESTRICT_COLS = [
@@ -680,8 +681,8 @@ class SyntheticWASPopulation(SyntheticPopulation):
     def set_household_debt(self) -> None:
         """Set total household debt from WAS data."""
         self.household_data["Debt"] = (
-            self.household_data["Outstanding Balance of HMR Mortgages"] +
-            self.household_data["Outstanding Balance of other Non-Mortgage Loans"]
+            self.household_data["Outstanding Balance of HMR Mortgages"].fillna(0) +
+            self.household_data["Outstanding Balance of other Non-Mortgage Loans"].fillna(0)
         )
 
     def set_household_net_wealth(self) -> None:
@@ -833,31 +834,65 @@ class SyntheticWASPopulation(SyntheticPopulation):
         independents: Optional[list[str]] = None,
     ) -> None:
         """
-        Normalize household consumption from WAS data.
+        Normalizes the household consumption based on the input parameters.
+        This is necessary because we need to match the household consumption to the IOT data.
+
+        We first adjust the savings rate of the households by multiplying it with a factor that ensures that the total
+        consumption of the households across all sectors and income quantiles matches the aggregate household consumption.
+
+        Next, we need to make sure that the different consumption shares of the different quantiles match the aggregate household consumption
+        for each sector. We do this by solving a constrained optimisation problem, where the constraints are that the consumptions match,
+        and that is set up so that the consumption shares are a weighted average of the consumption shares of the quantiles
+        (from the consumption_weights attribute) and of the averaged consumption shares over all quantiles.
+
+        This attempts to get consumption shares that are not too far from the quantile data, but that also match the aggregate consumption.
 
         Args:
-            iot_hh_consumption (np.ndarray | pd.Series): IOT household consumption.
-            vat (float): VAT rate.
-            positive_saving_rates_only (bool): Whether to use only positive saving rates.
-            independents (Optional[list[str]]): List of independent variables.
+            iot_hh_consumption (np.ndarray | pd.Series): The household consumption to be normalized.
+            vat (float): The value-added tax rate.
+            positive_saving_rates_only (bool, optional): Flag indicating whether to enforce positive saving rates only. Defaults to True.
+            independents (Optional[list[str]], optional): List of independent variables. Defaults to None.
         """
-        # Calculate desired consumption based on income and saving rates
+        if independents is None:
+            independents = ["Income", "Debt"]
+        cons_weights = self.consumption_weights
         income = self.household_data["Income"].values
-        saving_rates = self.household_data["Saving Rate"].values
-        consumption_weights = self.consumption_weights
-        
-        # Calculate desired consumption
-        desired_consumption = default_desired_consumption(income, consumption_weights, saving_rates, vat)
-        
-        # Normalize to match IOT consumption
-        total_desired = desired_consumption.sum()
-        total_iot = iot_hh_consumption.sum()
-        scaling_factor = total_iot / (total_desired + 1e-6)
-        
-        # Apply scaling - sum across industries to get total consumption per household
-        self.household_data["Amount spent on Consumption of Goods and Services"] = (
-            desired_consumption * scaling_factor
-        ).sum(axis=1) if len(desired_consumption.shape) > 1 else (desired_consumption * scaling_factor)
+        sr = self.household_data["Saving Rate"].values
+        current_hh_consumption = default_desired_consumption(
+            income_=income,
+            consumption_weights_=cons_weights,
+            saving_rates_=sr,
+            tau_vat_=vat,
+        )
+
+        # Adjust saving rates
+        factor = iot_hh_consumption.sum() / current_hh_consumption.sum()
+        self.household_data["Saving Rate"] = 1 - (1 - self.household_data["Saving Rate"]) * factor
+        if positive_saving_rates_only:
+            sr = self.household_data["Saving Rate"].values
+            sr[sr < 0] = 0.0
+            current_hh_consumption = default_desired_consumption(
+                income_=income,
+                consumption_weights_=cons_weights,
+                saving_rates_=sr,
+                tau_vat_=vat,
+            )
+            diff = iot_hh_consumption.sum() - current_hh_consumption.sum()
+            inc_sr = (1.0 / (1 + vat) * np.outer(cons_weights, sr * income).T).sum()
+            factor = 1.0 - diff / inc_sr
+            self.household_data["Saving Rate"] = factor * sr
+
+        self.household_data["Consumption"] = (
+            1 / (1 + vat) * (1 - self.household_data["Saving Rate"]) * self.household_data["Income"]
+        )
+
+        # Overwrite the model
+        fit_linear(
+            data=self.household_data,
+            independents=independents,
+            dependent="Saving Rate",
+            model=self.saving_rates_model,
+        )
 
     def normalise_household_investment(
         self, tau_cf: float, iot_hh_investment: np.ndarray | pd.Series, positive_investment_rates: bool = True
@@ -987,7 +1022,7 @@ class SyntheticWASPopulation(SyntheticPopulation):
             tau_cf (float): Capital formation tax rate.
         """
         # Calculate emissions based on consumption and investment
-        consumption = self.household_data["Amount spent on Consumption of Goods and Services"].values
+        consumption = self.household_data["Consumption"].values
         investment = self.household_data["Investment"].values
         
         # Convert to proper numpy arrays if they contain lists
