@@ -256,6 +256,20 @@ class Simulation:
                 )
             hook(self, year, month)
 
+    def run_posthooks(self, t: int, year: int, month: int) -> None:
+        """Execute all registered post-hooks after iteration logic.
+
+        Post-hooks are called after all markets have cleared and metrics are updated,
+        allowing inspection of the realized state of the simulation.
+
+        Args:
+            t (int): Current timestep index (0-indexed)
+            year (int): Current year of the simulation
+            month (int): Current month of the simulation
+        """
+        for hook in self.posthooks:
+            hook(self, t, year, month)
+
     def iterate(self):
         """Execute one timestep of the simulation.
 
