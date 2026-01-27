@@ -765,7 +765,7 @@ class SyntheticWASPopulation(SyntheticPopulation):
         else:
             self.household_data["Debt Installments"] = total_installments
 
-    def set_household_saving_rates(self) -> None:
+    def set_household_saving_rates(self, independents: Optional[list[str]] = None) -> None:
         """ Set household saving rates as ratio of reported monthly savings to net income after housing."""
         savings_exact = self.household_data["Monthly Savings"]
         savings_approx = self.household_data["Monthly Savings Approx"]
@@ -974,6 +974,7 @@ class SyntheticWASPopulation(SyntheticPopulation):
         # Use WAS-specific wealth distribution modeling
         # This is a simplified version - can be enhanced with more sophisticated modeling
         income = self.household_data["Income"].values
+        income = np.nan_to_num(income)
         # Use Age column if available (converted from grouped age), otherwise use grouped age or default
         if "Age" in self.individual_data.columns:
             # Aggregate age to household level (use mean age of household members)
