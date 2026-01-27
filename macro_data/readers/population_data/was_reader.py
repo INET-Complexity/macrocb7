@@ -1,6 +1,6 @@
 """
 This module provides functionality for reading and processing data from the ONS's Wealth and Assets Survey (WAS). 
-The WAS is a detailed survey that collects household-level data on households' finances and consumption patterns 
+The WAS is a detailed survey that collects household-level data on households' income and wealth 
 for Great Britain (England, Wales, and Scotland).
 
 Key Features:
@@ -46,34 +46,35 @@ import pandas as pd
 # This mapping uses placeholders for the round/wave suffix that will be dynamically replaced
 # Descriptions are based on the official WAS data dictionary
 base_var_mapping = {
-    # Individual Characteristics
-    "pidno": "Personal identifier",  # Personal identifier from WAS survey 
-    "person{round}": "Person number R7",  # Individual within household
-    "CASE{round}": "Household identifier",  # Household identifier (CASER7)
-    "{round}xsperswgt": "R7 XS round-based person weight",  # Person weight from WAS survey 
-    "sex{round}": "Sex",  # Sex from WAS survey 
-    "DVAge17{round}": "Grouped age (17 categories)",  # Age from WAS survey 
-    "edlevel{round}": "DV - Education level",  # Education level from WAS survey 
-    "wrking{round}": "Whether working in reference week",  # Working status from WAS survey 
-    "siccode{round}": "SICCODE",  # Industry SIC codes from WAS survey 
-    "hholdtype{round}": "DV - Type of household",  # Household type from WAS survey 
+    # Characteristics
+    "pidno": "Personal identifier",
+    "person{round}": "Person number R7",
+    "CASE{round}": "Household identifier",
+    "{round}xsperswgt": "R7 XS round-based person weight",
+    "sex{round}": "Sex",
+    "DVAge17{round}": "Grouped age (17 categories)",
+    "edlevel{round}": "DV - Education level",
+    "wrking{round}": "Whether working in reference week",
+    "siccode{round}": "SICCODE",
+    "hholdtype{round}": "DV - Type of household",
     
-    # Income Sources
-    "DVGIEmp{round}": "Usual gross annual earnings for employees (main and second job)",  # Gross annual employment income from WAS survey 
-    "DVGISE{round}": "Total Annual Gross self employed income (main and second job)",  # Gross annual self-employed income
-    "dvrentincamannual{round}": "DV - Annual amount (£) received from rental income",  # Annual rental income
-    "DVGrsRentAmtAnnual{round}_aggr": "Annual Household Income - Gross rental income",  # Gross rental income
-    "DVNetRentAmtAnnual{round}_aggr": "Annual Household Income - Net rental income",  # Net rental income
+    # Income
+    "DVGIEmp{round}": "Usual gross annual earnings for employees (main and second job)",   
+    "DVGISE{round}": "Total Annual Gross self employed income (main and second job)",  
+    "dvrentincamannual{round}": "DV - Annual amount (£) received from rental income", 
+    "DVGrsRentAmtAnnual{round}_aggr": "Annual Household Income - Gross rental income",  
+    "DVNetRentAmtAnnual{round}_aggr": "Annual Household Income - Net rental income",  
     "fincv{round}": "Total income in £ over last 12 months received in dividends, interest or return on investments",  # Total income from investments
-    "DVGIINV{round}_aggr": "Annual Household Income - Gross investment income",  # Gross investment income
-    "DVNIINV{round}_aggr": "Annual Household Income - Net investment income",  # Net investment income
-    "DVGIPPen{round}_aggr": "Annual Household Income - Gross occupational or private pension",  # Annual Household Income - Gross occupational or private pension
-    "DVBenefitAnnual{round}_aggr": "Annual Household Income - Total benefits received",  # Total benefits received
-    "wageben1{round}": "Working Age Benefits 1",  # Working Age Benefits
-    "disben1{round}": "Disability Benefits 1",  # Disability Benefits
-    "penben1{round}": "Pensioner Benefits 1",  # Pensioner Benefits
-    "Dvtotgir{round}": "Total gross regular household annual income",  # Total gross regular household annual income
-    "unifdk{round}": "Whether don't know because it's paid in combination with another benefit",  # Unemployment benefit indicators
+    "DVGIINV{round}_aggr": "Annual Household Income - Gross investment income", 
+    "DVNIINV{round}_aggr": "Annual Household Income - Net investment income", 
+    "DVGIPPen{round}_aggr": "Annual Household Income - Gross occupational or private pension", 
+    "DVBenefitAnnual{round}_aggr": "Annual Household Income - Total benefits received",
+    "wageben1{round}": "Working Age Benefits 1",
+    "disben1{round}": "Disability Benefits 1",
+    "Dvtotgir{round}": "Total gross regular household annual income",  
+    "DVTotInc_AHC{round}": "Total net regular household annual income (after housing costs)",
+    "osavmuc{round}": "How much on average do you save every month",
+    "osavmucb{round}": "Approximately how much on average do you save every month",
     
     # Household Assets
     "hvalue{round}": "Current value of main residence",  # Current value of main residence
@@ -139,7 +140,7 @@ def get_var_mapping(variable_suffix: str) -> dict[str, str]:
     
     return var_mapping
 
-# List of variables containing monetary values that need currency conversion
+# List of variables containing numerical values that need conversion to numeric
 var_numerical = [
     # Income variables
     "Total gross regular household annual income",  # Total gross regular household annual income
@@ -156,6 +157,9 @@ var_numerical = [
     "Working Age Benefits 1",  # Working Age Benefits
     "Disability Benefits 1",  # Disability Benefits
     "Pensioner Benefits 1",  # Pensioner Benefits
+    "Total net regular household annual income (after housing costs)",  # Total net regular household annual income (after housing costs)
+    "How much on average do you save every month",  # How much on average do you save every month
+    "Approximately how much on average do you save every month",  # Approximately how much on average do you save every month
     
     # Asset variables
     "Current value of main residence",  # Current value of main residence

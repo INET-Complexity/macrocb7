@@ -33,7 +33,7 @@ class TestWASPopulation:
             country_name=Country("GBR"),
             year=2014,
             scale=10000,
-            country_name_short=Country("GBR").c_map.loc[self.c_map["Alpha-3 code"] == country, "Alpha-2 code"].values[0],
+            country_name_short=Country("GBR").to_two_letter_code(),
             industries=AGGREGATED_INDUSTRIES,
             industry_data=industry_data_with_was[france],
             rent_as_fraction_of_unemployment_rate=0.5,

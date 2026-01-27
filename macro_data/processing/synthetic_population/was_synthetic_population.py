@@ -414,7 +414,10 @@ class SyntheticWASPopulation(SyntheticPopulation):
             "Value of main residence": "Value of the Main Residence",
             "Total value of other houses": "Value of other Properties",
             "Annual Household Income - Gross rental income": "Rental Income from Real Estate",
-            "Total gross regular household annual income": "Income"
+            "Total gross regular household annual income": "Income",
+            "Total net regular household annual income (after housing costs)": "Income after housing",
+            "How much on average do you save every month": "Monthly Savings",
+            "Approximately how much on average do you save every month": "Monthly Savings Approx",
         }
         
         # Apply household column mappings
@@ -471,7 +474,7 @@ class SyntheticWASPopulation(SyntheticPopulation):
         # Set initial values
         set_initial_values(households_df, scale)
 
-        # Get consumption weights from ICIO data
+        # Get self.consumption_weights weights from ICIO data
         consumption_weights = industry_data["industry_vectors"]["Household Consumption in LCU"].values
         consumption_weights = consumption_weights / consumption_weights.sum()
 
@@ -762,25 +765,20 @@ class SyntheticWASPopulation(SyntheticPopulation):
         else:
             self.household_data["Debt Installments"] = total_installments
 
-    def set_household_saving_rates(self, independents: Optional[list[str]] = None) -> None:
-        """
-        Set household saving rates from WAS data.
+    def set_household_saving_rates(self) -> None:
+        """ Set household saving rates as ratio of reported monthly savings to net income after housing."""
+        savings_exact = self.household_data["Monthly Savings"]
+        savings_approx = self.household_data["Monthly Savings Approx"]
 
-        Args:
-            independents (Optional[list[str]]): List of independent variables.
-        """
-        # Use WAS-specific saving rate calculation
-        # This is a simplified version - can be enhanced with more sophisticated modeling
-        income = self.household_data["Income"]
-        wealth = self.household_data["Wealth"]
+        #clean value for savings
+        if savings_exact > 0:
+            self.household_data["Saving"] = savings_exact
+        elif savings_approx > 0:
+            self.household_data["Saving"] = savings_approx
+        else:
+            self.household_data["Saving"] = 0
         
-        # Calculate saving rate based on income and wealth
-        # Higher wealth households tend to have higher saving rates
-        wealth_ratio = wealth / (wealth.mean() + 1e-6)  # Avoid division by zero
-        base_saving_rate = 0.1  # Base saving rate of 10%
-        wealth_effect = 0.05 * np.log(wealth_ratio + 1)  # Wealth effect on saving rate
-        
-        self.household_data["Saving Rate"] = np.clip(base_saving_rate + wealth_effect, 0, 0.5)
+        self.household_data["Saving Rate"] = min(1-1e-6, self.household_data["Saving"] / self.household_data["Income"])
 
     def set_household_investment_rates(
         self,
@@ -815,13 +813,10 @@ class SyntheticWASPopulation(SyntheticPopulation):
     @property
     def industry_consumption_before_vat(self):
         """Calculate household consumption by industry before VAT from WAS data."""
-        cons_weights = self.consumption_weights
-        income = self.household_data["Income"].values
-        sr = self.household_data["Saving Rate"].values
         current_hh_consumption = default_desired_consumption(
-            income_=income,
-            consumption_weights_=cons_weights,
-            saving_rates_=sr,
+            income_=self.household_data["Income after housing"].values,
+            consumption_weights_=self.consumption_weights,
+            saving_rates_=self.household_data["Saving Rate"].values,
             tau_vat_=0,
         )
         return current_hh_consumption
@@ -883,7 +878,7 @@ class SyntheticWASPopulation(SyntheticPopulation):
             self.household_data["Saving Rate"] = factor * sr
 
         self.household_data["Consumption"] = (
-            1 / (1 + vat) * (1 - self.household_data["Saving Rate"]) * self.household_data["Income"]
+            1 / (1 + vat) * (1 - self.household_data["Saving Rate"]) * self.household_data["Income after housing"]
         )
 
         # Overwrite the model
@@ -997,9 +992,7 @@ class SyntheticWASPopulation(SyntheticPopulation):
         
         # Simple wealth distribution model based on income and age
         # Higher income and older households tend to have more wealth
-        non_zero_income = income
-        non_zero_income[non_zero_income < 0] = 0
-        income_effect = 0.8 * np.log(non_zero_income + 1)
+        income_effect = 0.8 * np.log(income + 1e-6)
         age_effect = 0.1 * (age - 25) / 10  # Age effect normalized
         
         predicted_wealth = income_effect + age_effect
@@ -1129,7 +1122,6 @@ def set_initial_values(household_data: pd.DataFrame, scale: int):
                 "Corresponding Property Owner", "Corresponding Additionally Owned Houses ID"]:
         if col not in household_data.columns:
             household_data[col] = 0
-
 
 def default_desired_consumption(
     income_: np.ndarray,
