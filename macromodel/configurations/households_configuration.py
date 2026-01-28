@@ -104,8 +104,8 @@ class InvestmentFunction(BaseModel):
     """
 
     path_name: str = "investment"
-    name: Literal["DefaultHouseholdInvestment", "NoHouseholdInvestment"] = "DefaultHouseholdInvestment"
-    parameters: dict[str, Any] = {}
+    name: Literal["DefaultHouseholdInvestment", "NoHouseholdInvestment",  "FixedRateHouseholdInvestment"] = "DefaultHouseholdInvestment"
+    parameters: dict[str, Any] = {"fixed_rate": 0.2}
 
 
 class InsolvencyFunction(BaseModel):
@@ -155,11 +155,12 @@ class SavingRatesFunction(BaseModel):
     """
 
     path_name: str = "saving_rates"
-    name: Literal["AverageSavingRatesSetter", "ConstantSavingRatesSetter", "DefaultSavingRatesSetter"] = (
+    name: Literal["AverageSavingRatesSetter", "ConstantSavingRatesSetter", "DefaultSavingRatesSetter", "FixedSavingRatesSetter"] = (
         "AverageSavingRatesSetter"
     )
     parameters: dict[str, Any] = {
         "independents": ["Income", "Debt"],
+        "fixed_rate": 0.32
     }
 
 

@@ -30,8 +30,8 @@ class HouseholdInvestment(ABC):
     - Tax considerations
     """
 
-    def __init__(self):
-        pass
+    def __init__(self, fixed_rate):
+        self.fixed_rate = fixed_rate
 
     @abstractmethod
     def compute_target_investment(
@@ -64,6 +64,41 @@ class HouseholdInvestment(ABC):
         """
         pass
 
+class FixedRateHouseholdInvestment(HouseholdInvestment):
+    """Fixed rate household investment implementation.
+    
+    Uses a fixed investment rate regardless of the calibrated investment_rate
+    passed to compute_target_investment.
+    """
+
+    def compute_target_investment(
+            self, 
+            expected_inflation, 
+            current_cpi, 
+            initial_cpi,
+            income, 
+            exogenous_total_investment, 
+            current_time, 
+            investment_weights, 
+            investment_rate,  # This parameter is ignored
+            tau_cf):
+        """Calculate target investment using fixed rate.
+        
+        Args:
+            expected_inflation: Expected inflation rate (unused)
+            current_cpi: Current price index (unused)
+            initial_cpi: Initial price index (unused)
+            income: Household income
+            exogenous_total_investment: External investment target (unused)
+            current_time: Current period (unused)
+            investment_weights: Industry investment shares
+            investment_rate: Investment/income ratios (ignored, uses self.fixed_rate instead)
+            tau_cf: Capital formation tax rate
+            
+        Returns:
+            np.ndarray: Target investment by household and industry
+        """
+        return 1.0 / (1 + tau_cf) * np.outer(investment_weights, self.fixed_rate * income).T
 
 class NoHouseholdInvestment(HouseholdInvestment):
     """Zero investment implementation.
@@ -147,6 +182,7 @@ class DefaultHouseholdInvestment(HouseholdInvestment):
         """
         return 1.0 / (1 + tau_cf) * np.outer(investment_weights, investment_rate * income).T
 
+#TODO: Fix exogenous_total_investment input such that it is timeseries like and can be accessed with .current
 
 class ExogenousHouseholdInvestment(HouseholdInvestment):
     """Exogenous household investment implementation.

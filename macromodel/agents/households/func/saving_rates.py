@@ -32,8 +32,9 @@ class SavingRatesSetter(ABC):
         independents (list[str]): Independent variables for rate calculation
     """
 
-    def __init__(self, independents: list[str]):
+    def __init__(self, independents: list[str], fixed_rate):
         self.independents = independents
+        self.fixed_rate = fixed_rate
 
     @abstractmethod
     def get_saving_rates(
@@ -88,6 +89,34 @@ class AverageSavingRatesSetter(SavingRatesSetter):
         """
         return np.full(n_households, average_saving_rate)
 
+class FixedSavingRatesSetter(SavingRatesSetter):
+    """Simple saving rate implementation using average rates.
+
+    Applies the same average saving rate to all households.
+    Used for scenarios where household-specific rates are not needed.
+    """
+
+    def get_saving_rates(
+        self,
+        n_households: int,
+        average_saving_rate: float,
+        current_independents: np.ndarray,
+        initial_independents: np.ndarray,
+        model: Optional[Any],
+    ) -> np.ndarray:
+        """Return fixed saving rate for all households.
+
+        Args:
+            n_households (int): Number of households
+            average_saving_rate (float): Average saving rate
+            current_independents (np.ndarray): Current independent variables
+            initial_independents (np.ndarray): Initial independent variables
+            model (Optional[Any]): Prediction model
+
+        Returns:
+            np.ndarray: Uniform saving rate array
+        """
+        return np.full(n_households, self.fixed_rate)
 
 class ConstantSavingRatesSetter(SavingRatesSetter):
     def get_saving_rates(
