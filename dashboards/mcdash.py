@@ -654,5 +654,5 @@ def main(mcrun_dir):
 
 
 if __name__ == "__main__":
-    mcrun_dir = "/home/$USER/code/data/macroabm/output/" #ADD PATH TO FOLDER WITH THE MC OUTPUT
+    mcrun_dir = "" #ADD PATH TO FOLDER WITH THE MC OUTPUT
     main(mcrun_dir)
