@@ -69,13 +69,14 @@ person_var_mapping = {
 
 household_var_mapping = {
     "DVGrsRentAmtAnnual{round}_aggr": "Annual Household Income - Gross rental income",  
-    "DVNetRentAmtAnnual{round}_aggr": "Annual Household Income - Net rental income",  
+    #"DVNetRentAmtAnnual{round}_aggr": "Annual Household Income - Net rental income",  
     "DVGIINV{round}_aggr": "Annual Household Income - Gross investment income", 
-    "DVNIINV{round}_aggr": "Annual Household Income - Net investment income", 
+    #"DVNIINV{round}_aggr": "Annual Household Income - Net investment income", 
     "DVGIPPen{round}_aggr": "Annual Household Income - Gross occupational or private pension", 
     "DVBenefitAnnual{round}_aggr": "Annual Household Income - Total benefits received",
     "Dvtotgir{round}": "Total gross regular household annual income",  
     "DVTotInc_AHC{round}": "Total net regular household annual income (after housing costs)",
+
    # Household Assets
     "hvalue{round}": "Current value of main residence",  # Current value of main residence
     "DVHValue{round}": "Value of main residence",  # Value of main residence
