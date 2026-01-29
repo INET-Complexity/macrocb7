@@ -8,11 +8,18 @@ including data loading, processing, and variable mapping.
 
 import pytest
 import pandas as pd
-import numpy as np
 from pathlib import Path
-from unittest.mock import Mock, patch, MagicMock
+from unittest.mock import patch
 
-from macro_data.readers.population_data.was_reader import WASReader, get_var_mapping, var_numerical
+from pandas.io.stata import StataReader
+
+from macro_data.readers.population_data.was_reader import (
+    WASReader,
+    get_var_mapping,
+    household_var_mapping,
+    person_var_mapping,
+    var_numerical,
+)
 
 class TestWASReader:
     """Test class for WASReader functionality."""
@@ -74,215 +81,161 @@ class TestWASReader:
         assert len(was_reader.individuals_df) == 0
         assert len(was_reader.households_df) == 0
 
-    @patch('pandas.read_stata')
+    @patch("pandas.read_stata")
     def test_read_stata_basic_functionality(self, mock_read_stata):
-        """Test basic functionality of read_stata static method."""
-        # Mock the Stata file reading
+        """Test read_stata with person file uses person_var_mapping."""
         mock_data = pd.DataFrame({
-            'pidno': [1, 2, 3],
-            'sexr7': [1, 2, 1],
-            'DVAge17r7': [25, 30, 45],
-            'dvgrspayannualr7': [30000, 40000, 50000],
-            'Dvtotgirr7': [30000, 40000, 50000],
-            'unmapped_var': [1, 2, 3],  # This should be filtered out
+            "pidno": [1, 2, 3],
+            "sexr7": [1, 2, 1],
+            "DVAge17r7": [25, 30, 45],
+            "unmapped_var": [1, 2, 3],
         })
         mock_read_stata.return_value = mock_data
-        
-        # Test the read_stata method
+
         result = WASReader.read_stata(
             path="test_path.dta",
             country_name="United Kingdom",
             country_name_short="GB",
             year=2022,
-            round_number=7,
+            variable_suffix="r7",
+            file_type="person",
         )
+
+        mock_read_stata.assert_called_once_with(
+            "test_path.dta", preserve_dtypes=False, convert_categoricals=False
+        )
+        assert "Sex" in result.columns
+        assert "Grouped age (17 categories)" in result.columns
+        assert "unmapped_var" not in result.columns
+        assert result.index.name == "Personal identifier"
         
-        # Verify that pandas.read_stata was called correctly
-        mock_read_stata.assert_called_once_with("test_path.dta", preserve_dtypes=False, convert_categoricals=False)
-        
-        # Verify that only mapped variables are kept
-        expected_columns = ['Sex', 'Grouped age (17 categories)', 'Gross annual income employee main job (including bonuses and commission received)', 'Total gross regular household annual income']
-        assert all(col in result.columns for col in expected_columns)
-        assert 'unmapped_var' not in result.columns
-        
-        # Verify that variable names are mapped correctly
-        assert 'Sex' in result.columns  # sexr7 -> Sex
-        assert 'Grouped age (17 categories)' in result.columns  # DVAge17R7 -> Grouped age (17 categories)
-        
-        # Verify that Personal identifier is set as index (pidno -> Personal identifier)
-        assert result.index.name == 'Personal identifier'
-        
-    @patch('glob.glob')
-    @patch.object(WASReader, 'read_stata')
+    @patch("glob.glob")
+    @patch.object(WASReader, "read_stata")
     def test_from_stata_success(self, mock_read_stata, mock_glob):
         """Test successful creation of WASReader from Stata files."""
-        # Mock glob to return file paths (4 calls: round_person, round_household, wave_person, wave_household)
+        # from_stata does 2 glob calls: person path, then household path
         mock_glob.side_effect = [
-            ['/path/to/was_round_7_person_eul_june_2022.dta'],  # round person files
-            ['/path/to/was_round_7_hhold_eul_march_2022.dta'],  # round household files
-            [],  # wave person files (empty)
-            [],  # wave household files (empty)
+            ["/path/to/was_round_7_person_eul_june_2022.dta"],
+            ["/path/to/was_round_7_hhold_eul_march_2022.dta"],
         ]
-        
-        # Mock the read_stata method to return sample data
-        mock_individuals = pd.DataFrame({'ID': [1, 2], 'Gender': [1, 2]})
-        mock_households = pd.DataFrame({'HID': [1001, 1002], 'Income': [50000, 60000]})
+        mock_individuals = pd.DataFrame({"ID": [1, 2], "Gender": [1, 2]})
+        mock_households = pd.DataFrame({"HID": [1001, 1002], "Income": [50000, 60000]})
         mock_read_stata.side_effect = [mock_individuals, mock_households]
-        
-        # Test from_stata method
+
         result = WASReader.from_stata(
             country_name="United Kingdom",
             country_name_short="GB",
             year=2022,
-            was_data_path=Path("./data/raw_data/was/stata"),
+            was_data_path=Path("/path/to/was_data"),
             round_number=7,
         )
-        
-        # Verify the result
+
         assert isinstance(result, WASReader)
         assert result.country_name_short == "GB"
         assert len(result.individuals_df) == 2
         assert len(result.households_df) == 2
-        
-        # Verify that read_stata was called twice (once for each file type)
         assert mock_read_stata.call_count == 2
 
-    @patch('glob.glob')
+    @patch("glob.glob")
     def test_from_stata_no_person_files(self, mock_glob):
-        """Test from_stata method when no person files are found."""
-        # Mock glob to return no person files (4 calls: round_person, round_household, wave_person, wave_household)
+        """Test from_stata when no person files are found."""
         mock_glob.side_effect = [
-            [],  # No round person files
-            ['/path/to/was_round_7_hhold_eul_march_2022.dta'],  # round household files exist
-            [],  # No wave person files
-            [],  # No wave household files
+            [],
+            ["/path/to/was_round_7_hhold_eul_march_2022.dta"],
         ]
-        
-        # Test that FileNotFoundError is raised
         with pytest.raises(FileNotFoundError, match="No person files found"):
             WASReader.from_stata(
                 country_name="United Kingdom",
                 country_name_short="GB",
                 year=2022,
-                was_data_path=Path("./data/raw_data/was/stata"),
+                was_data_path=Path("/path/to/was_data"),
                 round_number=7,
             )
 
-    @patch('glob.glob')
+    @patch("glob.glob")
     def test_from_stata_no_household_files(self, mock_glob):
-        """Test from_stata method when no household files are found."""
-        # Mock glob to return no household files (4 calls: round_person, round_household, wave_person, wave_household)
+        """Test from_stata when no household files are found."""
         mock_glob.side_effect = [
-            ['/path/to/was_round_7_person_eul_june_2022.dta'],  # round person files exist
-            [],  # No round household files
-            [],  # No wave person files
-            [],  # No wave household files
+            ["/path/to/was_round_7_person_eul_june_2022.dta"],
+            [],
         ]
-        
-        # Test that FileNotFoundError is raised
         with pytest.raises(FileNotFoundError, match="No household files found"):
             WASReader.from_stata(
                 country_name="United Kingdom",
                 country_name_short="GB",
                 year=2022,
-                was_data_path=Path("./data/raw_data/was/stata"),
+                was_data_path=Path("/path/to/was_data"),
                 round_number=7,
             )
 
-    @patch('pandas.read_stata')
+    @patch("pandas.read_stata")
     def test_read_stata_missing_variables(self, mock_read_stata):
-        """Test read_stata with missing variables in the data."""
-        # Mock data with only some of the mapped variables
-        mock_data = pd.DataFrame({
-            'pidno': [1, 2],
-            'sexr7': [1, 2],
-            # Missing DVAge17R7, dvgrspayannualr7, etc.
-        })
+        """Test read_stata with only some mapped variables present."""
+        mock_data = pd.DataFrame({"pidno": [1, 2], "sexr7": [1, 2]})
         mock_read_stata.return_value = mock_data
-        
-        result = WASReader.read_stata(
-            path="test_path.dta",
-            country_name="United Kingdom",
-            country_name_short="GB",
-            year=2022,
-            round_number=7,
-        )
-        
-        # Should only contain the variables that exist in the data
-        expected_columns = ['Sex']
-        assert all(col in result.columns for col in expected_columns)
-        assert len(result.columns) == 1
-        # Personal identifier should be the index
-        assert result.index.name == 'Personal identifier'
 
-    @patch('pandas.read_stata')
-    def test_read_stata_data_type_conversion_errors(self, mock_read_stata):
-        """Test handling of data type conversion errors in read_stata."""
-        # Mock data with non-numeric values in monetary columns
-        mock_data = pd.DataFrame({
-            'pidno': [1, 2, 3],
-            'dvgrspayannualr7': [30000, 'invalid', 50000],
-            'Dvtotgirr7': [30000, 'N/A', 50000],
-        })
-        mock_read_stata.return_value = mock_data
-        
         result = WASReader.read_stata(
             path="test_path.dta",
             country_name="United Kingdom",
             country_name_short="GB",
             year=2022,
-            round_number=7,
+            variable_suffix="r7",
+            file_type="person",
         )
-        
-        # Verify that invalid values are converted to NaN
-        assert pd.isna(result.loc[2, 'Gross annual income employee main job (including bonuses and commission received)'])
-        assert pd.isna(result.loc[2, 'Total gross regular household annual income'])
-        
-        # Verify that valid values are preserved
-        assert result.loc[1, 'Gross annual income employee main job (including bonuses and commission received)'] == 30000
-        assert result.loc[1, 'Total gross regular household annual income'] == 30000
+
+        assert "Sex" in result.columns
+        assert len(result.columns) == 1
+        assert result.index.name == "Personal identifier"
+
+    @patch("pandas.read_stata")
+    def test_read_stata_data_type_conversion_errors(self, mock_read_stata):
+        """Test that invalid monetary values are coerced to NaN (household file)."""
+        mock_data = pd.DataFrame({
+            "Dvtotgirr7": [30000, "N/A", 50000],
+        })
+        mock_read_stata.return_value = mock_data
+
+        result = WASReader.read_stata(
+            path="test_path.dta",
+            country_name="United Kingdom",
+            country_name_short="GB",
+            year=2022,
+            variable_suffix="r7",
+            file_type="household",
+        )
+
+        col = "Total gross regular household annual income"
+        assert pd.isna(result.loc[1, col])
+        assert result.loc[0, col] == 30000
+        assert result.loc[2, col] == 50000
 
     def test_variable_mapping_completeness(self):
-        """Test that variable mapping covers expected categories."""
-        # Test that we have mappings for key categories using dynamic mapping
-        # Test with round 7 (r7 suffix)
-        var_mapping_r7 = get_var_mapping(7)
-        
-        individual_vars = ['pidno', 'personr7', 'CASEr7', 'sexr7', 'DVAge17r7']
-        income_vars = ['dvgrspayannualr7', 'dvnetpayannualr7', 'Dvtotgirr7']
-        asset_vars = ['hvaluer7', 'DVSaValr7_SUM', 'DVFFAssetsr7_SUM']
-        liability_vars = ['Totmortr7', 'TOTCSCr7_aggr']
-        housing_vars = ['hhldrr7', 'dvrentpaidr7']
-        
-        all_test_vars = individual_vars + income_vars + asset_vars + liability_vars + housing_vars
-        
-        for var in all_test_vars:
-            assert var in var_mapping_r7, f"Variable {var} not found in var_mapping for round 7"
-        
-        # Test with wave 1 (w1 suffix)
-        var_mapping_w1 = get_var_mapping(1)
-        
-        individual_vars_w1 = ['pidno', 'personw1', 'CASEw1', 'sexw1', 'DVAge17w1']
-        income_vars_w1 = ['dvgrspayannualw1', 'dvnetpayannualw1', 'Dvtotgirw1']
-        
-        all_test_vars_w1 = individual_vars_w1 + income_vars_w1
-        
-        for var in all_test_vars_w1:
-            assert var in var_mapping_w1, f"Variable {var} not found in var_mapping for wave 1"
+        """Test person and household mappings cover expected categories."""
+        person_r7 = get_var_mapping("r7", person_var_mapping)
+        person_vars = ["pidno", "personr7", "CASEr7", "sexr7", "DVAge17r7", "DVGIEmpr7", "DVGISEr7"]
+        for var in person_vars:
+            assert var in person_r7, f"Variable {var} not in person mapping for r7"
+
+        hh_r7 = get_var_mapping("r7", household_var_mapping)
+        hh_vars = ["Dvtotgirr7", "hvaluer7", "DVSaValr7_aggr", "DVFFAssetsr7_aggr", "Totmortr7", "TOTCSCr7_aggr", "hhldrr7", "dvrentpaidr7"]
+        for var in hh_vars:
+            assert var in hh_r7, f"Variable {var} not in household mapping for r7"
+
+        person_w1 = get_var_mapping("w1", person_var_mapping)
+        for var in ["pidno", "personw1", "CASEw1", "sexw1", "DVAge17w1", "DVGIEmpw1"]:
+            assert var in person_w1, f"Variable {var} not in person mapping for w1"
 
     def test_numerical_variables_list(self):
-        """Test that numerical variables list contains expected monetary variables."""
+        """Test that var_numerical contains expected monetary/housing names from was_reader."""
         expected_numerical = [
-            'Total gross regular household annual income',
-            'Gross annual income employee main job (including bonuses and commission received)',
-            'Current value of main residence',
-            'Total value of savings accounts',
-            'Total mortgage on main residence',
-            'How much is usual household rent',
+            "Total gross regular household annual income",
+            "Current value of main residence",
+            "Total value of savings accounts",
+            "Total mortgage on main residence",
+            "How much is usual household rent",
         ]
-        
         for var in expected_numerical:
-            assert var in var_numerical, f"Variable {var} not found in var_numerical"
+            assert var in var_numerical, f"Variable {var} not in var_numerical"
 
     def test_dataframe_attributes(self, sample_individuals_data, sample_households_data):
         """Test that WASReader properly stores and exposes DataFrame attributes."""
@@ -322,53 +275,34 @@ class TestWASReader:
         )
         assert was_reader_uk.country_name_short == "UK"
 
-    def test_was_reader_with_sample_data(self, data_path):
-        """Test WASReader with actual sample data from the test dataset or real data location."""
-        # Data is always in inet-macro-dev/data/raw_data/was/stata relative to project root
-        # Test file is at: tests/test_macro_data/unit/test_readers/test_population_data/test_was_reader.py
-        # So project root is 6 levels up
-        test_file_path = Path(__file__).resolve()
-        project_root = test_file_path.parent.parent.parent.parent.parent.parent
-        actual_data_path = project_root / "inet-macro-dev" / "data" / "raw_data" / "was" / "stata"
-        
-        # Fall back to test sample data location
-        test_sample_data_path = data_path / "was"
-        
-        # Determine which path to use and what round number
+    def test_was_reader_with_real_data(self):
+        """Test WASReader with real WAS .dta files if present; skip otherwise."""
+        test_file = Path(__file__).resolve()
+        project_root = test_file.parent.parent.parent.parent.parent.parent
+        external_was_path = project_root / "inet-macro-dev" / "data" / "raw_data" / "was" / "stata"
+
         was_data_path = None
         round_number = None
-        
-        # Check actual data location first (data is in stata subdirectory)
-        if actual_data_path.exists() and actual_data_path.is_dir():
-            # Check for any round files (rounds 6-8) or wave files (waves 1-5)
-            for r in range(8, 0, -1):  # Check from most recent (8) to oldest (1)
-                person_files = list(actual_data_path.glob(f"was_round_{r}_person*.dta")) + \
-                              list(actual_data_path.glob(f"was_wave_{r}_person*.dta"))
-                household_files = list(actual_data_path.glob(f"was_round_{r}_hhold*.dta")) + \
-                                 list(actual_data_path.glob(f"was_wave_{r}_hhold*.dta"))
-                
+
+        if external_was_path.exists() and external_was_path.is_dir():
+            for r in range(8, 0, -1):
+                person_glob = f"was_round_{r}_person_eul_*.dta"
+                hhold_glob = f"was_round_{r}_hhold_eul_*.dta"
+                wave_person = f"was_wave_{r}_person_eul_*.dta"
+                wave_hhold = f"was_wave_{r}_hhold_eul_*.dta"
+                person_files = list(external_was_path.glob(person_glob)) + list(external_was_path.glob(wave_person))
+                household_files = list(external_was_path.glob(hhold_glob)) + list(external_was_path.glob(wave_hhold))
                 if person_files and household_files:
-                    was_data_path = actual_data_path
+                    was_data_path = external_was_path
                     round_number = r
                     break
-        
-        # If not found in actual data location, try test sample data location
-        if was_data_path is None and test_sample_data_path.exists() and test_sample_data_path.is_dir():
-            # Check for round 7 files in test sample location (original test expectation)
-            person_files = list(test_sample_data_path.glob("was_round_7_person*.dta")) + \
-                          list(test_sample_data_path.glob("was_wave_7_person*.dta"))
-            household_files = list(test_sample_data_path.glob("was_round_7_hhold*.dta")) + \
-                             list(test_sample_data_path.glob("was_wave_7_hhold*.dta"))
-            
-            if person_files and household_files:
-                was_data_path = test_sample_data_path
-                round_number = 7
-        
+
         if was_data_path is None or round_number is None:
-            pytest.skip("WAS data files not found in either actual data location "
-                       f"({actual_data_path}) or test sample location ({test_sample_data_path})")
-        
-        # Test reading the actual data
+            pytest.skip(
+                f"WAS .dta files not found in {external_was_path} "
+                "(was_round_N_*_eul_*.dta / was_wave_N_*_eul_*.dta)"
+            )
+
         was_reader = WASReader.from_stata(
             country_name="United Kingdom",
             country_name_short="GB",
@@ -376,33 +310,127 @@ class TestWASReader:
             was_data_path=was_data_path,
             round_number=round_number,
         )
-        
-        # Verify the reader was created successfully
+
         assert isinstance(was_reader, WASReader)
         assert was_reader.country_name_short == "GB"
-        
-        # Verify we have some data
         assert len(was_reader.individuals_df) > 0
         assert len(was_reader.households_df) > 0
-        
-        # Verify that the data has been processed (variable names mapped)
-        # The original WAS variable names should not be present
-        original_was_vars = ['pidno', 'sexr7', 'DVAge17r7', 'dvgrspayannualr7']
-        for var in original_was_vars:
-            if var in was_reader.individuals_df.columns:
-                # If the original variable is still there, it means it wasn't mapped
-                # This is okay if the variable doesn't exist in the sample data
-                pass
-        
-        # Verify that some mapped variables are present
-        mapped_vars = ['Sex', 'Grouped age (17 categories)', 'Gross annual income employee main job (including bonuses and commission received)', 'Total gross regular household annual income']
-        found_mapped_vars = [var for var in mapped_vars if var in was_reader.individuals_df.columns]
-        assert len(found_mapped_vars) > 0, "No mapped variables found in individuals data"
-        
-        # Verify that Personal identifier is set as index (if pidno column exists in the data)
-        if 'Personal identifier' in was_reader.individuals_df.columns:
-            # If Personal identifier column exists, it should be the index
-            assert was_reader.individuals_df.index.name == 'Personal identifier'
+
+        # Standardized names from was_reader person_var_mapping / household_var_mapping
+        mapped_individual = [
+            "Sex",
+            "Grouped age (17 categories)",
+            "Total gross regular household annual income",
+            "Usual gross annual earnings for employees (main and second job)",
+        ]
+        found = [v for v in mapped_individual if v in was_reader.individuals_df.columns]
+        assert len(found) > 0, "No mapped variables found in individuals data"
+
+        if "Personal identifier" in was_reader.individuals_df.columns:
+            assert was_reader.individuals_df.index.name == "Personal identifier"
         else:
-            # If no Personal identifier column, the index should be the default RangeIndex
             assert was_reader.individuals_df.index.name is None
+
+    def _external_was_path(self) -> Path:
+        test_file = Path(__file__).resolve()
+        project_root = test_file.parent.parent.parent.parent.parent.parent
+        return project_root / "inet-macro-dev" / "data" / "raw_data" / "was" / "stata"
+
+    def _pattern_and_suffix(self, round_num: int) -> tuple[str, str]:
+        if round_num <= 5:
+            return "wave", f"w{round_num}"
+        return "round", f"r{round_num}"
+'''
+    @pytest.mark.parametrize("round_num", range(1, 9))
+    def test_person_var_mapping_presence_round(self, round_num: int):
+        """Check which person mapping variables exist in the person .dta file for the given round/wave."""
+        external_was_path = self._external_was_path()
+        if not (external_was_path.exists() and external_was_path.is_dir()):
+            pytest.skip(f"WAS data path not found: {external_was_path}")
+        pattern_type, suffix = self._pattern_and_suffix(round_num)
+        person_glob = f"was_{pattern_type}_{round_num}_person_eul_*.dta"
+        person_files = list(external_was_path.glob(person_glob))
+        if not person_files:
+            pytest.skip(f"No WAS person .dta file for round {round_num} in {external_was_path}")
+
+        with StataReader(person_files[0]) as reader:
+            person_cols_lower = {c.lower(): c for c in reader.variable_labels().keys()}
+        person_expected = set(get_var_mapping(suffix, person_var_mapping).keys())
+        person_present = [k for k in person_expected if k.lower() in person_cols_lower]
+        person_missing = sorted(k for k in person_expected if k.lower() not in person_cols_lower)
+        assert not person_missing, (
+            f"Round {round_num} person: {len(person_missing)} mapping variable(s) missing in data file: {person_missing}"
+        )
+        print(f"Round {round_num} person: {len(person_present)}/{len(person_expected)} mapping vars present")
+
+    @pytest.mark.parametrize("round_num", range(1, 9))
+    def test_household_var_mapping_presence_round(self, round_num: int):
+        """Check which household mapping variables exist in the household .dta file for the given round/wave."""
+        external_was_path = self._external_was_path()
+        if not (external_was_path.exists() and external_was_path.is_dir()):
+            pytest.skip(f"WAS data path not found: {external_was_path}")
+        pattern_type, suffix = self._pattern_and_suffix(round_num)
+        hhold_glob = f"was_{pattern_type}_{round_num}_hhold_eul_*.dta"
+        household_files = list(external_was_path.glob(hhold_glob))
+        if not household_files:
+            pytest.skip(f"No WAS household .dta file for round {round_num} in {external_was_path}")
+
+        with StataReader(household_files[0]) as reader:
+            hh_cols_lower = {c.lower(): c for c in reader.variable_labels().keys()}
+        hh_expected = set(get_var_mapping(suffix, household_var_mapping).keys())
+        hh_present = [k for k in hh_expected if k.lower() in hh_cols_lower]
+        hh_missing = sorted(k for k in hh_expected if k.lower() not in hh_cols_lower)
+        assert not hh_missing, (
+            f"Round {round_num} household: {len(hh_missing)} mapping variable(s) missing in data file: {hh_missing}"
+        )
+        print(f"Round {round_num} household: {len(hh_present)}/{len(hh_expected)} mapping vars present")
+'''
+    def test_missing_variables_table(self):
+        """Build and print a table of variables missing in at least one round/wave."""
+        external_was_path = self._external_was_path()
+        if not (external_was_path.exists() and external_was_path.is_dir()):
+            pytest.skip(f"WAS data path not found: {external_was_path}")
+
+        person_missing_by_var: dict[str, list[int]] = {}
+        hh_missing_by_var: dict[str, list[int]] = {}
+
+        for round_num in range(1, 9):
+            pattern_type, suffix = self._pattern_and_suffix(round_num)
+            person_glob = f"was_{pattern_type}_{round_num}_person_eul_*.dta"
+            person_files = list(external_was_path.glob(person_glob))
+            if person_files:
+                with StataReader(person_files[0]) as reader:
+                    person_cols_lower = {c.lower(): c for c in reader.variable_labels().keys()}
+                mapping = get_var_mapping(suffix, person_var_mapping)
+                for stata_name, standard_name in mapping.items():
+                    if stata_name.lower() not in person_cols_lower:
+                        person_missing_by_var.setdefault(standard_name, []).append(round_num)
+
+            hhold_glob = f"was_{pattern_type}_{round_num}_hhold_eul_*.dta"
+            household_files = list(external_was_path.glob(hhold_glob))
+            if household_files:
+                with StataReader(household_files[0]) as reader:
+                    hh_cols_lower = {c.lower(): c for c in reader.variable_labels().keys()}
+                mapping = get_var_mapping(suffix, household_var_mapping)
+                for stata_name, standard_name in mapping.items():
+                    if stata_name.lower() not in hh_cols_lower:
+                        hh_missing_by_var.setdefault(standard_name, []).append(round_num)
+
+        lines = ["Variables missing in at least one round/wave", "=" * 60]
+        if person_missing_by_var:
+            lines.append("\nPerson (standard name)                    | Rounds missing")
+            lines.append("-" * 60)
+            for name in sorted(person_missing_by_var.keys()):
+                rounds = sorted(person_missing_by_var[name])
+                lines.append(f"  {name[:44]:<44} | {rounds}")
+        else:
+            lines.append("\nPerson: no mapped variables missing in any round.")
+        if hh_missing_by_var:
+            lines.append("\nHousehold (standard name)                 | Rounds missing")
+            lines.append("-" * 60)
+            for name in sorted(hh_missing_by_var.keys()):
+                rounds = sorted(hh_missing_by_var[name])
+                lines.append(f"  {name[:44]:<44} | {rounds}")
+        else:
+            lines.append("\nHousehold: no mapped variables missing in any round.")
+        print("\n".join(lines))

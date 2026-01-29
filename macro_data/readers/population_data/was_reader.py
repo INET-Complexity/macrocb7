@@ -39,14 +39,12 @@ Note:
 
 from pathlib import Path
 
+import logging
 import numpy as np
 import pandas as pd
 
-# Base mapping of WAS variable codes to standardized HFCS-compatible names
-# This mapping uses placeholders for the round/wave suffix that will be dynamically replaced
-# Descriptions are based on the official WAS data dictionary
-base_var_mapping = {
-    # Characteristics
+# Person-file variables: placeholders {round} are replaced by variable suffix (w1..w5, r6..r8).
+person_var_mapping = {
     "pidno": "Personal identifier",
     "person{round}": "Person number R7",
     "CASE{round}": "Household identifier",
@@ -62,21 +60,23 @@ base_var_mapping = {
     "DVGIEmp{round}": "Usual gross annual earnings for employees (main and second job)",   
     "DVGISE{round}": "Total Annual Gross self employed income (main and second job)",  
     "dvrentincamannual{round}": "DV - Annual amount (£) received from rental income", 
+    "fincv{round}": "Total income in £ over last 12 months received in dividends, interest or return on investments",  # Total income from investments
+    "wageben1{round}": "Working Age Benefits 1",
+    "disben1{round}": "Disability Benefits 1",
+    "OSavMuc{round}": "How much on average do you save every month",
+    "OSavMucb{round}": "Approximately how much on average do you save every month",
+}
+
+household_var_mapping = {
     "DVGrsRentAmtAnnual{round}_aggr": "Annual Household Income - Gross rental income",  
     "DVNetRentAmtAnnual{round}_aggr": "Annual Household Income - Net rental income",  
-    "fincv{round}": "Total income in £ over last 12 months received in dividends, interest or return on investments",  # Total income from investments
     "DVGIINV{round}_aggr": "Annual Household Income - Gross investment income", 
     "DVNIINV{round}_aggr": "Annual Household Income - Net investment income", 
     "DVGIPPen{round}_aggr": "Annual Household Income - Gross occupational or private pension", 
     "DVBenefitAnnual{round}_aggr": "Annual Household Income - Total benefits received",
-    "wageben1{round}": "Working Age Benefits 1",
-    "disben1{round}": "Disability Benefits 1",
     "Dvtotgir{round}": "Total gross regular household annual income",  
     "DVTotInc_AHC{round}": "Total net regular household annual income (after housing costs)",
-    "osavmuc{round}": "How much on average do you save every month",
-    "osavmucb{round}": "Approximately how much on average do you save every month",
-    
-    # Household Assets
+   # Household Assets
     "hvalue{round}": "Current value of main residence",  # Current value of main residence
     "DVHValue{round}": "Value of main residence",  # Value of main residence
     "DVOPrVal{round}": "Total value of other houses",  # Total value of other houses
@@ -111,33 +111,26 @@ base_var_mapping = {
     "UBuyLet{round}_iflag": "Buy to Let Imputation Flag",  # Imputation flag
 }
 
-
-def get_var_mapping(variable_suffix: str) -> dict[str, str]:
+def get_var_mapping(variable_suffix: str, base_mapping: dict[str, str]) -> dict[str, str]:
     """
     Generate variable mapping for a specific WAS round/wave using the variable suffix.
-    
+
     Parameters
     ----------
     variable_suffix : str
         The variable suffix ("w1", "w2", "w3", "w4", "w5", "r6", "r7", "r8")
-        
+    base_mapping : dict[str, str]
+        Either person_var_mapping or household_var_mapping (source name -> standardized name).
+
     Returns
     -------
     dict[str, str]
-        Variable mapping with appropriate round/wave suffix
-        
-    Notes
-    -----
-    - For waves 1-5: uses 'w1', 'w2', 'w3', 'w4', 'w5'
-    - For rounds 6-8: uses 'r6', 'r7', 'r8'
+        Variable mapping with {round} replaced by variable_suffix.
     """
-    # Generate the mapping by replacing the placeholder
     var_mapping = {}
-    for was_var, hfcs_var in base_var_mapping.items():
-        # Replace the {round} placeholder with the appropriate suffix
+    for was_var, hfcs_var in base_mapping.items():
         mapped_var = was_var.format(round=variable_suffix)
         var_mapping[mapped_var] = hfcs_var
-    
     return var_mapping
 
 # List of variables containing numerical values that need conversion to numeric
@@ -311,22 +304,21 @@ class WASReader:
                 f"No household files found matching pattern: {household_path}"
             )
         
-        # Read person data
         individuals_df = cls.read_stata(
-            path=person_files[0],  # Take the first matching file
+            path=person_files[0],
             country_name=country_name,
             country_name_short=country_name_short,
             year=year,
             variable_suffix=suffix,
+            file_type="person",
         )
-        
-        # Read household data
         households_df = cls.read_stata(
-            path=household_files[0],  # Take the first matching file
+            path=household_files[0],
             country_name=country_name,
             country_name_short=country_name_short,
             year=year,
             variable_suffix=suffix,
+            file_type="household",
         )
 
         return cls(
@@ -427,14 +419,12 @@ class WASReader:
         country_name_short: str,
         year: int,
         variable_suffix: str,
+        file_type: str,
     ) -> pd.DataFrame:
         """
         Read and process a single WAS Stata (.dta) file.
 
-        This method:
-        1. Reads the Stata file
-        2. Maps variable names to standardized format
-        3. Handles missing values and data types
+        Uses person_var_mapping for person files and household_var_mapping for household files.
 
         Parameters
         ----------
@@ -448,61 +438,59 @@ class WASReader:
             Survey year
         variable_suffix : str
             Variable suffix for mapping ("w1", "w2", "w3", "w4", "w5", "r6", "r7", "r8")
+        file_type : str
+            "person" or "household"; selects which variable mapping to use.
 
         Returns
         -------
         pd.DataFrame
             Processed DataFrame with standardized columns
-
-        Notes
-        -----
-        - Missing values are converted to NaN
-        - Only variables in the dynamic var_mapping are kept
         """
-        # Load data from Stata file
+        base_mapping = (
+            person_var_mapping if file_type == "person" else household_var_mapping
+        )
+        var_mapping = get_var_mapping(variable_suffix, base_mapping)
+
         df = pd.read_stata(path, preserve_dtypes=False, convert_categoricals=False)
-        
-        # Get the appropriate variable mapping for this round/wave
-        var_mapping = get_var_mapping(variable_suffix)
-        
-        # Create case-insensitive column lookup
         df_columns_lower = {col.lower(): col for col in df.columns}
-        
-        # Match variables case-insensitively and build actual column mapping
+
         available_vars = []
         actual_column_mapping = {}
-        matched_targets = set()  # Track which target names have been matched to avoid duplicates
-        
+        matched_targets = set()
+
         for expected_var, mapped_name in var_mapping.items():
-            # Skip if we've already matched this target name (avoid duplicates)
             if mapped_name in matched_targets:
                 continue
-                
-            # Try exact match first
             if expected_var in df.columns:
                 available_vars.append(expected_var)
                 actual_column_mapping[expected_var] = mapped_name
                 matched_targets.add(mapped_name)
-            # Try case-insensitive match
             elif expected_var.lower() in df_columns_lower:
                 actual_col = df_columns_lower[expected_var.lower()]
                 available_vars.append(actual_col)
                 actual_column_mapping[actual_col] = mapped_name
-        
-        # Keep only matched variables
+
+        missing_source_vars = [
+            v
+            for v in var_mapping
+            if v not in df.columns and v.lower() not in df_columns_lower
+        ]
+        if missing_source_vars:
+            logging.getLogger(__name__).warning(
+                "WAS reader: missing %s source variables for suffix '%s' (%s). Examples: %s",
+                len(missing_source_vars),
+                variable_suffix,
+                file_type,
+                ", ".join(missing_source_vars[:50]),
+            )
+
         df = df[available_vars].copy()
-        # Rename using the actual column names found
         df.rename(columns=actual_column_mapping, inplace=True)
-        
-        # Set index to Personal identifier if available
-        if "Personal identifier" in df.columns:
+
+        if file_type == "person" and "Personal identifier" in df.columns:
             df.set_index("Personal identifier", inplace=True)
-        
-        # Convert monetary values to local currency
+
         var_numerical_union = [v for v in var_numerical if v in df.columns]
-        if var_numerical_union:
-            # Convert to numeric, coercing errors to NaN
-            for col in var_numerical_union:
-                df[col] = pd.to_numeric(df[col], errors="coerce")
-                       
+        for col in var_numerical_union:
+            df[col] = pd.to_numeric(df[col], errors="coerce")
         return df

@@ -60,6 +60,7 @@ RESTRICT_COLS = [
     "Number of Properties other than Household Main Residence",
     "Number of second homes",
     "Number of buy to let properties",
+    "Consumption",
 ]
 
 class SyntheticWASPopulation(SyntheticPopulation):
@@ -767,18 +768,24 @@ class SyntheticWASPopulation(SyntheticPopulation):
 
     def set_household_saving_rates(self, independents: Optional[list[str]] = None) -> None:
         """ Set household saving rates as ratio of reported monthly savings to net income after housing."""
-        savings_exact = self.household_data["Monthly Savings"]
-        savings_approx = self.household_data["Monthly Savings Approx"]
+        if "Monthly Savings" not in self.household_data.columns:
+            self.household_data["Monthly Savings"] = 0.0
+        if "Monthly Savings Approx" not in self.household_data.columns:
+            self.household_data["Monthly Savings Approx"] = 0.0
 
-        #clean value for savings
-        if savings_exact > 0:
-            self.household_data["Saving"] = savings_exact
-        elif savings_approx > 0:
-            self.household_data["Saving"] = savings_approx
-        else:
-            self.household_data["Saving"] = 0
-        
-        self.household_data["Saving Rate"] = min(1-1e-6, self.household_data["Saving"] / self.household_data["Income"])
+        savings_exact = self.household_data["Monthly Savings"].fillna(0)
+        savings_approx = self.household_data["Monthly Savings Approx"].fillna(0)
+
+        self.household_data["Saving"] = np.where(
+            savings_exact > 0,
+            savings_exact,
+            np.where(savings_approx > 0, savings_approx, 0.0),
+        )
+
+        income = self.household_data["Income"].fillna(0)
+        safe_income = income.replace(0, np.nan)
+        saving_rate = (self.household_data["Saving"] / safe_income).fillna(0)
+        self.household_data["Saving Rate"] = saving_rate.clip(lower=0, upper=1 - 1e-6)
 
     def set_household_investment_rates(
         self,
@@ -814,7 +821,7 @@ class SyntheticWASPopulation(SyntheticPopulation):
     def industry_consumption_before_vat(self):
         """Calculate household consumption by industry before VAT from WAS data."""
         current_hh_consumption = default_desired_consumption(
-            income_=self.household_data["Income after housing"].values,
+            income_=self.household_data["Income"].values,
             consumption_weights_=self.consumption_weights,
             saving_rates_=self.household_data["Saving Rate"].values,
             tau_vat_=0,
@@ -861,7 +868,12 @@ class SyntheticWASPopulation(SyntheticPopulation):
         )
 
         # Adjust saving rates
-        factor = iot_hh_consumption.sum() / current_hh_consumption.sum()
+        current_total = current_hh_consumption.sum()
+        if not np.isfinite(current_total) or current_total == 0:
+            logging.warning("WAS consumption normalization: current consumption total is non-finite or zero; skipping rescale.")
+            factor = 1.0
+        else:
+            factor = iot_hh_consumption.sum() / current_total
         self.household_data["Saving Rate"] = 1 - (1 - self.household_data["Saving Rate"]) * factor
         if positive_saving_rates_only:
             sr = self.household_data["Saving Rate"].values
@@ -874,12 +886,17 @@ class SyntheticWASPopulation(SyntheticPopulation):
             )
             diff = iot_hh_consumption.sum() - current_hh_consumption.sum()
             inc_sr = (1.0 / (1 + vat) * np.outer(cons_weights, sr * income).T).sum()
-            factor = 1.0 - diff / inc_sr
-            self.household_data["Saving Rate"] = factor * sr
+            if not np.isfinite(inc_sr) or inc_sr == 0:
+                logging.warning("WAS consumption normalization: income-weighted savings sum is non-finite or zero; skipping rescale.")
+                factor = 1.0
+            else:
+                factor = 1.0 - diff / inc_sr
+            sr = np.nan_to_num(sr, nan=0.0, posinf=0.0, neginf=0.0)
+            self.household_data["Saving Rate"] = np.clip(factor * sr, 0.0, 1 - 1e-6)
 
-        self.household_data["Consumption"] = (
-            1 / (1 + vat) * (1 - self.household_data["Saving Rate"]) * self.household_data["Income after housing"]
-        )
+        safe_income = self.household_data["Income"].fillna(0)
+        safe_sr = self.household_data["Saving Rate"].fillna(0)
+        self.household_data["Consumption"] = 1 / (1 + vat) * (1 - safe_sr) * safe_income
 
         # Overwrite the model
         fit_linear(
@@ -974,7 +991,7 @@ class SyntheticWASPopulation(SyntheticPopulation):
         # Use WAS-specific wealth distribution modeling
         # This is a simplified version - can be enhanced with more sophisticated modeling
         income = self.household_data["Income"].values
-        income = np.nan_to_num(income)
+        income = np.nan_to_num(income, nan=0.0, posinf=0.0, neginf=0.0)
         # Use Age column if available (converted from grouped age), otherwise use grouped age or default
         if "Age" in self.individual_data.columns:
             # Aggregate age to household level (use mean age of household members)
@@ -990,6 +1007,7 @@ class SyntheticWASPopulation(SyntheticPopulation):
             age = self.household_data[household_id_col].map(household_ages).fillna(45).values
         else:
             age = np.ones(len(income)) * 45
+        age = np.nan_to_num(age, nan=45.0, posinf=45.0, neginf=45.0)
         
         # Simple wealth distribution model based on income and age
         # Higher income and older households tend to have more wealth
@@ -998,11 +1016,17 @@ class SyntheticWASPopulation(SyntheticPopulation):
         
         predicted_wealth = income_effect + age_effect
         predicted_wealth = np.maximum(predicted_wealth, 0)  # Ensure non-negative
+        predicted_wealth = np.nan_to_num(predicted_wealth, nan=0.0, posinf=0.0, neginf=0.0)
         
         # Store the wealth distribution function
         self.wealth_distribution_model = LinearRegression()
         X = np.column_stack([income, age])
-        self.wealth_distribution_model.fit(X, predicted_wealth)
+        valid_mask = np.isfinite(X).all(axis=1) & np.isfinite(predicted_wealth)
+        if valid_mask.sum() == 0:
+            logging.warning("WAS wealth distribution: no finite rows available; using zeros model.")
+            self.wealth_distribution_model.fit(np.array([[0.0, 45.0]]), np.array([0.0]))
+        else:
+            self.wealth_distribution_model.fit(X[valid_mask], predicted_wealth[valid_mask])
 
     def add_emissions(
         self, emission_factors_array: np.ndarray, emitting_indices: list[int] | np.ndarray, tau_cf: float

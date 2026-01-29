@@ -304,7 +304,6 @@ class DataReaders:
                         country_name_short=country_name.to_two_letter_code(),
                         was_data_path=datapaths.was_path,
                         year=simulation_year,
-                        round_number=7,  # Use Round 7 as default
                     )
                 except FileNotFoundError:
                     # WAS data files not found, fall back to HFCS data
