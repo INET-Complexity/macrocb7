@@ -24,9 +24,8 @@ def create_productivity_subsidy_hook(
     This factory function creates a pre-hook callable that:
     1. Checks if the current timestep matches the target year and month
     2. Identifies firms in the specified country and industry
-    3. Adds the subsidy amount to firm deposits (as government transfer)
-    4. Forces the subsidy amount into executed productivity investment
-    5. Records the subsidy as government expenditure
+    3. Forces the subsidy amount into executed productivity investment
+    4. Records the subsidy as government debt
 
     The subsidy is directly injected as executed productivity investment, ensuring
     that firms actually invest the money in productivity improvements rather than
