@@ -40,6 +40,7 @@ def create_cons_weights_shock_hook(
         A pre-hook with signature (simulation, year, month) -> None.
 
     Example:
+        >>> from macromodel.utils.prehooks.cons_weights_shock import create_cons_weights_shock_hook
         >>> hook = create_cons_weights_shock_hook(
         ...     country_code="FRA",
         ...     industry_up_list=["D35", "D36"],
