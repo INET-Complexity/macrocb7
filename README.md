@@ -363,7 +363,7 @@ model.save(save_dir=Path("./output/"), file_name="multi_country_simulation.h5")
 ```
 ### MonteCarlo dashboard
 1. First, make sure you have streamlit installed. If you don't have it yet, you can install it using pip:
-```bash'
+```bash
 pip install streamlit
 ```
 2. Create a new file or change the last lines of the python script you use to run simulations. You can use the `run_parallel_simulations` function from the `macromodel.mc_runs` module to run multiple simulations in parallel and save the results to a specified directory.
