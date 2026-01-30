@@ -52,7 +52,6 @@ def create_wp2_shock_scheduler(
             target_year=target_year,
             target_month=target_month,
         ),
-        
         create_firms_intermediate_inputs_shock_hook(
             country_code="GBR",
             target_year=target_year,
