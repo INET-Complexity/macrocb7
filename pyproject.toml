@@ -34,6 +34,8 @@ dependencies = [
     "torch",
     "joblib",
     "sbi",
+    "black>=25.1.0",
+    "isort>=6.0.1",
 ]
 
 [project.optional-dependencies]
