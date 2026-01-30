@@ -4,11 +4,11 @@ This module provides factory functions to create pre-hooks that can be registere
 with a Simulation object to perform interventions at specific timesteps.
 """
 
-from macromodel.utils.prehooks.productivity_subsidy import (
-    create_productivity_subsidy_hook,
-)
 from macromodel.utils.prehooks.cons_weights_shock import (
     create_cons_weights_shock_hook,
+)
+from macromodel.utils.prehooks.productivity_subsidy import (
+    create_productivity_subsidy_hook,
 )
 from macromodel.utils.prehooks.wp2_shock_scheduler import (
     create_wp2_shock_scheduler,

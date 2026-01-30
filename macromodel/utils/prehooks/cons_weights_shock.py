@@ -69,8 +69,7 @@ def create_cons_weights_shock_hook(
         for country_code in codes:
             if country_code not in simulation.countries:
                 logging.warning(
-                    f"Consumption weights shock hook: Country '{country_code}' not found. "
-                    f"Available: {available}"
+                    f"Consumption weights shock hook: Country '{country_code}' not found. " f"Available: {available}"
                 )
                 continue
 

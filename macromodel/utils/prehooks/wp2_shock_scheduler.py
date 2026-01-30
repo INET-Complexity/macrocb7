@@ -26,7 +26,7 @@ def create_wp2_shock_scheduler(
 
     Returns:
         A single pre-hook callable with signature (simulation, year, month) -> None.
-    
+
     Example:
         >>> from macromodel.utils.prehooks.wp2_shock_scheduler import create_wp2_shock_scheduler
         >>> hook = create_wp2_shock_scheduler(
@@ -35,7 +35,7 @@ def create_wp2_shock_scheduler(
         ... )
         >>> simulation.prehooks.append(hook)
         >>> simulation.run()
-    
+
     """
     applied = [False]
 
@@ -49,7 +49,6 @@ def create_wp2_shock_scheduler(
             target_year=target_year,
             target_month=target_month,
         )
-
         # Pending: add further shock hooks to the list.
     ]
 
