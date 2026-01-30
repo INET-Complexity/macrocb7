@@ -8,6 +8,9 @@ from typing import Callable
 
 from macromodel.simulation import Simulation
 from macromodel.utils.prehooks.cons_weights_shock import create_cons_weights_shock_hook
+from macromodel.utils.prehooks.firms_intermediate_inputs import (
+    create_firms_intermediate_inputs_shock_hook,
+)
 
 
 def create_wp2_shock_scheduler(
@@ -48,7 +51,17 @@ def create_wp2_shock_scheduler(
             down_magnitude=0.5,
             target_year=target_year,
             target_month=target_month,
-        )
+        ),
+        
+        create_firms_intermediate_inputs_shock_hook(
+            country_code="GBR",
+            target_year=target_year,
+            target_month=target_month,
+            up_firms_codes=["C27"],
+            down_firms_codes=["B05", "C19"],
+            up_shock_percentages=[0.5],
+            down_shock_percentages=[0.5, 0.5],
+        ),
         # Pending: add further shock hooks to the list.
     ]
 
