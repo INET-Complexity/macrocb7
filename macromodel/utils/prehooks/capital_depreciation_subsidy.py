@@ -131,9 +131,9 @@ def create_capital_depreciation_subsidy_hook(
                 firms.base_capital_inputs_depreciation_matrix[:, industry_index] = original_depreciation_rates[0]
             
             # Restore original method if it was monkey-patched
-            if hasattr(firms, '_original_compute_unconstrained_target_capital_inputs'):
-                firms.compute_unconstrained_target_capital_inputs = firms._original_compute_unconstrained_target_capital_inputs
-                delattr(firms, '_original_compute_unconstrained_target_capital_inputs')
+            if hasattr(firms, '_original_compute_unconstrained_demand_for_capital_inputs'):
+                firms.compute_unconstrained_demand_for_capital_inputs = firms._original_compute_unconstrained_demand_for_capital_inputs
+                delattr(firms, '_original_compute_unconstrained_demand_for_capital_inputs')
             
             # Clear firm-specific rates
             firm_additional_depreciation_rates.clear()
@@ -247,10 +247,10 @@ def create_capital_depreciation_subsidy_hook(
                 original_base_matrix = firms.base_capital_inputs_depreciation_matrix
                 
                 # Store original method for restoration when intervention ends
-                firms._original_compute_unconstrained_target_capital_inputs = firms.compute_unconstrained_target_capital_inputs
+                firms._original_compute_unconstrained_demand_for_capital_inputs = firms.compute_unconstrained_demand_for_capital_inputs
                 
-                def compute_unconstrained_target_capital_inputs_with_firm_rates(self, good_prices, extra_taxes=None):
-                    """Compute unconstrained target capital inputs with firm-specific depreciation rates."""
+                def compute_unconstrained_demand_for_capital_inputs_with_firm_rates(self, good_prices, extra_taxes=None):
+                    """Compute unconstrained demand for capital inputs with firm-specific depreciation rates."""
                     # Get base depreciation matrix for all firms (before our modifications)
                     # Use original matrix to avoid double-counting
                     base_matrix = firms._original_depreciation_matrix_access[:, self.states["Industry"]].T  # [n_firms, n_industries]
@@ -276,8 +276,8 @@ def create_capital_depreciation_subsidy_hook(
                 
                 # Replace the method
                 import types
-                firms.compute_unconstrained_target_capital_inputs = types.MethodType(
-                    compute_unconstrained_target_capital_inputs_with_firm_rates, firms
+                firms.compute_unconstrained_demand_for_capital_inputs = types.MethodType(
+                    compute_unconstrained_demand_for_capital_inputs_with_firm_rates, firms
                 )
             
             # Also modify the base matrix for actual depreciation during production
