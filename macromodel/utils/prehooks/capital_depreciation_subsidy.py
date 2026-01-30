@@ -182,38 +182,57 @@ def create_capital_depreciation_subsidy_hook(
             capital_productivity_rates = firms.base_capital_inputs_productivity_matrix[:, industry_index]
             n_industries = len(capital_productivity_rates)
 
-            # Calculate relative shares: normalize productivity rates across capital goods
-            # This gives the proportion of each capital good type needed for production
-            total_productivity = capital_productivity_rates.sum()
+            # Filter out capital goods with zero productivity
+            non_zero_mask = capital_productivity_rates > 0
+            non_zero_productivity = capital_productivity_rates[non_zero_mask]
             
-            if total_productivity > 0:
-                # Relative share of each capital good = its productivity rate / total productivity
-                relative_shares = capital_productivity_rates / total_productivity
-            else:
-                # If no productivity (shouldn't happen, but handle edge case), split evenly
-                relative_shares = np.ones(n_industries) / n_industries
+            # Check if all values are zero or total productivity is zero
+            if len(non_zero_productivity) == 0 or non_zero_productivity.sum() == 0:
+                raise ValueError(
+                    f"Capital depreciation subsidy hook: All capital productivity rates are zero "
+                    f"for industry '{industry_code}' in country '{country_code}'. "
+                    f"Cannot calculate relative shares for capital goods."
+                )
+            
+            # Calculate relative shares: normalize productivity rates across non-zero capital goods
+            # This gives the proportion of each capital good type needed for production
+            total_productivity = non_zero_productivity.sum()
+            relative_shares = np.zeros(n_industries)
+            relative_shares[non_zero_mask] = non_zero_productivity / total_productivity
 
             # Step 3: Calculate firm-level additional depreciation per capital good
             # For each firm: additional_depreciation_per_capital = firm_share * relative_share_per_capital
-            # Since relative_shares is the same for all firms (industry-level), we broadcast it
             # Shape: [n_target_firms, n_industries]
             additional_depreciation_per_firm_per_capital = (
                 additional_depreciation_per_firm[:, None] * relative_shares[None, :]
             )
 
-            # Step 4: Convert to industry-level rates and add to depreciation matrix
-            # The depreciation matrix contains rates (per unit of production), so we need to convert
-            # the firm-level additional depreciation to industry-level rates.
-            # For each capital good, calculate the average rate across firms weighted by production
-            # Rate for capital good j = sum(additional_depreciation_firm_i_j) / total_production
+            # Step 4: Modify depreciation matrix to increase depreciation
+            # Convert firm-level additional depreciation to industry-level rates for the matrix
+            # The depreciation matrix is industry-level, so we use production-weighted average
             additional_depreciation_per_capital_good = additional_depreciation_per_firm_per_capital.sum(axis=0)
             additional_rates_per_capital_good = additional_depreciation_per_capital_good / total_production
 
-            # Add to depreciation matrix
+            # Add to depreciation matrix to ensure additional depreciation actually occurs
             # Shape: [n_industries (capital goods), n_industries (producing industries)]
             firms.base_capital_inputs_depreciation_matrix[:, industry_index] += additional_rates_per_capital_good
 
-            # Step 5: Calculate subsidy based on actual additional depreciation amounts per firm
+            # Step 5: Directly add to firms' target capital inputs to increase their capital expenditure
+            # This ensures firms purchase the additional capital needed to cover the extra depreciation
+            # Check if target capital inputs have been set (they may not be set yet in prehook)
+            if len(firms.ts.unconstrained_target_capital_inputs) > 0:
+                # Add additional depreciation amounts to unconstrained target capital inputs
+                current_targets = firms.ts.current("unconstrained_target_capital_inputs").copy()
+                current_targets[target_firm_mask] += additional_depreciation_per_firm_per_capital
+                firms.ts.time_series["unconstrained_target_capital_inputs"][-1] = current_targets
+                
+                # Also update constrained targets if they exist
+                if len(firms.ts.target_capital_inputs) > 0:
+                    current_constrained_targets = firms.ts.current("target_capital_inputs").copy()
+                    current_constrained_targets[target_firm_mask] += additional_depreciation_per_firm_per_capital
+                    firms.ts.time_series["target_capital_inputs"][-1] = current_constrained_targets
+
+            # Step 6: Calculate subsidy based on actual additional depreciation amounts per firm
             # Get prices for cost calculation
             if len(firms.ts.price) > 1:
                 prices_for_calculation = firms.ts.prev("price")
