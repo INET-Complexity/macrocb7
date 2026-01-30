@@ -67,6 +67,9 @@ def create_capital_depreciation_subsidy_hook(
     # Use a list to allow modification from nested function
     original_depreciation_rates = [None]
     intervention_active = [False]
+    # Store firm-specific additional depreciation rates
+    # Dictionary mapping firm indices to additional depreciation rates per capital good
+    firm_additional_depreciation_rates = {}
 
     def capital_depreciation_subsidy_hook(simulation: Simulation, year: int, month: int) -> None:
         """Pre-hook that applies additional depreciation and subsidy at the specified timestep."""
@@ -126,6 +129,15 @@ def create_capital_depreciation_subsidy_hook(
         if not is_active and intervention_active[0]:
             if original_depreciation_rates[0] is not None:
                 firms.base_capital_inputs_depreciation_matrix[:, industry_index] = original_depreciation_rates[0]
+            
+            # Restore original method if it was monkey-patched
+            if hasattr(firms, '_original_compute_unconstrained_target_capital_inputs'):
+                firms.compute_unconstrained_target_capital_inputs = firms._original_compute_unconstrained_target_capital_inputs
+                delattr(firms, '_original_compute_unconstrained_target_capital_inputs')
+            
+            # Clear firm-specific rates
+            firm_additional_depreciation_rates.clear()
+            
             intervention_active[0] = False
             logging.info(
                 f"Capital depreciation subsidy hook: Deactivating intervention for industry '{industry_code}' "
@@ -207,30 +219,75 @@ def create_capital_depreciation_subsidy_hook(
                 additional_depreciation_per_firm[:, None] * relative_shares[None, :]
             )
 
-            # Step 4: Modify depreciation matrix to increase depreciation
-            # Convert firm-level additional depreciation to industry-level rates for the matrix
-            # The depreciation matrix is industry-level, so we use production-weighted average
+            # Step 4: Store firm-specific additional depreciation rates
+            # Convert firm-level additional depreciation amounts to rates (per unit of production)
+            # This allows firms to face firm-specific additional depreciation when calculating capital needs
+            target_firm_indices = np.where(target_firm_mask)[0]
+            
+            for i, firm_idx in enumerate(target_firm_indices):
+                if target_firm_production[i] > 0:
+                    # Calculate additional depreciation rates for this firm
+                    # Rate = additional_depreciation_amount / production
+                    firm_additional_rates = additional_depreciation_per_firm_per_capital[i] / target_firm_production[i]
+                    firm_additional_depreciation_rates[firm_idx] = firm_additional_rates
+                else:
+                    # If production is zero, no additional depreciation
+                    firm_additional_depreciation_rates[firm_idx] = np.zeros(n_industries)
+
+            # Step 5: Modify depreciation matrix to include firm-specific additional rates
+            # Since the depreciation matrix is industry-level, we need to modify how it's accessed
+            # We'll create a modified version that includes firm-specific rates when accessed for target calculation
+            # Store original matrix access method
+            if not hasattr(firms, '_original_depreciation_matrix_access'):
+                # Store the original matrix
+                firms._original_depreciation_matrix_access = firms.base_capital_inputs_depreciation_matrix.copy()
+                
+                # Create a property-like access that adds firm-specific rates
+                # When depreciation matrix is accessed for target capital inputs, we'll modify it
+                original_base_matrix = firms.base_capital_inputs_depreciation_matrix
+                
+                # Store original method for restoration when intervention ends
+                firms._original_compute_unconstrained_target_capital_inputs = firms.compute_unconstrained_target_capital_inputs
+                
+                def compute_unconstrained_target_capital_inputs_with_firm_rates(self, good_prices, extra_taxes=None):
+                    """Compute unconstrained target capital inputs with firm-specific depreciation rates."""
+                    # Get base depreciation matrix for all firms (before our modifications)
+                    # Use original matrix to avoid double-counting
+                    base_matrix = firms._original_depreciation_matrix_access[:, self.states["Industry"]].T  # [n_firms, n_industries]
+                    
+                    # Add firm-specific additional depreciation rates
+                    modified_matrix = base_matrix.copy()
+                    for firm_idx, additional_rates in firm_additional_depreciation_rates.items():
+                        if firm_idx < len(modified_matrix) and self.states["Industry"][firm_idx] == industry_index:
+                            modified_matrix[firm_idx] += additional_rates
+                    
+                    # Call the underlying function with modified matrix
+                    return self.functions["target_capital_inputs"].compute_unconstrained_target_capital_inputs(
+                        current_target_production=self.ts.current("target_capital_inputs_production"),
+                        capital_inputs_depreciation_matrix=modified_matrix,
+                        prev_capital_inputs_stock=self.ts.current("capital_inputs_stock"),
+                        initial_capital_inputs_stock=self.ts.initial("capital_inputs_stock"),
+                        prev_production=self.ts.current("production"),
+                        initial_production=self.ts.initial("production"),
+                        substitution_bundle_matrix=self.substitution_bundles,
+                        previous_good_prices=good_prices,
+                        extra_taxes=extra_taxes,
+                    )
+                
+                # Replace the method
+                import types
+                firms.compute_unconstrained_target_capital_inputs = types.MethodType(
+                    compute_unconstrained_target_capital_inputs_with_firm_rates, firms
+                )
+            
+            # Also modify the base matrix for actual depreciation during production
+            # Use production-weighted average for the base matrix (affects actual depreciation)
             additional_depreciation_per_capital_good = additional_depreciation_per_firm_per_capital.sum(axis=0)
             additional_rates_per_capital_good = additional_depreciation_per_capital_good / total_production
-
-            # Add to depreciation matrix to ensure additional depreciation actually occurs
+            
+            # Add to depreciation matrix to ensure additional depreciation actually occurs in production
             # Shape: [n_industries (capital goods), n_industries (producing industries)]
             firms.base_capital_inputs_depreciation_matrix[:, industry_index] += additional_rates_per_capital_good
-
-            # Step 5: Directly add to firms' target capital inputs to increase their capital expenditure
-            # This ensures firms purchase the additional capital needed to cover the extra depreciation
-            # Check if target capital inputs have been set (they may not be set yet in prehook)
-            if len(firms.ts.unconstrained_target_capital_inputs) > 0:
-                # Add additional depreciation amounts to unconstrained target capital inputs
-                current_targets = firms.ts.current("unconstrained_target_capital_inputs").copy()
-                current_targets[target_firm_mask] += additional_depreciation_per_firm_per_capital
-                firms.ts.time_series["unconstrained_target_capital_inputs"][-1] = current_targets
-                
-                # Also update constrained targets if they exist
-                if len(firms.ts.target_capital_inputs) > 0:
-                    current_constrained_targets = firms.ts.current("target_capital_inputs").copy()
-                    current_constrained_targets[target_firm_mask] += additional_depreciation_per_firm_per_capital
-                    firms.ts.time_series["target_capital_inputs"][-1] = current_constrained_targets
 
             # Step 6: Calculate subsidy based on actual additional depreciation amounts per firm
             # Get prices for cost calculation
