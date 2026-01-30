@@ -303,7 +303,7 @@ def create_capital_depreciation_subsidy_hook(
                 # Add subsidy to firm deposits (as government transfer)
                 current_deposits = firms.ts.current("deposits").copy()
                 current_deposits[target_firm_mask] += extra_costs
-                firms.ts.time_series["deposits"][-1] = current_deposits
+                firms.ts.override_current("deposits", current_deposits)
 
                 # Record subsidy in government time series as debt increase
                 country.central_government.ts.debt[-1] += total_subsidy
