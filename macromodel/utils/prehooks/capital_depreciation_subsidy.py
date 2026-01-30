@@ -290,15 +290,11 @@ def create_capital_depreciation_subsidy_hook(
             firms.base_capital_inputs_depreciation_matrix[:, industry_index] += additional_rates_per_capital_good
 
             # Step 6: Calculate subsidy based on actual additional depreciation amounts per firm
-            # Get prices for cost calculation
-            if len(firms.ts.price) > 1:
-                prices_for_calculation = firms.ts.prev("price")
-            else:
-                prices_for_calculation = firms.ts.current("price")
-
-            # Calculate extra cost: additional_depreciation × prices
-            # Shape: [n_target_firms, n_industries] × [n_industries] -> [n_target_firms]
-            extra_costs = (additional_depreciation_per_firm_per_capital * prices_for_calculation[None, :]).sum(axis=1)
+            # Since total_additional_depreciation represents CAPEX spending (monetary),
+            # additional_depreciation_per_firm_per_capital is already in monetary terms
+            # No need to multiply by prices
+            # Shape: [n_target_firms, n_industries] -> [n_target_firms]
+            extra_costs = additional_depreciation_per_firm_per_capital.sum(axis=1)
 
             # Total subsidy needed
             total_subsidy = extra_costs.sum()
