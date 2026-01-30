@@ -14,4 +14,4 @@ from macromodel.utils.prehooks.wp2_shock_scheduler import (
     create_wp2_shock_scheduler,
 )
 
-__all__ = ["create_productivity_subsidy_hook", "create_cons_weights_shock_hook"]
+__all__ = ["create_productivity_subsidy_hook", "create_cons_weights_shock_hook", "create_wp2_shock_scheduler"]
