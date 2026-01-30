@@ -1,8 +1,8 @@
 """Capital depreciation subsidy pre-hook for government interventions.
 
 This module provides a factory function to create a pre-hook that:
-1. Adds total additional capital depreciation (representing ) for an industry, split proportionally among firms by production
-2. For each firm, splits additional depreciation among capital inputs proportionally to their contribution
+1. Adds total additional capital depreciation (corresponding to required additional CAPEX spending) for an industry.
+2. For each firm, splits the additional depreciation among capital inputs proportionally to their contribution to production.
 3. Provides a government subsidy equal to the extra capital replacement costs
 """
 
@@ -23,25 +23,25 @@ def create_capital_depreciation_subsidy_hook(
     end_year: Optional[int] = None,
     end_month: Optional[int] = None,
 ) -> Callable[[Simulation, int, int], None]:
-    """Create a pre-hook that adds total additional depreciation and provides matching subsidy.
+    """Create a pre-hook that adds total additional depreciation (representing additional CAPEX spending) and provides matching subsidy.
 
     This factory function creates a pre-hook callable that:
-    1. Takes a total additional capital depreciation amount for the industry
-    2. Splits it among firms proportionally to their production levels
+    1. Takes a total additional capital depreciation amount for the industry.
+    2. Splits it among firms proportionally to their production levels.
     3. For each firm, splits its share among capital inputs proportionally to their relative
-       contribution (based on depreciation rates)
-    4. Calculates the extra capital replacement costs
-    5. Provides a government subsidy equal to the extra costs
+       contribution to production.
+    4. Calculates the extra capital replacement costs.
+    5. Provides a government subsidy equal to the extra costs.
 
-    The total additional depreciation is distributed:
-    - Among firms: proportionally to production (firm_i gets production_i / total_production * total)
-    - Among capital goods per firm: proportionally to depreciation rates (capital_j gets rate_j / sum(rates) * firm_share)
+    The total additional CAPEX spending is distributed:
+    - Among firms: proportionally to production (firm_i gets production_i / total_production * total_additional_CAPEX)
+    - Among capital goods per firm: proportionally to their contribution to production
+     (capital_good_j_contribution = productivity_j * production_i)
 
     Args:
         country_code (str): Country code (e.g., "CAN")
         industry_code (str): Industry code (e.g., "D35" for electric power)
-        total_additional_depreciation (float): Total additional capital depreciation for the industry
-            (absolute amount, not a rate)
+        total_additional_depreciation (float): Total additional capital depreciation for the industry (absolute amount, not a rate)
         start_year (int): Year when the intervention should start
         start_month (int): Month when the intervention should start
         end_year (Optional[int]): Year when the intervention should end (None = continues indefinitely)
@@ -174,45 +174,31 @@ def create_capital_depreciation_subsidy_hook(
                 target_firm_production / total_production * total_additional_depreciation
             )
 
-            # Step 2: For each firm, split its additional depreciation among capital goods
-            # proportionally to their actual relative shares needed for production
-            # Use capital inputs productivity matrix to determine capital needs per unit of production
+            # Step 2: Calculate relative shares across capital goods at industry level
+            # All firms in an industry use the same production technology (same productivity matrix),
+            # so relative shares are the same for all firms
             # Get productivity coefficients for the target industry
-            # Shape: [n_industries (capital goods), n_industries (producing industries)]
-            # For target industry, get column industry_index
+            # Shape: [n_industries (capital goods)] - productivity rates per capital good type
             capital_productivity_rates = firms.base_capital_inputs_productivity_matrix[:, industry_index]
             n_industries = len(capital_productivity_rates)
 
-            # Calculate capital needs for each firm based on production
-            # Capital needed = production × productivity_rate (per capital good type)
-            # Shape: [n_target_firms, n_industries] - capital needed per capital good type per firm
-            target_firm_capital_needs = (
-                target_firm_production[:, None] * capital_productivity_rates[None, :]
-            )
-
-            # Calculate relative shares for each firm based on capital needs
-            # For each firm, normalize across capital goods to get relative contributions
-            # Shape: [n_target_firms, n_industries]
-            total_capital_needs_per_firm = target_firm_capital_needs.sum(axis=1, keepdims=True)  # Shape: [n_target_firms, 1]
+            # Calculate relative shares: normalize productivity rates across capital goods
+            # This gives the proportion of each capital good type needed for production
+            total_productivity = capital_productivity_rates.sum()
             
-            # Handle case where a firm has no capital needs
-            relative_shares = np.zeros_like(target_firm_capital_needs)
-            firms_with_capital = total_capital_needs_per_firm[:, 0] > 0
-            if np.any(firms_with_capital):
-                relative_shares[firms_with_capital] = (
-                    target_firm_capital_needs[firms_with_capital] 
-                    / total_capital_needs_per_firm[firms_with_capital]
-                )
-            # For firms with no capital needs, split evenly among all capital goods
-            firms_without_capital = ~firms_with_capital
-            if np.any(firms_without_capital):
-                relative_shares[firms_without_capital] = 1.0 / n_industries
+            if total_productivity > 0:
+                # Relative share of each capital good = its productivity rate / total productivity
+                relative_shares = capital_productivity_rates / total_productivity
+            else:
+                # If no productivity (shouldn't happen, but handle edge case), split evenly
+                relative_shares = np.ones(n_industries) / n_industries
 
             # Step 3: Calculate firm-level additional depreciation per capital good
             # For each firm: additional_depreciation_per_capital = firm_share * relative_share_per_capital
+            # Since relative_shares is the same for all firms (industry-level), we broadcast it
             # Shape: [n_target_firms, n_industries]
             additional_depreciation_per_firm_per_capital = (
-                additional_depreciation_per_firm[:, None] * relative_shares
+                additional_depreciation_per_firm[:, None] * relative_shares[None, :]
             )
 
             # Step 4: Convert to industry-level rates and add to depreciation matrix
