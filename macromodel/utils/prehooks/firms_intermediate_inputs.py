@@ -8,17 +8,18 @@ from typing import Callable
 from macromodel.simulation import Simulation
 
 """
-In the python scrip where you run the simulation, you can create the hook and add it to the simulation prehooks list as follows:
+In the python script where you run the simulation, you can create the hook and add it to the simulation prehooks list as follows:
 ``` python
 ... code-block:: python
 model = Simulation.from_datawrapper(datawrapper=data, simulation_configuration=configuration)
-firms_intermediate_inputs_shock_hook = create_firms_intermediate_inputs_shock_hook(country_code="FRA",      # target country
-                                                                                   target_year=2020,        # target year (prehook will be applied at this year)
-                                                                                   target_month=1,          # target month (prehook will be applied at this month)
-                                                                                   up_firms_codes=["B"],    # list of industries to apply positive shock
-                                                                                   down_firms_codes=["D"],  # list of industries to apply negative shock
-                                                                                   up_shock_percentages=[0.2],  # list of shock percentages for positive shock industries
-                                                                                   down_shock_percentages=[0.15]) # list of shock percentages for negative shock industries
+firms_intermediate_inputs_shock_hook = create_firms_intermediate_inputs_shock_hook(
+    country_code="FRA",             # target country
+    target_year=2020,               # target year (prehook will be applied at this year)
+    target_month=1,                 # target month (prehook will be applied at this month)
+    up_firms_codes=["B"],           # list of industries to apply positive shock
+    down_firms_codes=["D"],         # list of industries to apply negative shock
+    up_shock_percentages=[0.2],     # list of shock percentages for positive shock industries
+    down_shock_percentages=[0.15]   # list of shock percentages for negative shock industries
 
 model.prehooks.append(firms_intermediate_inputs_shock_hook)
 ```
@@ -39,8 +40,7 @@ def create_firms_intermediate_inputs_shock_hook(
     This factory function creates a pre-hook callable that:
     1. Checks if the current timestep matches the target year and month
     2. Identifies firms in the specified country and industry
-    3. Adds the shock percentage to the intermediate inputs stock
-    4. Records the shock as government expenditure
+    3. Multiplies the intermediate inputs productivity matrix by the shock percentage
     """
 
     def firms_intermediate_inputs_shock_hook(
@@ -55,7 +55,7 @@ def create_firms_intermediate_inputs_shock_hook(
         # Check if the country exists in the simulation
         if country_code not in simulation.countries:
             logging.warning(
-                f"Productivity subsidy hook: Country '{country_code}' not found in simulation. "
+                f"Firm intermediate input productivity hookk: Country '{country_code}' not found in simulation. "
                 f"Available countries: {list(simulation.countries.keys())}"
             )
             return
@@ -68,7 +68,7 @@ def create_firms_intermediate_inputs_shock_hook(
         # Check that all industry codes are in the industries
         if not all(code in industries for code in up_firms_codes + down_firms_codes):
             logging.warning(
-                f"Firms intermediate inputs shock hook: Some industry codes not found in firms industries. "
+                f"Firms intermediate inputs shock hook: specified industries to shock not found in firms industries. "
                 f"Available industries: {industries}"
             )
             return
