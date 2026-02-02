@@ -84,37 +84,81 @@ def extract_from_simulation(
     
     # Get time series data
     variable_series = firms.ts.historic(variable_name)
-    # Convert to numpy array: shape (time_steps, n_firms)
+    # Convert to numpy array: shape (time_steps, n_firms) or (time_steps, n_firms, n_industries)
     variable_data = np.array(variable_series)
     
     # Get industry assignments
     industry_indices = firms.states["Industry"]
-    industry_names = [firms.industries[i] for i in industry_indices]
+    unique_industries = sorted(set(industry_indices))
+    industry_names = [firms.industries[i] for i in unique_industries]
     
-    # Create DataFrame
-    n_timesteps, n_firms = variable_data.shape
-    variable_df = pd.DataFrame(
-        variable_data,
-        index=pd.Index(range(n_timesteps), name="Time"),
-        columns=pd.Index(industry_names, name="Industry")
-    )
-    
-    # Aggregate by industry
-    if aggregation_method == "sum":
-        aggregated_df = variable_df.T.groupby(level=0).sum().T
-    elif aggregation_method == "mean":
-        aggregated_df = variable_df.T.groupby(level=0).mean().T
-    elif aggregation_method == "median":
-        aggregated_df = variable_df.T.groupby(level=0).median().T
-    elif aggregation_method == "min":
-        aggregated_df = variable_df.T.groupby(level=0).min().T
-    elif aggregation_method == "max":
-        aggregated_df = variable_df.T.groupby(level=0).max().T
-    else:
-        raise ValueError(
-            f"Invalid aggregation_method: {aggregation_method}. "
-            f"Must be one of: sum, mean, median, min, max"
+    # Handle 3D arrays (e.g., used_capital_inputs, used_intermediate_inputs)
+    # Aggregate by firm's industry to get totals per industry
+    if variable_data.ndim == 3:
+        # Shape: (n_timesteps, n_firms, n_industries)
+        # Sum across all input industries to get total per firm, then aggregate by firm's industry
+        n_timesteps, n_firms, n_input_industries = variable_data.shape
+        # Sum across input industries: (n_timesteps, n_firms, n_industries) -> (n_timesteps, n_firms)
+        variable_data_2d = variable_data.sum(axis=2)
+        
+        # Aggregate by firm's industry
+        aggregated_data = np.zeros((n_timesteps, len(unique_industries)))
+        for t in range(n_timesteps):
+            for idx, industry_idx in enumerate(unique_industries):
+                # Find all firms in this industry
+                firm_mask = industry_indices == industry_idx
+                if aggregation_method == "sum":
+                    aggregated_data[t, idx] = variable_data_2d[t, firm_mask].sum()
+                elif aggregation_method == "mean":
+                    aggregated_data[t, idx] = variable_data_2d[t, firm_mask].mean()
+                elif aggregation_method == "median":
+                    aggregated_data[t, idx] = np.median(variable_data_2d[t, firm_mask])
+                elif aggregation_method == "min":
+                    aggregated_data[t, idx] = variable_data_2d[t, firm_mask].min()
+                elif aggregation_method == "max":
+                    aggregated_data[t, idx] = variable_data_2d[t, firm_mask].max()
+                else:
+                    raise ValueError(
+                        f"Invalid aggregation_method: {aggregation_method}. "
+                        f"Must be one of: sum, mean, median, min, max"
+                    )
+        
+        aggregated_df = pd.DataFrame(
+            aggregated_data,
+            index=pd.Index(range(n_timesteps), name="Time"),
+            columns=pd.Index(industry_names, name="Industry")
         )
+    else:
+        # Handle 2D arrays (standard case)
+        if variable_data.ndim != 2:
+            raise ValueError(
+                f"Expected 2D or 3D array, but got {variable_data.ndim}D array "
+                f"with shape {variable_data.shape} for variable '{variable_name}'"
+            )
+        
+        n_timesteps, n_firms = variable_data.shape
+        variable_df = pd.DataFrame(
+            variable_data,
+            index=pd.Index(range(n_timesteps), name="Time"),
+            columns=pd.Index([firms.industries[i] for i in industry_indices], name="Industry")
+        )
+        
+        # Aggregate by industry
+        if aggregation_method == "sum":
+            aggregated_df = variable_df.T.groupby(level=0).sum().T
+        elif aggregation_method == "mean":
+            aggregated_df = variable_df.T.groupby(level=0).mean().T
+        elif aggregation_method == "median":
+            aggregated_df = variable_df.T.groupby(level=0).median().T
+        elif aggregation_method == "min":
+            aggregated_df = variable_df.T.groupby(level=0).min().T
+        elif aggregation_method == "max":
+            aggregated_df = variable_df.T.groupby(level=0).max().T
+        else:
+            raise ValueError(
+                f"Invalid aggregation_method: {aggregation_method}. "
+                f"Must be one of: sum, mean, median, min, max"
+            )
     
     # Create date index
     try:
