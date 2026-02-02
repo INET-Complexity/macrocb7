@@ -240,7 +240,7 @@ class Simulation:
         """Optional[int]: Random seed used for reproducible simulations."""
         return self.configuration.seed
 
-    def run_prehooks(self, year: int, month: int) -> None:
+    def run_prehooks(self, t: int, year: int, month: int) -> None:
         """Execute all registered pre-hooks before iteration logic.
 
         Args:
@@ -255,7 +255,7 @@ class Simulation:
                     f"Pre-hook '{hook_name}' called at month {month}, which is not a quarter start. "
                     "The simulation frequency may be quarterly."
                 )
-            hook(self, year, month)
+            hook(self, t, year, month)
 
     def run_posthooks(self, t: int, year: int, month: int) -> None:
         """Execute all registered post-hooks after iteration logic.
@@ -288,7 +288,7 @@ class Simulation:
             t (int): Current timestep index (0-indexed), used for logging/debugging
         """
         # Execute pre-hooks before any iteration logic
-        self.run_prehooks(self.timestep.year, self.timestep.month)
+        self.run_prehooks(t, self.timestep.year, self.timestep.month)
 
         # self.exchange_rates.set_current_exchange_rates(current_year=self.timestep.year)
 
