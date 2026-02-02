@@ -18,7 +18,7 @@ def create_productivity_subsidy_hook(
     target_year: int,
     target_month: int,
     subsidy_amount: float,
-) -> Callable[[Simulation, int, int], None]:
+) -> Callable[[Simulation, int, int, int], None]:
     """Create a pre-hook that provides a one-time productivity subsidy to firms.
 
     This factory function creates a pre-hook callable that:
@@ -56,7 +56,7 @@ def create_productivity_subsidy_hook(
     # Track whether subsidy has been applied (to ensure one-time payment)
     applied = [False]
 
-    def productivity_subsidy_hook(simulation: Simulation, year: int, month: int) -> None:
+    def productivity_subsidy_hook(simulation: Simulation, t: int, year: int, month: int) -> None:
         """Pre-hook that applies productivity subsidy at the specified timestep."""
         # Check if we've already applied the subsidy
         if applied[0]:

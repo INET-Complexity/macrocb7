@@ -20,7 +20,7 @@ def create_cons_weights_shock_hook(
     down_magnitude: float,
     target_year: int,
     target_month: int,
-) -> Callable[[Simulation, int, int], None]:
+) -> Callable[[Simulation, int, int, int], None]:
     """Create a pre-hook that applies a one-time shock to consumption weights by industry.
 
     The hook multiplies current consumption weights by (1 + up_magnitude) for industries
@@ -57,7 +57,7 @@ def create_cons_weights_shock_hook(
     codes = [country_codes] if isinstance(country_codes, str) else list(country_codes)
     applied = [False]
 
-    def cons_weights_shock_hook(simulation: Simulation, year: int, month: int) -> None:
+    def cons_weights_shock_hook(simulation: Simulation, t: int, year: int, month: int) -> None:
         if applied[0]:
             return
         if year != target_year or month != target_month:

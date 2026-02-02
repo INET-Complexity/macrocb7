@@ -16,7 +16,7 @@ from macromodel.utils.prehooks.firms_intermediate_inputs import (
 def create_wp2_shock_scheduler(
     target_year: int,
     target_month: int,
-) -> Callable[[Simulation, int, int], None]:
+) -> Callable[[Simulation, int, int, int], None]:
     """Create a pre-hook that runs all WP2 shock hooks at the given timestep.
 
     The returned hook invokes each shock (consumption weights, etc.) in sequence
@@ -64,7 +64,7 @@ def create_wp2_shock_scheduler(
         # Pending: add further shock hooks to the list.
     ]
 
-    def wp2_shock_scheduler_hook(simulation: Simulation, year: int, month: int) -> None:
+    def wp2_shock_scheduler_hook(simulation: Simulation, t: int, year: int, month: int) -> None:
         if applied[0]:
             return
         if year != target_year or month != target_month:

@@ -34,7 +34,7 @@ def create_firms_intermediate_inputs_shock_hook(
     down_firms_codes: list[str],
     up_shock_percentages: list[float],
     down_shock_percentages: list[float],
-) -> Callable[[Simulation, int, int], None]:
+) -> Callable[[Simulation, int, int, int], None]:
     """Create a pre-hook that runs a shock to intermediate inputs by the firms.
 
     This factory function creates a pre-hook callable that:
@@ -44,7 +44,7 @@ def create_firms_intermediate_inputs_shock_hook(
     """
 
     def firms_intermediate_inputs_shock_hook(
-        simulation: Simulation, year: int, month: int
+        simulation: Simulation, t: int, year: int, month: int
     ) -> Callable[[Simulation, int, int], None]:
         """Pre-hook that runs a shock to intermediate inputs by the firms."""
 
