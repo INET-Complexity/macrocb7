@@ -7,9 +7,11 @@ This module provides a factory function to create a pre-hook that:
 """
 
 import logging
-from typing import Callable, Optional
+from pathlib import Path
+from typing import Callable, Optional, Union
 
 import numpy as np
+import pandas as pd
 
 from macromodel.simulation import Simulation
 
@@ -17,7 +19,7 @@ from macromodel.simulation import Simulation
 def create_capital_depreciation_subsidy_hook(
     country_code: str,
     industry_code: str,
-    total_additional_depreciation: float,
+    total_additional_depreciation: Union[float, str, Path],
     start_year: int,
     start_month: int,
     end_year: Optional[int] = None,
@@ -41,7 +43,11 @@ def create_capital_depreciation_subsidy_hook(
     Args:
         country_code (str): Country code (e.g., "CAN")
         industry_code (str): Industry code (e.g., "D35" for electric power)
-        total_additional_depreciation (float): Total additional capital depreciation for the industry (absolute amount, not a rate)
+        total_additional_depreciation (Union[float, str, Path]): Total additional capital depreciation for the industry.
+            Can be:
+            - A float: constant value for all timesteps during the intervention
+            - A str or Path: path to a CSV file with columns 'year', 'month', 'total_additional_depreciation'
+              for time-varying values
         start_year (int): Year when the intervention should start
         start_month (int): Month when the intervention should start
         end_year (Optional[int]): Year when the intervention should end (None = continues indefinitely)
@@ -51,10 +57,21 @@ def create_capital_depreciation_subsidy_hook(
         Callable: A pre-hook function with signature (simulation, year, month) -> None
 
     Example:
+        >>> # Constant value
         >>> hook = create_capital_depreciation_subsidy_hook(
         ...     country_code="CAN",
         ...     industry_code="D35",
-        ...     total_additional_depreciation=1000.0,  # Total additional depreciation for the industry
+        ...     total_additional_depreciation=1000.0,
+        ...     start_year=2014,
+        ...     start_month=7,
+        ...     end_year=2016,
+        ...     end_month=6
+        ... )
+        >>> # Time-varying values from CSV
+        >>> hook = create_capital_depreciation_subsidy_hook(
+        ...     country_code="CAN",
+        ...     industry_code="D35",
+        ...     total_additional_depreciation="path/to/depreciation_schedule.csv",
         ...     start_year=2014,
         ...     start_month=7,
         ...     end_year=2016,
@@ -63,16 +80,71 @@ def create_capital_depreciation_subsidy_hook(
         >>> simulation.prehooks.append(hook)
         >>> simulation.run()
     """
+    # Handle CSV input for time-varying depreciation
+    depreciation_schedule = None
+    constant_depreciation = None
+    
+    if isinstance(total_additional_depreciation, (str, Path)):
+        # Read CSV file with time-varying values
+        csv_path = Path(total_additional_depreciation)
+        if not csv_path.exists():
+            raise FileNotFoundError(
+                f"Capital depreciation subsidy hook: CSV file not found: {csv_path}"
+            )
+        
+        df = pd.read_csv(csv_path)
+        required_columns = ['year', 'month', 'total_additional_depreciation']
+        missing_columns = [col for col in required_columns if col not in df.columns]
+        if missing_columns:
+            raise ValueError(
+                f"Capital depreciation subsidy hook: CSV file missing required columns: {missing_columns}. "
+                f"Found columns: {list(df.columns)}"
+            )
+        
+        # Create a lookup dictionary: (year, month) -> total_additional_depreciation
+        depreciation_schedule = {}
+        for _, row in df.iterrows():
+            key = (int(row['year']), int(row['month']))
+            depreciation_schedule[key] = float(row['total_additional_depreciation'])
+        
+        logging.info(
+            f"Capital depreciation subsidy hook: Loaded {len(depreciation_schedule)} time-varying "
+            f"depreciation values from {csv_path}"
+        )
+    else:
+        # Constant value
+        constant_depreciation = float(total_additional_depreciation)
+    
     # Store original depreciation rates for the target industry
-    # Use a list to allow modification from nested function
     original_depreciation_rates = [None]
     intervention_active = [False]
+
     # Store firm-specific additional depreciation rates
-    # Dictionary mapping firm indices to additional depreciation rates per capital good
-    firm_additional_depreciation_rates = {}
+    firm_additional_depreciation_rates = {}     # Map firm indices to additional depreciation rates per capital good
+
+    def get_current_depreciation(year: int, month: int) -> float:
+        """Get the total additional depreciation value for the current timestep."""
+        if depreciation_schedule is not None:
+            # Time-varying: look up value for current (year, month)
+            key = (year, month)
+            if key in depreciation_schedule:
+                return depreciation_schedule[key]
+            else:
+                # If exact match not found, log warning and return 0
+                logging.warning(
+                    f"Capital depreciation subsidy hook: No value found for {year}-{month:02d} "
+                    f"in depreciation schedule. Available keys: {sorted(depreciation_schedule.keys())[:10]}..."
+                )
+                return 0.0
+        else:
+            # Constant value
+            return constant_depreciation
 
     def capital_depreciation_subsidy_hook(simulation: Simulation, year: int, month: int) -> None:
         """Pre-hook that applies additional depreciation and subsidy at the specified timestep."""
+        # Get current depreciation value for this timestep
+        current_total_additional_depreciation = get_current_depreciation(year, month)
+        
         # Check if the country exists in the simulation
         if country_code not in simulation.countries:
             logging.warning(
@@ -84,7 +156,7 @@ def create_capital_depreciation_subsidy_hook(
         country = simulation.countries[country_code]
         firms = country.firms
 
-        # Get the industry index
+        # Check if the industry exists in the simulation
         industries = firms.industries
         if industry_code not in industries:
             logging.warning(
@@ -100,14 +172,15 @@ def create_capital_depreciation_subsidy_hook(
         target_firm_mask = firm_industries == industry_index
         n_target_firms = np.sum(target_firm_mask)
 
-        if n_target_firms == 0:
+        # Check that n firms exist in the industry
+        if n_target_firms == 0:  # For now, n>0
             logging.warning(
                 f"Capital depreciation subsidy hook: No firms found in industry '{industry_code}' "
                 f"for country '{country_code}'"
             )
             return
 
-        # Check if we're in the active period
+        # Check if we are in the intervention period
         is_active = False
         if year > start_year or (year == start_year and month >= start_month):
             if end_year is None and end_month is None:
@@ -122,15 +195,15 @@ def create_capital_depreciation_subsidy_hook(
             logging.info(
                 f"Capital depreciation subsidy hook: Activating intervention for industry '{industry_code}' "
                 f"in country '{country_code}' starting at {year}-{month} "
-                f"(total additional depreciation: {total_additional_depreciation})"
+                f"(total additional depreciation: {current_total_additional_depreciation})"
             )
 
-        # Restore original depreciation if intervention ended
+        # Restore original depreciation
         if not is_active and intervention_active[0]:
             if original_depreciation_rates[0] is not None:
                 firms.base_capital_inputs_depreciation_matrix[:, industry_index] = original_depreciation_rates[0]
             
-            # Restore original method if it was monkey-patched
+            # Restore original method
             if hasattr(firms, '_original_compute_unconstrained_demand_for_capital_inputs'):
                 firms.compute_unconstrained_demand_for_capital_inputs = firms._original_compute_unconstrained_demand_for_capital_inputs
                 delattr(firms, '_original_compute_unconstrained_demand_for_capital_inputs')
@@ -155,7 +228,6 @@ def create_capital_depreciation_subsidy_hook(
             firms.base_capital_inputs_depreciation_matrix[:, industry_index] = original_depreciation_rates[0]
 
             # Get production levels for target firms
-            # Try to use target production if available, otherwise use previous production
             try:
                 if hasattr(firms.ts, "target_production") and len(firms.ts.target_production) > 0:
                     production = firms.ts.current("target_production")
