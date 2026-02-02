@@ -119,10 +119,8 @@ def create_capital_depreciation_subsidy_hook(
     original_depreciation_rates = [None]
     intervention_active = [False]
 
-    # Store firm-specific additional depreciation rates (for target capital inputs calculation)
-    firm_additional_depreciation_rates = {}     # Map firm indices to additional depreciation rates per capital good
-    
-    # Store firm-specific additional depreciation values (for actual capital usage)
+    # Store firm-specific additional depreciation values
+    # Used by both Step 5 (target capital inputs) and Step 6 (actual usage) to ensure consistency
     firm_additional_depreciation_values = {}    # Map firm indices to additional depreciation values per capital good
 
     def get_current_depreciation(year: int, month: int) -> float:
@@ -213,8 +211,7 @@ def create_capital_depreciation_subsidy_hook(
                 firms.compute_used_capital_inputs = firms._original_compute_used_capital_inputs
                 delattr(firms, '_original_compute_used_capital_inputs')
             
-            # Clear firm-specific rates and values
-            firm_additional_depreciation_rates.clear()
+            # Clear firm-specific values
             firm_additional_depreciation_values.clear()
             
             intervention_active[0] = False
@@ -260,26 +257,6 @@ def create_capital_depreciation_subsidy_hook(
 
             target_firm_production = production[target_firm_mask]
             total_production = target_firm_production.sum()
-            
-            # Get target_capital_inputs_production for rate calculation
-            # This is what will be used when applying the depreciation matrix
-            if not hasattr(firms.ts, "target_capital_inputs_production") or len(firms.ts.target_capital_inputs_production) == 0:
-                raise ValueError(
-                    f"Capital depreciation subsidy hook: target_capital_inputs_production is not available for industry '{industry_code}' "
-                    f"in country '{country_code}' at {year}-{month:02d}. "
-                    f"This is required for calculating depreciation rates."
-                )
-            
-            try:
-                capital_inputs_production = firms.ts.current("target_capital_inputs_production")
-            except (KeyError, AttributeError) as e:
-                raise ValueError(
-                    f"Capital depreciation subsidy hook: Cannot access target_capital_inputs_production for industry '{industry_code}' "
-                    f"in country '{country_code}' at {year}-{month:02d}. "
-                    f"Error: {e}"
-                ) from e
-
-            target_firm_capital_inputs_production = capital_inputs_production[target_firm_mask]
 
             if total_production == 0:
                 logging.warning(
@@ -327,73 +304,42 @@ def create_capital_depreciation_subsidy_hook(
                 additional_depreciation_per_firm[:, None] * relative_shares[None, :]
             )
 
-            # Step 4: Store firm-specific additional depreciation values and rates
-            # Store actual values for direct addition in capital usage calculation (Step 6)
-            # Store rates for target capital inputs calculation (Step 5, which multiplies by production)
+            # Step 4: Store firm-specific additional depreciation values
+            # Both Step 5 (target capital inputs) and Step 6 (actual usage) will use these direct values
+            # This ensures they always produce the same additional depreciation
             target_firm_indices = np.where(target_firm_mask)[0]
             
             for i, firm_idx in enumerate(target_firm_indices):
-                # Store actual depreciation values (for direct subtraction in compute_used_capital_inputs)
+                # Store actual depreciation values (for direct addition in both Step 5 and Step 6)
                 firm_additional_depreciation_values[firm_idx] = additional_depreciation_per_firm_per_capital[i].copy()
-                
-                # Calculate rates for target capital inputs calculation
-                if target_firm_capital_inputs_production[i] > 0:
-                    # Rate = additional_depreciation_amount / target_capital_inputs_production
-                    # This ensures: target_capital_inputs_production * rate = additional_depreciation_amount
-                    firm_additional_rates = additional_depreciation_per_firm_per_capital[i] / target_firm_capital_inputs_production[i]
-                    firm_additional_depreciation_rates[firm_idx] = firm_additional_rates
-                elif target_firm_capital_inputs_production[i] == 0 and target_firm_production[i] > 0:
-                    # Edge case: if target_capital_inputs_production is zero but target_production is not,
-                    # we can't calculate a meaningful rate. Log a warning and skip rate calculation.
-                    logging.warning(
-                        f"Capital depreciation subsidy hook: Firm {firm_idx} has zero target_capital_inputs_production "
-                        f"but non-zero target_production. Skipping additional depreciation rate calculation."
-                    )
 
-            # Step 5: Modify depreciation matrix access for target capital inputs calculation
-            # Since the depreciation matrix is industry-level, we need to modify how it's accessed
-            # We'll create a modified version that includes firm-specific rates when accessed for target calculation
-            # Store original matrix access method
-            if not hasattr(firms, '_original_depreciation_matrix_access'):
-                # Store the original matrix
-                firms._original_depreciation_matrix_access = firms.base_capital_inputs_depreciation_matrix.copy()
-                
-                # Create a property-like access that adds firm-specific rates
-                # When depreciation matrix is accessed for target capital inputs, we'll modify it
-                original_base_matrix = firms.base_capital_inputs_depreciation_matrix
-                
+            # Step 5: Modify compute_unconstrained_demand_for_capital_inputs to add direct values
+            # This ensures Step 5 and Step 6 always produce the same additional depreciation
+            if not hasattr(firms, '_original_compute_unconstrained_demand_for_capital_inputs'):
                 # Store original method for restoration when intervention ends
                 firms._original_compute_unconstrained_demand_for_capital_inputs = firms.compute_unconstrained_demand_for_capital_inputs
                 
-                def compute_unconstrained_demand_for_capital_inputs_with_firm_rates(self, good_prices, extra_taxes=None):
-                    """Compute unconstrained demand for capital inputs with firm-specific depreciation rates."""
-                    # Get base depreciation matrix for all firms (before our modifications)
-                    # Use original matrix to avoid double-counting
-                    base_matrix = firms._original_depreciation_matrix_access[:, self.states["Industry"]].T  # [n_firms, n_industries]
-                    
-                    # Add firm-specific additional depreciation rates
-                    modified_matrix = base_matrix.copy()
-                    for firm_idx, additional_rates in firm_additional_depreciation_rates.items():
-                        if firm_idx < len(modified_matrix) and self.states["Industry"][firm_idx] == industry_index:
-                            modified_matrix[firm_idx] += additional_rates
-                    
-                    # Call the underlying function with modified matrix
-                    return self.functions["target_capital_inputs"].compute_unconstrained_target_capital_inputs(
-                        current_target_production=self.ts.current("target_capital_inputs_production"),
-                        capital_inputs_depreciation_matrix=modified_matrix,
-                        prev_capital_inputs_stock=self.ts.current("capital_inputs_stock"),
-                        initial_capital_inputs_stock=self.ts.initial("capital_inputs_stock"),
-                        prev_production=self.ts.current("production"),
-                        initial_production=self.ts.initial("production"),
-                        substitution_bundle_matrix=self.substitution_bundles,
-                        previous_good_prices=good_prices,
-                        extra_taxes=extra_taxes,
+                def compute_unconstrained_demand_for_capital_inputs_with_additional_values(self, good_prices, extra_taxes=None):
+                    """Compute unconstrained demand for capital inputs with additional depreciation values added directly."""
+                    # Get base target capital inputs from original method (without our modifications)
+                    base_target_capital_inputs = firms._original_compute_unconstrained_demand_for_capital_inputs(
+                        good_prices, extra_taxes
                     )
+                    
+                    # Add additional depreciation values directly for target firms
+                    # This ensures the exact specified depreciation amounts are included in target capital inputs
+                    # and matches what Step 6 will add during actual usage
+                    for firm_idx, additional_values in firm_additional_depreciation_values.items():
+                        if firm_idx < len(base_target_capital_inputs) and self.states["Industry"][firm_idx] == industry_index:
+                            # Add additional depreciation values to increase target capital inputs
+                            base_target_capital_inputs[firm_idx] += additional_values
+                    
+                    return base_target_capital_inputs
                 
                 # Replace the method
                 import types
                 firms.compute_unconstrained_demand_for_capital_inputs = types.MethodType(
-                    compute_unconstrained_demand_for_capital_inputs_with_firm_rates, firms
+                    compute_unconstrained_demand_for_capital_inputs_with_additional_values, firms
                 )
             
             # Step 6: Modify compute_used_capital_inputs to add additional depreciation values directly
