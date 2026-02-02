@@ -24,16 +24,16 @@ def create_capital_depreciation_subsidy_hook(
     start_month: int,
     end_year: Optional[int] = None,
     end_month: Optional[int] = None,
+    provide_subsidy: bool = True,
 ) -> Callable[[Simulation, int, int], None]:
-    """Create a pre-hook that adds total additional depreciation (representing additional CAPEX spending) and provides matching subsidy.
+    """Create a pre-hook that adds total additional depreciation (representing additional CAPEX spending) and optionally provides matching subsidy.
 
     This factory function creates a pre-hook callable that:
     1. Takes a total additional capital depreciation amount for the industry.
     2. Splits it among firms proportionally to their production levels.
     3. For each firm, splits its share among capital inputs proportionally to their relative
        contribution to production.
-    4. Calculates the extra capital replacement costs.
-    5. Provides a government subsidy equal to the extra costs.
+    4. Optionally calculates the extra capital replacement costs and provides a government subsidy.
 
     The total additional CAPEX spending is distributed:
     - Among firms: proportionally to production (firm_i gets production_i / total_production * total_additional_CAPEX)
@@ -52,12 +52,15 @@ def create_capital_depreciation_subsidy_hook(
         start_month (int): Month when the intervention should start
         end_year (Optional[int]): Year when the intervention should end (None = continues indefinitely)
         end_month (Optional[int]): Month when the intervention should end (None = continues indefinitely)
+        provide_subsidy (bool): Whether to provide a government subsidy to cover additional capital costs.
+            Defaults to True. If False, the additional depreciation still occurs but firms must cover
+            the costs themselves.
 
     Returns:
         Callable: A pre-hook function with signature (simulation, year, month) -> None
 
     Example:
-        >>> # Constant value
+        >>> # Constant value with subsidy (default)
         >>> hook = create_capital_depreciation_subsidy_hook(
         ...     country_code="CAN",
         ...     industry_code="D35",
@@ -67,7 +70,7 @@ def create_capital_depreciation_subsidy_hook(
         ...     end_year=2016,
         ...     end_month=6
         ... )
-        >>> # Time-varying values from CSV
+        >>> # Time-varying values from CSV without subsidy
         >>> hook = create_capital_depreciation_subsidy_hook(
         ...     country_code="CAN",
         ...     industry_code="D35",
@@ -75,7 +78,8 @@ def create_capital_depreciation_subsidy_hook(
         ...     start_year=2014,
         ...     start_month=7,
         ...     end_year=2016,
-        ...     end_month=6
+        ...     end_month=6,
+        ...     provide_subsidy=False
         ... )
         >>> simulation.prehooks.append(hook)
         >>> simulation.run()
@@ -311,37 +315,38 @@ def create_capital_depreciation_subsidy_hook(
                 # Store actual depreciation values
                 firm_additional_depreciation_values[firm_idx] = additional_depreciation_per_firm_per_capital[i].copy()
 
-            # Step 4.5: Calculate and provide government subsidy to cover additional capital replacement costs
-            # Get previous good prices and expected inflation from the economy
-            previous_good_prices = country.economy.ts.prev("good_prices")
-            estimated_inflation = country.economy.ts.current("estimated_ppi_inflation")[0]
-            
-            # Calculate expected prices: previous prices adjusted for expected inflation
-            expected_good_prices = (1 + estimated_inflation) * previous_good_prices
-            
-            # Calculate the cost of additional depreciation for each firm using expected prices
-            # Shape: [n_target_firms] - cost per firm
-            additional_capital_costs_per_firm = (
-                additional_depreciation_per_firm_per_capital * expected_good_prices[None, :]
-            ).sum(axis=1)
-            
-            # Calculate total subsidy amount
-            total_subsidy = additional_capital_costs_per_firm.sum()
-            
-            # Add subsidy to firm deposits (as government transfer)
-            current_deposits = firms.ts.current("deposits").copy()
-            for i, firm_idx in enumerate(target_firm_indices):
-                current_deposits[firm_idx] += additional_capital_costs_per_firm[i]
-            firms.ts.deposits[-1] = current_deposits
-            
-            # Record subsidy in government time series as debt increase
-            country.central_government.ts.debt[-1] += total_subsidy
-            
-            logging.info(
-                f"Capital depreciation subsidy hook: Provided {total_subsidy:,.2f} in subsidies "
-                f"to {n_target_firms} firm(s) in industry '{industry_code}' of country '{country_code}' "
-                f"at {year}-{month:02d} to cover additional capital replacement costs"
-            )
+            # Step 4.5: Calculate and provide government subsidy to cover additional capital replacement costs (if enabled)
+            if provide_subsidy:
+                # Get previous good prices and expected inflation from the economy
+                previous_good_prices = country.economy.ts.prev("good_prices")
+                estimated_inflation = country.economy.ts.current("estimated_ppi_inflation")[0]
+                
+                # Calculate expected prices: previous prices adjusted for expected inflation
+                expected_good_prices = (1 + estimated_inflation) * previous_good_prices
+                
+                # Calculate the cost of additional depreciation for each firm using expected prices
+                # Shape: [n_target_firms] - cost per firm
+                additional_capital_costs_per_firm = (
+                    additional_depreciation_per_firm_per_capital * expected_good_prices[None, :]
+                ).sum(axis=1)
+                
+                # Calculate total subsidy amount
+                total_subsidy = additional_capital_costs_per_firm.sum()
+                
+                # Add subsidy to firm deposits (as government transfer)
+                current_deposits = firms.ts.current("deposits").copy()
+                for i, firm_idx in enumerate(target_firm_indices):
+                    current_deposits[firm_idx] += additional_capital_costs_per_firm[i]
+                firms.ts.deposits[-1] = current_deposits
+                
+                # Record subsidy in government time series as debt increase
+                country.central_government.ts.debt[-1] += total_subsidy
+                
+                logging.info(
+                    f"Capital depreciation subsidy hook: Provided {total_subsidy:,.2f} in subsidies "
+                    f"to {n_target_firms} firm(s) in industry '{industry_code}' of country '{country_code}' "
+                    f"at {year}-{month:02d} to cover additional capital replacement costs"
+                )
 
             # Step 5: Modify compute_unconstrained_demand_for_capital_inputs to add direct values
             if not hasattr(firms, '_original_compute_unconstrained_demand_for_capital_inputs'):
