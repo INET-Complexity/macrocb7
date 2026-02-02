@@ -305,16 +305,13 @@ def create_capital_depreciation_subsidy_hook(
             )
 
             # Step 4: Store firm-specific additional depreciation values
-            # Both Step 5 (target capital inputs) and Step 6 (actual usage) will use these direct values
-            # This ensures they always produce the same additional depreciation
             target_firm_indices = np.where(target_firm_mask)[0]
             
             for i, firm_idx in enumerate(target_firm_indices):
-                # Store actual depreciation values (for direct addition in both Step 5 and Step 6)
+                # Store actual depreciation values
                 firm_additional_depreciation_values[firm_idx] = additional_depreciation_per_firm_per_capital[i].copy()
 
             # Step 5: Modify compute_unconstrained_demand_for_capital_inputs to add direct values
-            # This ensures Step 5 and Step 6 always produce the same additional depreciation
             if not hasattr(firms, '_original_compute_unconstrained_demand_for_capital_inputs'):
                 # Store original method for restoration when intervention ends
                 firms._original_compute_unconstrained_demand_for_capital_inputs = firms.compute_unconstrained_demand_for_capital_inputs
@@ -327,8 +324,6 @@ def create_capital_depreciation_subsidy_hook(
                     )
                     
                     # Add additional depreciation values directly for target firms
-                    # This ensures the exact specified depreciation amounts are included in target capital inputs
-                    # and matches what Step 6 will add during actual usage
                     for firm_idx, additional_values in firm_additional_depreciation_values.items():
                         if firm_idx < len(base_target_capital_inputs) and self.states["Industry"][firm_idx] == industry_index:
                             # Add additional depreciation values to increase target capital inputs
@@ -343,8 +338,6 @@ def create_capital_depreciation_subsidy_hook(
                 )
             
             # Step 6: Modify compute_used_capital_inputs to add additional depreciation values directly
-            # This is more reliable than converting to rates and adding to the depreciation matrix
-            # because it uses the exact specified depreciation amounts without depending on production measures
             if not hasattr(firms, '_original_compute_used_capital_inputs'):
                 # Store original method for restoration when intervention ends
                 firms._original_compute_used_capital_inputs = firms.compute_used_capital_inputs
@@ -355,8 +348,6 @@ def create_capital_depreciation_subsidy_hook(
                     used_capital_inputs = firms._original_compute_used_capital_inputs()
                     
                     # Add additional depreciation values directly for target firms
-                    # This ensures the exact specified depreciation amounts are applied
-                    # without needing to convert to rates or worry about production measure mismatches
                     for firm_idx, additional_values in firm_additional_depreciation_values.items():
                         if firm_idx < len(used_capital_inputs) and self.states["Industry"][firm_idx] == industry_index:
                             # Add additional depreciation values to increase total depreciation
