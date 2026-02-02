@@ -1178,8 +1178,10 @@ name = "macromodel"
 version = "1.0.0"
 source = { editable = "." }
 dependencies = [
+    { name = "black" },
     { name = "cvxpy" },
     { name = "h5py" },
+    { name = "isort" },
     { name = "joblib" },
     { name = "matplotlib" },
     { name = "numba" },
@@ -1226,10 +1228,12 @@ docs = [
 
 [package.metadata]
 requires-dist = [
+    { name = "black", specifier = ">=25.1.0" },
     { name = "black", marker = "extra == 'dev'" },
     { name = "black", extras = ["jupyter"], marker = "extra == 'dev'" },
     { name = "cvxpy" },
     { name = "h5py" },
+    { name = "isort", specifier = ">=6.0.1" },
     { name = "isort", marker = "extra == 'dev'" },
     { name = "joblib" },
     { name = "matplotlib" },
