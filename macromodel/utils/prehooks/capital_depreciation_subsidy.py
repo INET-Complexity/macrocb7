@@ -142,9 +142,6 @@ def create_capital_depreciation_subsidy_hook(
 
     def capital_depreciation_subsidy_hook(simulation: Simulation, year: int, month: int) -> None:
         """Pre-hook that applies additional depreciation and subsidy at the specified timestep."""
-        # Get current depreciation value for this timestep
-        current_total_additional_depreciation = get_current_depreciation(year, month)
-        
         # Check if the country exists in the simulation
         if country_code not in simulation.countries:
             logging.warning(
@@ -192,6 +189,7 @@ def create_capital_depreciation_subsidy_hook(
         if is_active and not intervention_active[0]:
             original_depreciation_rates[0] = firms.base_capital_inputs_depreciation_matrix[:, industry_index].copy()
             intervention_active[0] = True
+            current_total_additional_depreciation = get_current_depreciation(year, month)
             logging.info(
                 f"Capital depreciation subsidy hook: Activating intervention for industry '{industry_code}' "
                 f"in country '{country_code}' starting at {year}-{month} "
@@ -220,6 +218,13 @@ def create_capital_depreciation_subsidy_hook(
 
         # Apply additional depreciation if active
         if is_active:
+            # Get current depreciation value for this timestep
+            current_total_additional_depreciation = get_current_depreciation(year, month)
+            
+            # Skip if value is zero or negative
+            if current_total_additional_depreciation <= 0:
+                return
+            
             # Ensure we have original rates stored
             if original_depreciation_rates[0] is None:
                 original_depreciation_rates[0] = firms.base_capital_inputs_depreciation_matrix[:, industry_index].copy()
@@ -253,9 +258,9 @@ def create_capital_depreciation_subsidy_hook(
                 return
 
             # Step 1: Split total additional depreciation among firms proportionally to production
-            # Each firm gets: (firm_production / total_production) * total_additional_depreciation
+            # Each firm gets: (firm_production / total_production) * current_total_additional_depreciation
             additional_depreciation_per_firm = (
-                target_firm_production / total_production * total_additional_depreciation
+                target_firm_production / total_production * current_total_additional_depreciation
             )
 
             # Step 2: Calculate relative shares across capital goods at industry level
