@@ -232,7 +232,8 @@ def create_capital_depreciation_subsidy_hook(
             # Restore original rates first (in case they were already modified)
             firms.base_capital_inputs_depreciation_matrix[:, industry_index] = original_depreciation_rates[0]
 
-            # Get production levels for target firms - must use target_production
+            # Get production levels for target firms
+            # For distribution among firms, use target_production
             if not hasattr(firms.ts, "target_production") or len(firms.ts.target_production) == 0:
                 raise ValueError(
                     f"Capital depreciation subsidy hook: target_production is not available for industry '{industry_code}' "
@@ -251,6 +252,26 @@ def create_capital_depreciation_subsidy_hook(
 
             target_firm_production = production[target_firm_mask]
             total_production = target_firm_production.sum()
+            
+            # Get target_capital_inputs_production for rate calculation
+            # This is what will be used when applying the depreciation matrix
+            if not hasattr(firms.ts, "target_capital_inputs_production") or len(firms.ts.target_capital_inputs_production) == 0:
+                raise ValueError(
+                    f"Capital depreciation subsidy hook: target_capital_inputs_production is not available for industry '{industry_code}' "
+                    f"in country '{country_code}' at {year}-{month:02d}. "
+                    f"This is required for calculating depreciation rates."
+                )
+            
+            try:
+                capital_inputs_production = firms.ts.current("target_capital_inputs_production")
+            except (KeyError, AttributeError) as e:
+                raise ValueError(
+                    f"Capital depreciation subsidy hook: Cannot access target_capital_inputs_production for industry '{industry_code}' "
+                    f"in country '{country_code}' at {year}-{month:02d}. "
+                    f"Error: {e}"
+                ) from e
+
+            target_firm_capital_inputs_production = capital_inputs_production[target_firm_mask]
 
             if total_production == 0:
                 logging.warning(
@@ -301,17 +322,24 @@ def create_capital_depreciation_subsidy_hook(
             # Step 4: Store firm-specific additional depreciation rates
             # Convert firm-level additional depreciation amounts to rates (per unit of production)
             # This allows firms to face firm-specific additional depreciation when calculating capital needs
+            # IMPORTANT: Use target_capital_inputs_production (not target_production) because that's what
+            # will be multiplied by the depreciation matrix in compute_unconstrained_target_capital_inputs
             target_firm_indices = np.where(target_firm_mask)[0]
             
             for i, firm_idx in enumerate(target_firm_indices):
-                if target_firm_production[i] > 0:
+                if target_firm_capital_inputs_production[i] > 0:
                     # Calculate additional depreciation rates for this firm
-                    # Rate = additional_depreciation_amount / production
-                    firm_additional_rates = additional_depreciation_per_firm_per_capital[i] / target_firm_production[i]
+                    # Rate = additional_depreciation_amount / target_capital_inputs_production
+                    # This ensures: target_capital_inputs_production * rate = additional_depreciation_amount
+                    firm_additional_rates = additional_depreciation_per_firm_per_capital[i] / target_firm_capital_inputs_production[i]
                     firm_additional_depreciation_rates[firm_idx] = firm_additional_rates
-                else:
-                    # If production is zero, no additional depreciation
-                    firm_additional_depreciation_rates[firm_idx] = np.zeros(n_industries)
+                elif target_firm_capital_inputs_production[i] == 0 and target_firm_production[i] > 0:
+                    # Edge case: if target_capital_inputs_production is zero but target_production is not,
+                    # we can't calculate a meaningful rate. Log a warning and skip this firm.
+                    logging.warning(
+                        f"Capital depreciation subsidy hook: Firm {firm_idx} has zero target_capital_inputs_production "
+                        f"but non-zero target_production. Skipping additional depreciation rate calculation."
+                    )
 
             # Step 5: Modify depreciation matrix to include firm-specific additional rates
             # Since the depreciation matrix is industry-level, we need to modify how it's accessed
