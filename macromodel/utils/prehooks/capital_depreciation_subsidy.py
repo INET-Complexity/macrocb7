@@ -311,6 +311,38 @@ def create_capital_depreciation_subsidy_hook(
                 # Store actual depreciation values
                 firm_additional_depreciation_values[firm_idx] = additional_depreciation_per_firm_per_capital[i].copy()
 
+            # Step 4.5: Calculate and provide government subsidy to cover additional capital replacement costs
+            # Get previous good prices and expected inflation from the economy
+            previous_good_prices = country.economy.ts.prev("good_prices")
+            estimated_inflation = country.economy.ts.current("estimated_ppi_inflation")[0]
+            
+            # Calculate expected prices: previous prices adjusted for expected inflation
+            expected_good_prices = (1 + estimated_inflation) * previous_good_prices
+            
+            # Calculate the cost of additional depreciation for each firm using expected prices
+            # Shape: [n_target_firms] - cost per firm
+            additional_capital_costs_per_firm = (
+                additional_depreciation_per_firm_per_capital * expected_good_prices[None, :]
+            ).sum(axis=1)
+            
+            # Calculate total subsidy amount
+            total_subsidy = additional_capital_costs_per_firm.sum()
+            
+            # Add subsidy to firm deposits (as government transfer)
+            current_deposits = firms.ts.current("deposits").copy()
+            for i, firm_idx in enumerate(target_firm_indices):
+                current_deposits[firm_idx] += additional_capital_costs_per_firm[i]
+            firms.ts.time_series["deposits"][-1] = current_deposits
+            
+            # Record subsidy in government time series as debt increase
+            country.central_government.ts.debt[-1] += total_subsidy
+            
+            logging.info(
+                f"Capital depreciation subsidy hook: Provided {total_subsidy:,.2f} in subsidies "
+                f"to {n_target_firms} firm(s) in industry '{industry_code}' of country '{country_code}' "
+                f"at {year}-{month:02d} to cover additional capital replacement costs"
+            )
+
             # Step 5: Modify compute_unconstrained_demand_for_capital_inputs to add direct values
             if not hasattr(firms, '_original_compute_unconstrained_demand_for_capital_inputs'):
                 # Store original method for restoration when intervention ends
