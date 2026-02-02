@@ -261,6 +261,6 @@ class TimeSeries:
             name (str): Name of the time series variable
 
         Returns:
-            np.ndarray: Array of sums for each time point
+            list: List of variable sums (regardless of dimension) for each time point
         """
-        return np.array(self.historic(name)).sum(axis=1)
+        return [arr.sum() for arr in self.historic(name)]
