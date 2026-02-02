@@ -196,12 +196,12 @@ def create_capital_depreciation_subsidy_hook(
                 f"(total additional depreciation: {current_total_additional_depreciation})"
             )
 
-        # Restore original depreciation
+        # If we are not in the intervention period, restore original depreciation rates
         if not is_active and intervention_active[0]:
             if original_depreciation_rates[0] is not None:
                 firms.base_capital_inputs_depreciation_matrix[:, industry_index] = original_depreciation_rates[0]
             
-            # Restore original method
+            # Also restore the original method
             if hasattr(firms, '_original_compute_unconstrained_demand_for_capital_inputs'):
                 firms.compute_unconstrained_demand_for_capital_inputs = firms._original_compute_unconstrained_demand_for_capital_inputs
                 delattr(firms, '_original_compute_unconstrained_demand_for_capital_inputs')
@@ -216,7 +216,7 @@ def create_capital_depreciation_subsidy_hook(
             )
             return
 
-        # Apply additional depreciation if active
+        # If we are in the intervention period, apply additional depreciation
         if is_active:
             # Get current depreciation value for this timestep
             current_total_additional_depreciation = get_current_depreciation(year, month)
@@ -232,20 +232,22 @@ def create_capital_depreciation_subsidy_hook(
             # Restore original rates first (in case they were already modified)
             firms.base_capital_inputs_depreciation_matrix[:, industry_index] = original_depreciation_rates[0]
 
-            # Get production levels for target firms
+            # Get production levels for target firms - must use target_production
+            if not hasattr(firms.ts, "target_production") or len(firms.ts.target_production) == 0:
+                raise ValueError(
+                    f"Capital depreciation subsidy hook: target_production is not available for industry '{industry_code}' "
+                    f"in country '{country_code}' at {year}-{month:02d}. "
+                    f"This is required for calculating additional depreciation."
+                )
+            
             try:
-                if hasattr(firms.ts, "target_production") and len(firms.ts.target_production) > 0:
-                    production = firms.ts.current("target_production")
-                elif len(firms.ts.production) > 1:
-                    production = firms.ts.prev("production")
-                else:
-                    production = firms.ts.current("production")
-            except (KeyError, AttributeError):
-                # Fallback to previous production if target_production is not available
-                if len(firms.ts.production) > 1:
-                    production = firms.ts.prev("production")
-                else:
-                    production = firms.ts.current("production")
+                production = firms.ts.current("target_production")
+            except (KeyError, AttributeError) as e:
+                raise ValueError(
+                    f"Capital depreciation subsidy hook: Cannot access target_production for industry '{industry_code}' "
+                    f"in country '{country_code}' at {year}-{month:02d}. "
+                    f"Error: {e}"
+                ) from e
 
             target_firm_production = production[target_firm_mask]
             total_production = target_firm_production.sum()
