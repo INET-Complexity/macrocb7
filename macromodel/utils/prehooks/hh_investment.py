@@ -13,7 +13,7 @@ def create_hh_investment_prehook(new_investment_rate: float,
                                  shock_length: int = None
                                  )-> Callable[[Simulation, int, int, int], None]:
     
-    applied = False
+    applied = [False]
     
     end_date = False
     if shock_length:
@@ -42,7 +42,18 @@ def create_hh_investment_prehook(new_investment_rate: float,
         if applied[0]:
             if not end_date: 
                 # Shock is applied and not changing
-                return 
+                # keep subsidy going
+                if subsidy: 
+                    excess_spending_rate = max(0, households.states["investment_rate"] - households.states["average_saving_rate"])
+                    # estimate excess spending based on historical income
+                    excess_spending = excess_spending_rate * households.ts.prev("income")
+
+                    # add subsidy to current household depostits to cover excess spending
+                    households.ts.wealth_deposits[-1] += excess_spending 
+
+                    # add total household subsidies to government debt
+                    country.central_government.ts.debt[-1] += excess_spending.sum()
+                 
             
             else:
                 # Shock end
@@ -82,5 +93,7 @@ def create_hh_investment_prehook(new_investment_rate: float,
 
             # add total household subsidies to government debt
             country.central_government.ts.debt[-1] += excess_spending.sum()
+
+        applied[0] = True
             
     return hh_investment_prehook
