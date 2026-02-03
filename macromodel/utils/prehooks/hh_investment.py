@@ -39,7 +39,7 @@ def create_hh_investment_prehook(new_investment_rate: float,
             # create temporary variable
             households.states["default_investment_rate"] = households.states["investment_rate"]
 
-        if applied:
+        if applied[0]:
             if not end_date: 
                 # Shock is applied and not changing
                 return 
@@ -65,7 +65,7 @@ def create_hh_investment_prehook(new_investment_rate: float,
                         country.central_government.ts.debt[-1] += excess_spending.sum()
         
         # Check if target date
-        if year!=target_year & month!=target_month:
+        if year!=target_year or month!=target_month:
             return
 
         # Update investment rate
