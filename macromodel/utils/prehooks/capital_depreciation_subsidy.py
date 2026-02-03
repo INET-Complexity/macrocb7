@@ -1,8 +1,8 @@
-"""Capital depreciation subsidy pre-hook for government interventions.
+"""Capital depreciation pre-hook.
 
-This module provides a factory function to create a pre-hook that:
-1. Adds total additional capital depreciation (corresponding to required additional CAPEX spending) for an industry.
-2. For each firm, splits the additional depreciation among capital inputs proportionally to their contribution to production.
+This module provides a pre-hook that:
+1. Adds total additional capital depreciation for an industry.
+2. For each firm, the additional depreciation is split among capital inputs proportionally to their contribution to production.
 """
 
 import logging
@@ -18,33 +18,26 @@ from macromodel.simulation import Simulation
 def create_capital_depreciation_subsidy_hook(
     country_code: str,
     industry_code: str,
-    total_additional_depreciation: Union[float, str, Path],
+    total_additional_depreciation: Union[float, str, Path],  # Define a constant value or a path to a CSV file
     start_year: int,
     start_month: int,
     end_year: Optional[int] = None,
     end_month: Optional[int] = None,
 ) -> Callable[[Simulation, int, int], None]:
-    """Create a pre-hook that adds total additional depreciation (representing additional CAPEX spending).
+    """Create a pre-hook that forces additional capital depreciation for a target industry.
 
-    This factory function creates a pre-hook callable that:
-    1. Takes a total additional capital depreciation amount for the industry.
+    This pre-hook:
+    1. Takes a total additional capital depreciation amount for the target industry.
     2. Splits it among firms proportionally to their production levels.
     3. For each firm, splits its share among capital inputs proportionally to their relative
        contribution to production.
 
-    The total additional CAPEX spending is distributed:
-    - Among firms: proportionally to production (firm_i gets production_i / total_production * total_additional_CAPEX)
-    - Among capital goods per firm: proportionally to their contribution to production
-     (capital_good_j_contribution = productivity_j * production_i)
-
     Args:
-        country_code (str): Country code (e.g., "CAN")
-        industry_code (str): Industry code (e.g., "D35" for electric power)
+        country_code (str): Country code (e.g., "FRA")
+        industry_code (str): Industry code (e.g., "B05")
         total_additional_depreciation (Union[float, str, Path]): Total additional capital depreciation for the industry.
-            Can be:
-            - A float: constant value for all timesteps during the intervention
-            - A str or Path: path to a CSV file with columns 'year', 'month', 'total_additional_depreciation'
-              for time-varying values
+            - A float: constant value for all timesteps during the intervention period.
+            - A str or Path: path to a CSV file with columns 'year', 'month', 'total_additional_depreciation'.
         start_year (int): Year when the intervention should start
         start_month (int): Month when the intervention should start
         end_year (Optional[int]): Year when the intervention should end (None = continues indefinitely)
@@ -52,30 +45,6 @@ def create_capital_depreciation_subsidy_hook(
 
     Returns:
         Callable: A pre-hook function with signature (simulation, year, month) -> None
-
-    Example:
-        >>> # Constant value
-        >>> hook = create_capital_depreciation_subsidy_hook(
-        ...     country_code="CAN",
-        ...     industry_code="D35",
-        ...     total_additional_depreciation=1000.0,
-        ...     start_year=2014,
-        ...     start_month=7,
-        ...     end_year=2016,
-        ...     end_month=6
-        ... )
-        >>> # Time-varying values from CSV
-        >>> hook = create_capital_depreciation_subsidy_hook(
-        ...     country_code="CAN",
-        ...     industry_code="D35",
-        ...     total_additional_depreciation="path/to/depreciation_schedule.csv",
-        ...     start_year=2014,
-        ...     start_month=7,
-        ...     end_year=2016,
-        ...     end_month=6
-        ... )
-        >>> simulation.prehooks.append(hook)
-        >>> simulation.run()
     """
     # Handle CSV input for time-varying depreciation
     depreciation_schedule = None
@@ -117,7 +86,6 @@ def create_capital_depreciation_subsidy_hook(
     intervention_active = [False]
 
     # Store firm-specific additional depreciation values
-    # Used by both Step 5 (target capital inputs) and Step 6 (actual usage) to ensure consistency
     firm_additional_depreciation_values = {}    # Map firm indices to additional depreciation values per capital good
 
     def get_current_depreciation(year: int, month: int) -> float:
@@ -271,7 +239,6 @@ def create_capital_depreciation_subsidy_hook(
             # Step 2: Calculate relative shares across capital goods at industry level
             # All firms in an industry use the same production technology (same productivity matrix),
             # so relative shares are the same for all firms
-            # Get productivity coefficients for the target industry
             # Shape: [n_industries (capital goods)] - productivity rates per capital good type
             capital_productivity_rates = firms.base_capital_inputs_productivity_matrix[:, industry_index]
             n_industries = len(capital_productivity_rates)
