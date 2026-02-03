@@ -36,11 +36,11 @@ def extract_from_simulation(
     aggregation_method: str = "sum",
 ) -> pd.DataFrame:
     """
-    Extract any firm-level time series variable by industry directly from a running Simulation object.
+    Extract any time series variable by industry.
 
     Args:
         simulation: Simulation object with countries
-        country_name: Country code (e.g., "FRA", "GBR", "USA")
+        country_name: Country code (e.g., "FRA")
         variable_name: Name of the time series variable to extract
         output_path: Optional path to save CSV
         aggregation_method: Method to aggregate ("sum", "mean", "median", "min", "max")
@@ -48,23 +48,10 @@ def extract_from_simulation(
     Returns:
         pd.DataFrame: DataFrame with time as index and industries as columns
         
-    Examples:
+    Example:
         >>> # Extract total production by industry
         >>> df = extract_from_simulation(
-        ...     model, "FRA", "production", "output/production_by_industry.csv"
-        ... )
-        
-        >>> # Extract average profits by industry
-        >>> df = extract_from_simulation(
-        ...     model, "FRA", "profits", 
-        ...     "output/profits_by_industry.csv", aggregation_method="mean"
-        ... )
-        
-        >>> # Extract productivity investment by industry
-        >>> df = extract_from_simulation(
-        ...     model, "FRA", "executed_productivity_investment",
-        ...     "output/investment_by_industry.csv"
-        ... )
+        ...     model, "FRA", "production", "output/production_by_industry.csv")
     """
     if country_name not in simulation.countries:
         available = list(simulation.countries.keys())
@@ -129,7 +116,7 @@ def extract_from_simulation(
             columns=pd.Index(industry_names, name="Industry")
         )
     else:
-        # Handle 2D arrays (standard case)
+        # Handle 2D arrays
         if variable_data.ndim != 2:
             raise ValueError(
                 f"Expected 2D or 3D array, but got {variable_data.ndim}D array "
