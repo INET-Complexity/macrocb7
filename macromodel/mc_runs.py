@@ -4,6 +4,7 @@ from joblib import Parallel, delayed
 from macromodel.utils.save_firm_timeseries_by_industry import extract_from_simulation
 from macromodel.simulation import Simulation
 from macromodel.utils.prehooks import create_capital_depreciation_subsidy_hook
+from pathlib import Path
 
 
 def run_simulation(data, configuration, local_save_path, target_country, industry_file_id, 
@@ -49,9 +50,12 @@ def run_simulation(data, configuration, local_save_path, target_country, industr
 
     # Save the industry-level aggregated firm time series
     for i in ["used_capital_inputs", "unconstrained_target_capital_inputs"]:
-        extract_from_simulation(model, target_country, i,
-                                f"dev/output/mc_{industry_file_id}/"
-                                f"FRA_{i}_{industry_file_id}_{time_in_string}.csv")
+        output_dir = Path(f"dev/output/mc_{industry_file_id}_{i}")
+        output_dir.mkdir(parents=True, exist_ok=True)
+        extract_from_simulation(model,
+                                target_country,
+                                i,
+                                output_dir / f"FRA_{i}_{industry_file_id}_{time_in_string}.csv")
         # , "deposits", "production", "received_credit", "total_capital_inputs_bought_costs",
         # "real_amount_bought_as_capital_goods", "used_capital_inputs_costs",
 
@@ -71,7 +75,7 @@ def run_parallel_simulations(data, configuration, local_save_path, target_countr
             If provided, will be applied to all simulations.
     """
     if industry_file_id is None:
-        industry_file_id = "test"
+        industry_file_id = "baseline"
     
     Parallel(n_jobs=n_runs)(
         delayed(run_simulation)(data, configuration, local_save_path, target_country, industry_file_id,
