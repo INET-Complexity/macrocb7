@@ -218,6 +218,7 @@ dependencies:
   - sniffio
   - soupsieve
   - stack-data
+  - streamlit==1.53.1
   - strenum==0.4.15
   - sympy==1.13.1
   - tables

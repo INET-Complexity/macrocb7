@@ -361,20 +361,37 @@ model = Simulation.from_datawrapper(
 model.run()
 model.save(save_dir=Path("./output/"), file_name="multi_country_simulation.h5")
 ```
-
-If you want to run multiple simulations with the same configuration, you can use the `run_parallel_simulations` method. It uses half of the available CPU cores by default.
-
+### MonteCarlo dashboard
+1. First, make sure you have streamlit installed. If you don't have it yet, you can install it using pip:
+```bash
+pip install streamlit
+```
+2. Create a new file or change the last lines of the python script you use to run simulations. You can use the `run_parallel_simulations` function from the `macromodel.mc_runs` module to run multiple simulations in parallel and save the results to a specified directory.
 ```python
 from macromodel.mc_runs import run_parallel_simulations
-# Repeat the previous setup code here...
-n_runs = 100  # Number of parallel runs
-local_save_path = Path("./output/")
+# Repeat the code to run a single simulation as above to load data and create configuration
+n_runs = 100  # Number of parallel runs. If you are running on a laptop, you might want to set this to a lower number like 10 or 20.
+local_save_path = Path("./output/") # !!!!!!
 run_parallel_simulations(data, configuration, local_save_path, target_country = "GBR", n_runs=n_runs)
 
 
 ```
 
-
+3. Once you have run the simulations and saved the results, go to dashboard/mc_dashboard.py and change the `mcrun_dir` variable to point to the directory where you saved the simulation results (e.g., `./output/`).
+```python
+if __name__ == "__main__":
+    mcrun_dir = "Path("./output/")" # !!!!!!
+    main(mcrun_dir)
+```
+4. Finally, in the command-line terminal, run the dashboard using streamlit, (from the root of the project)
+```bash
+streamlit run ./dashboard/mc_dashboard.py 
+```
+PS: You might need to install plotly 
+```bash
+pip install plotly
+```
+You should now see the MonteCarlo dashboard in your web browser, where you can analyze the results of your simulations.
 ### Simulation Configuration
 
 The `SimulationConfiguration` class supports extensive customization:
