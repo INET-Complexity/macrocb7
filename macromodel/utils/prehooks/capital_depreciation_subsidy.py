@@ -190,32 +190,10 @@ def create_capital_depreciation_subsidy_hook(
                 return
 
             # Get production levels for target firms
-            # For distribution among firms, use target_production
-            if not hasattr(firms.ts, "target_production") or len(firms.ts.target_production) == 0:
-                raise ValueError(
-                    f"Capital depreciation subsidy hook: target_production is not available for industry '{industry_code}' "
-                    f"in country '{country_code}' at {year}-{month:02d}. "
-                    f"This is required for calculating additional depreciation."
-                )
-            
-            try:
-                production = firms.ts.current("target_production")
-            except (KeyError, AttributeError) as e:
-                raise ValueError(
-                    f"Capital depreciation subsidy hook: Cannot access target_production for industry '{industry_code}' "
-                    f"in country '{country_code}' at {year}-{month:02d}. "
-                    f"Error: {e}"
-                ) from e
+            production = firms.ts.current("target_production")
 
             target_firm_production = production[target_firm_mask]
             total_production = target_firm_production.sum()
-
-            if total_production == 0:
-                logging.warning(
-                    f"Capital depreciation subsidy hook: Total production is zero for industry '{industry_code}'. "
-                    f"Cannot distribute additional depreciation."
-                )
-                return
 
             # Step 1: Split total additional depreciation among firms proportionally to production
             # Each firm gets: (firm_production / total_production) * current_total_additional_depreciation
