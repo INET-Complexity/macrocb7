@@ -83,9 +83,6 @@ def create_capital_depreciation_subsidy_hook(
     
     intervention_active = [False]
 
-    # Store firm-specific additional depreciation values
-    firm_additional_depreciation_values = {}    # Map firm indices to additional depreciation values per capital good
-
     def get_current_depreciation(year: int, month: int) -> float:
         """Get the total additional depreciation value for the current timestep."""
         if depreciation_schedule is not None:
@@ -159,19 +156,11 @@ def create_capital_depreciation_subsidy_hook(
                 f"(total additional depreciation: {current_total_additional_depreciation})"
             )
 
-        # If we are not in the intervention period, restore original methods
+        # If we are not in the intervention period, clear additional depreciation values
         if not is_active and intervention_active[0]:
-            # Restore the original methods
-            if hasattr(firms, '_original_compute_unconstrained_demand_for_capital_inputs'):
-                firms.compute_unconstrained_demand_for_capital_inputs = firms._original_compute_unconstrained_demand_for_capital_inputs
-                delattr(firms, '_original_compute_unconstrained_demand_for_capital_inputs')
-            
-            if hasattr(firms, '_original_compute_used_capital_inputs'):
-                firms.compute_used_capital_inputs = firms._original_compute_used_capital_inputs
-                delattr(firms, '_original_compute_used_capital_inputs')
-            
-            # Clear firm-specific values
-            firm_additional_depreciation_values.clear()
+            # Clear additional depreciation values in firms.states
+            if "additional_capital_depreciation" in firms.states:
+                firms.states["additional_capital_depreciation"] = np.zeros_like(firms.states["additional_capital_depreciation"])
             
             intervention_active[0] = False
             logging.info(
@@ -191,7 +180,6 @@ def create_capital_depreciation_subsidy_hook(
 
             # Get production levels for target firms
             production = firms.ts.current("target_production")
-
             target_firm_production = production[target_firm_mask]
             total_production = target_firm_production.sum()
 
@@ -212,14 +200,6 @@ def create_capital_depreciation_subsidy_hook(
             non_zero_mask = capital_productivity_rates > 0
             non_zero_productivity = capital_productivity_rates[non_zero_mask]
             
-            # Check if all values are zero or total productivity is zero
-            if len(non_zero_productivity) == 0 or non_zero_productivity.sum() == 0:
-                raise ValueError(
-                    f"Capital depreciation subsidy hook: All capital productivity rates are zero "
-                    f"for industry '{industry_code}' in country '{country_code}'. "
-                    f"Cannot calculate relative shares for capital goods."
-                )
-            
             # Calculate relative shares: normalize productivity rates across non-zero capital goods
             # This gives the proportion of each capital good type needed for production
             total_productivity = non_zero_productivity.sum()
@@ -233,60 +213,22 @@ def create_capital_depreciation_subsidy_hook(
                 additional_depreciation_per_firm[:, None] * relative_shares[None, :]
             )
 
-            # Step 4: Store firm-specific additional depreciation values
+            # Step 4: Store firm-specific additional depreciation values in firms.states
+            # Initialize the state array if it doesn't exist
+            if "additional_capital_depreciation" not in firms.states:
+                n_firms = len(firms.states["Industry"])
+                n_industries = len(firms.industries)
+                firms.states["additional_capital_depreciation"] = np.zeros((n_firms, n_industries))
+            
+            # Create a full array for all firms (zeros for non-target firms)
             target_firm_indices = np.where(target_firm_mask)[0]
+            additional_depreciation_array = np.zeros_like(firms.states["additional_capital_depreciation"])
             
+            # Set values for target firms
             for i, firm_idx in enumerate(target_firm_indices):
-                # Store actual depreciation values
-                firm_additional_depreciation_values[firm_idx] = additional_depreciation_per_firm_per_capital[i].copy()
-
-            # Step 5: Modify compute_unconstrained_demand_for_capital_inputs to add direct values
-            if not hasattr(firms, '_original_compute_unconstrained_demand_for_capital_inputs'):
-                # Store original method for restoration when intervention ends
-                firms._original_compute_unconstrained_demand_for_capital_inputs = firms.compute_unconstrained_demand_for_capital_inputs
-                
-                def compute_unconstrained_demand_for_capital_inputs_with_additional_values(self, good_prices, extra_taxes=None):
-                    """Compute unconstrained demand for capital inputs with additional depreciation values added directly."""
-                    # Get base target capital inputs from original method (without our modifications)
-                    base_target_capital_inputs = firms._original_compute_unconstrained_demand_for_capital_inputs(
-                        good_prices, extra_taxes
-                    )
-                    
-                    # Add additional depreciation values directly for target firms
-                    for firm_idx, additional_values in firm_additional_depreciation_values.items():
-                        if firm_idx < len(base_target_capital_inputs) and self.states["Industry"][firm_idx] == industry_index:
-                            # Add additional depreciation values to increase target capital inputs
-                            base_target_capital_inputs[firm_idx] += additional_values
-                    
-                    return base_target_capital_inputs
-                
-                # Replace the method
-                import types
-                firms.compute_unconstrained_demand_for_capital_inputs = types.MethodType(
-                    compute_unconstrained_demand_for_capital_inputs_with_additional_values, firms
-                )
+                additional_depreciation_array[firm_idx] = additional_depreciation_per_firm_per_capital[i].copy()
             
-            # Step 6: Modify compute_used_capital_inputs to add additional depreciation values directly
-            if not hasattr(firms, '_original_compute_used_capital_inputs'):
-                # Store original method for restoration when intervention ends
-                firms._original_compute_used_capital_inputs = firms.compute_used_capital_inputs
-                
-                def compute_used_capital_inputs_with_additional_depreciation(self):
-                    """Compute used capital inputs with additional depreciation values added directly."""
-                    # Get base capital usage from original method
-                    used_capital_inputs = firms._original_compute_used_capital_inputs()
-                    
-                    # Add additional depreciation values directly for target firms
-                    for firm_idx, additional_values in firm_additional_depreciation_values.items():
-                        if firm_idx < len(used_capital_inputs) and self.states["Industry"][firm_idx] == industry_index:
-                            # Add additional depreciation values to increase total depreciation
-                            used_capital_inputs[firm_idx] += additional_values
-                    
-                    return used_capital_inputs
-                
-                # Replace the method
-                firms.compute_used_capital_inputs = types.MethodType(
-                    compute_used_capital_inputs_with_additional_depreciation, firms
-                )
+            # Store in firms.states (core code will pick this up automatically)
+            firms.states["additional_capital_depreciation"] = additional_depreciation_array
 
     return capital_depreciation_subsidy_hook
