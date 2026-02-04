@@ -1,39 +1,80 @@
 import os.path
 import time
-
 from joblib import Parallel, delayed
-
+from macromodel.utils.save_firm_timeseries_by_industry import extract_from_simulation
 from macromodel.simulation import Simulation
 from macromodel.utils.prehooks import create_capital_depreciation_subsidy_hook
 
 
-def run_simulation(data, configuration, local_save_path, target_country="GBR") -> None:
-    """Run a single simulation and save the output to a CSV file."""
+def run_simulation(data, configuration, local_save_path, target_country, industry_file_id, 
+                   capex_shock_params=None) -> None:
+    """Run a single simulation and save the output to a CSV file.
+    
+    Args:
+        data: DataWrapper instance
+        configuration: SimulationConfiguration instance
+        local_save_path: Path where outputs will be saved
+        target_country: Country code (e.g., "FRA")
+        industry_file_id: Identifier for the industry/file naming
+        capex_shock_params: Optional dict with parameters for capital depreciation subsidy hook.
+            If provided, should contain: country_code, industry_code, total_additional_depreciation,
+            start_year, start_month, end_year (optional), end_month (optional)
+    """
     model = Simulation.from_datawrapper(datawrapper=data, simulation_configuration=configuration)
 
-    # Define a pre-hook
-    capex_shock = create_capital_depreciation_subsidy_hook(
-        country_code="FRA",
-        industry_code="C29",
-        total_additional_depreciation=500000000.0,  # Total additional depreciation for the industry
-        start_year=2014,
-        start_month=4,
-        end_year=2016,
-        end_month=4)
+    # Define a pre-hook if parameters are provided
+    if capex_shock_params is not None:
+        capex_shock = create_capital_depreciation_subsidy_hook(
+            country_code=capex_shock_params.get("country_code", target_country),
+            industry_code=capex_shock_params.get("industry_code", "C29"),
+            total_additional_depreciation=capex_shock_params.get("total_additional_depreciation", 500000000.0),
+            start_year=capex_shock_params.get("start_year", 2016),
+            start_month=capex_shock_params.get("start_month", 4),
+            end_year=capex_shock_params.get("end_year", 2018),
+            end_month=capex_shock_params.get("end_month", 4))
+        
+        # Add the pre-hook to the simulation
+        model.prehooks.append(capex_shock)
 
-    # Add the pre-hook to the simulation
-    model.prehooks.append(capex_shock)
-
+    # Run the model
     model.run()
-    # Save values in a csv file
+
+    # Define a way to ID each output file
     time_in_millis = int(round(time.time() * 1000))
     time_in_string = str(time_in_millis)
+
+    # Save the shallow outputs
     shallow_output = model.get_country_shallow_output(target_country)
     shallow_output.to_csv(os.path.join(local_save_path, f"{target_country}_shallow_output_{time_in_string}.csv"))
 
+    # Save the industry-level aggregated firm time series
+    for i in ["used_capital_inputs", "unconstrained_target_capital_inputs"]:
+        extract_from_simulation(model, target_country, i,
+                                f"dev/output/mc_{industry_file_id}/"
+                                f"FRA_{i}_{industry_file_id}_{time_in_string}.csv")
+        # , "deposits", "production", "received_credit", "total_capital_inputs_bought_costs",
+        # "real_amount_bought_as_capital_goods", "used_capital_inputs_costs",
 
-def run_parallel_simulations(data, configuration, local_save_path, target_country="GBR", n_runs=5) -> None:
-    """Run multiple simulations in parallel."""
+
+def run_parallel_simulations(data, configuration, local_save_path, target_country, n_runs, 
+                             industry_file_id=None, capex_shock_params=None) -> None:
+    """Run multiple simulations in parallel.
+    
+    Args:
+        data: DataWrapper instance
+        configuration: SimulationConfiguration instance
+        local_save_path: Path where outputs will be saved
+        target_country: Country code (e.g., "FRA")
+        n_runs: Number of parallel simulations to run
+        industry_file_id: Identifier for the industry/file naming (defaults to "test" if not provided)
+        capex_shock_params: Optional dict with parameters for capital depreciation subsidy hook.
+            If provided, will be applied to all simulations.
+    """
+    if industry_file_id is None:
+        industry_file_id = "test"
+    
     Parallel(n_jobs=n_runs)(
-        delayed(run_simulation)(data, configuration, local_save_path, target_country) for _ in range(n_runs)
+        delayed(run_simulation)(data, configuration, local_save_path, target_country, industry_file_id,
+                                capex_shock_params)
+        for _ in range(n_runs)
     )
