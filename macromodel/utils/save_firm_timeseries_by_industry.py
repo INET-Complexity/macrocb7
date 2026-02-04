@@ -165,6 +165,5 @@ def extract_from_simulation(
         output_path = Path(output_path)
         output_path.parent.mkdir(parents=True, exist_ok=True)
         aggregated_df.to_csv(output_path)
-        print(f"Saved {variable_name} by industry ({aggregation_method}) to: {output_path}")
     
     return aggregated_df
