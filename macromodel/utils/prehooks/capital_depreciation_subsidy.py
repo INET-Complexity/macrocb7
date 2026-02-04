@@ -81,8 +81,6 @@ def create_capital_depreciation_subsidy_hook(
         # Constant value
         constant_depreciation = float(total_additional_depreciation)
     
-    # Store original depreciation rates for the target industry
-    original_depreciation_rates = [None]
     intervention_active = [False]
 
     # Store firm-specific additional depreciation values
@@ -151,9 +149,8 @@ def create_capital_depreciation_subsidy_hook(
             elif year < end_year or (year == end_year and month <= end_month):
                 is_active = True
 
-        # Store original depreciation rates on first activation
+        # Activate intervention on first activation
         if is_active and not intervention_active[0]:
-            original_depreciation_rates[0] = firms.base_capital_inputs_depreciation_matrix[:, industry_index].copy()
             intervention_active[0] = True
             current_total_additional_depreciation = get_current_depreciation(year, month)
             logging.info(
@@ -162,12 +159,9 @@ def create_capital_depreciation_subsidy_hook(
                 f"(total additional depreciation: {current_total_additional_depreciation})"
             )
 
-        # If we are not in the intervention period, restore original depreciation rates
+        # If we are not in the intervention period, restore original methods
         if not is_active and intervention_active[0]:
-            if original_depreciation_rates[0] is not None:
-                firms.base_capital_inputs_depreciation_matrix[:, industry_index] = original_depreciation_rates[0]
-            
-            # Also restore the original methods
+            # Restore the original methods
             if hasattr(firms, '_original_compute_unconstrained_demand_for_capital_inputs'):
                 firms.compute_unconstrained_demand_for_capital_inputs = firms._original_compute_unconstrained_demand_for_capital_inputs
                 delattr(firms, '_original_compute_unconstrained_demand_for_capital_inputs')
@@ -194,13 +188,6 @@ def create_capital_depreciation_subsidy_hook(
             # Skip if value is zero or negative
             if current_total_additional_depreciation <= 0:
                 return
-            
-            # Ensure we have original rates stored
-            if original_depreciation_rates[0] is None:
-                original_depreciation_rates[0] = firms.base_capital_inputs_depreciation_matrix[:, industry_index].copy()
-
-            # Restore original rates first (in case they were already modified)
-            firms.base_capital_inputs_depreciation_matrix[:, industry_index] = original_depreciation_rates[0]
 
             # Get production levels for target firms
             # For distribution among firms, use target_production
