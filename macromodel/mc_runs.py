@@ -33,7 +33,7 @@ def run_simulation(data, configuration, local_save_path, target_country, industr
             start_month=capex_shock_params.get("start_month", 4),
             end_year=capex_shock_params.get("end_year", 2017),
             end_month=capex_shock_params.get("end_month", 4),
-            provide_subsidy=True)
+            provide_subsidy=capex_shock_params.get("provide_subsidy", True))
         
         # Add the pre-hook to the simulation
         model.prehooks.append(capex_shock)
@@ -51,14 +51,14 @@ def run_simulation(data, configuration, local_save_path, target_country, industr
 
     # Save the industry-level aggregated firm time series
     for i in ["unconstrained_target_capital_inputs", "unconstrained_target_capital_inputs",
-              "target_long_term_credit", "target_capital_inputs", "received_long_term_credit"]:
+              "target_long_term_credit", "target_capital_inputs", "deposits"]:
         output_dir = Path(f"dev/output/mc_{industry_file_id}_{i}")
         output_dir.mkdir(parents=True, exist_ok=True)
         extract_from_simulation(model,
                                 target_country,
                                 i,
                                 output_dir / f"FRA_{i}_{industry_file_id}_{time_in_string}.csv")
-        # , "deposits", "production", "received_credit", "total_capital_inputs_bought_costs",
+        # "total_capital_inputs_bought_costs",
         # "real_amount_bought_as_capital_goods", "used_capital_inputs_costs", "used_capital_inputs",
 
 
