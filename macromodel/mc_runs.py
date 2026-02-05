@@ -50,16 +50,16 @@ def run_simulation(data, configuration, local_save_path, target_country, industr
     shallow_output.to_csv(os.path.join(local_save_path, f"{target_country}_shallow_output_{time_in_string}.csv"))
 
     # Save the industry-level aggregated firm time series
-    for i in ["unconstrained_target_capital_inputs", "unconstrained_target_capital_inputs",
-              "target_long_term_credit", "target_capital_inputs", "deposits"]:
+    for i in ["unconstrained_target_capital_inputs", "total_capital_inputs_bought_costs",
+              "target_long_term_credit", "target_capital_inputs", "deposits", "nominal_amount_spent_in_lcu",
+              "real_amount_bought_as_capital_goods"]:
         output_dir = Path(f"dev/output/no_subsidy/mc_{industry_file_id}_{i}")
         output_dir.mkdir(parents=True, exist_ok=True)
         extract_from_simulation(model,
                                 target_country,
                                 i,
                                 output_dir / f"FRA_{i}_{industry_file_id}_{time_in_string}.csv")
-        # "total_capital_inputs_bought_costs",
-        # "real_amount_bought_as_capital_goods", "used_capital_inputs_costs", "used_capital_inputs",
+        # "used_capital_inputs_costs", "used_capital_inputs",
 
 
 def run_parallel_simulations(data, configuration, local_save_path, target_country, n_runs, 
