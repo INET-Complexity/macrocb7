@@ -23,7 +23,7 @@ def run_simulation(data, configuration, local_save_path, target_country, industr
     """
     model = Simulation.from_datawrapper(datawrapper=data, simulation_configuration=configuration)
 
-    # Define a pre-hook if parameters are provided
+    # Define a pre-hook
     if capex_shock_params is not None:
         capex_shock = create_capital_depreciation_subsidy_hook(
             country_code=capex_shock_params.get("country_code", target_country),
@@ -32,7 +32,8 @@ def run_simulation(data, configuration, local_save_path, target_country, industr
             start_year=capex_shock_params.get("start_year", 2016),
             start_month=capex_shock_params.get("start_month", 4),
             end_year=capex_shock_params.get("end_year", 2017),
-            end_month=capex_shock_params.get("end_month", 4))
+            end_month=capex_shock_params.get("end_month", 4),
+            provide_subsidy=True)
         
         # Add the pre-hook to the simulation
         model.prehooks.append(capex_shock)

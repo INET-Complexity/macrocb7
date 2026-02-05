@@ -23,6 +23,7 @@ def create_capital_depreciation_subsidy_hook(
     start_month: int,
     end_year: Optional[int] = None,
     end_month: Optional[int] = None,
+    provide_subsidy: bool = False,
 ) -> Callable[[Simulation, int, int], None]:
     """Create a pre-hook that forces additional capital depreciation for a target industry.
 
@@ -31,6 +32,8 @@ def create_capital_depreciation_subsidy_hook(
     2. Splits it among firms proportionally to their production levels.
     3. For each firm, splits its share among capital inputs proportionally to their relative
        contribution to production.
+    4. Optionally provides a government subsidy equal to each firm's target long-term credit
+       (computed after the additional depreciation is applied).
 
     Args:
         country_code (str): Country code (e.g., "FRA")
@@ -42,6 +45,9 @@ def create_capital_depreciation_subsidy_hook(
         start_month (int): Month when the intervention should start
         end_year (Optional[int]): Year when the intervention should end (None = continues indefinitely)
         end_month (Optional[int]): Month when the intervention should end (None = continues indefinitely)
+        provide_subsidy (bool): If True, firms in the target industry receive a government subsidy
+            equal to their target long-term credit (computed after additional depreciation is applied).
+            Defaults to False.
 
     Returns:
         Callable: A pre-hook function with signature (simulation, year, month) -> None
@@ -230,5 +236,75 @@ def create_capital_depreciation_subsidy_hook(
             
             # Store in firms.states (core code will pick this up automatically)
             firms.states["additional_capital_depreciation"] = additional_depreciation_array
+
+            # If subsidy is enabled, compute target long-term credit and provide subsidy
+            if provide_subsidy:
+                # Compute unconstrained capital inputs (which will use the additional depreciation we just set)
+                current_good_prices = country.economy.ts.current("good_prices")
+                unconstrained_target_capital_inputs = firms.compute_unconstrained_demand_for_capital_inputs(
+                    good_prices=current_good_prices
+                )
+                
+                # Compute unconstrained capital inputs costs
+                unconstrained_target_capital_inputs_costs = np.matmul(
+                    unconstrained_target_capital_inputs,
+                    current_good_prices,
+                )
+                
+                # Compute estimated deposits (needed for target credit calculation)
+                estimated_growth = country.economy.ts.current("estimated_growth")[0]
+                estimated_inflation = country.economy.ts.current("estimated_ppi_inflation")[0]
+                estimated_corporate_taxes = (
+                    (1 + estimated_growth) * (1 + estimated_inflation) * firms.ts.current("corporate_taxes_paid")
+                )
+                estimated_change_in_deposits = (
+                    firms.ts.current("price") * firms.ts.current("production")
+                    - firms.ts.current("total_wage")
+                    - firms.ts.current("labour_costs")
+                    - firms.ts.current("taxes_paid_on_production")
+                    - estimated_corporate_taxes
+                    - firms.ts.current("interest_paid")
+                    - firms.ts.current("debt_installments")
+                )
+                estimated_deposits = firms.ts.current("deposits") + estimated_change_in_deposits
+                
+                # Compute unconstrained intermediate inputs (needed before computing costs)
+                unconstrained_target_intermediate_inputs = firms.compute_unconstrained_demand_for_intermediate_inputs(
+                    good_prices=current_good_prices
+                )
+                
+                # Compute unconstrained intermediate inputs costs
+                unconstrained_target_intermediate_inputs_costs = np.matmul(
+                    unconstrained_target_intermediate_inputs,
+                    current_good_prices,
+                )
+                
+                # Compute target long-term credit using the same logic as firms.compute_target_credit()
+                _, target_long_term_credit = firms.functions["target_credit"].compute_target_credit(
+                    estimated_deposits=estimated_deposits,
+                    unconstrained_target_intermediate_inputs_costs=unconstrained_target_intermediate_inputs_costs,
+                    unconstrained_target_capital_inputs_costs=unconstrained_target_capital_inputs_costs,
+                )
+                
+                # Provide subsidy to target firms equal to their target long-term credit
+                subsidy_per_firm = np.zeros(len(firm_industries))
+                subsidy_per_firm[target_firm_mask] = target_long_term_credit[target_firm_mask]
+                
+                # Add subsidy to firm deposits (as government transfer)
+                current_deposits = firms.ts.current("deposits").copy()
+                current_deposits[target_firm_mask] += subsidy_per_firm[target_firm_mask]
+                firms.ts.time_series["deposits"][-1] = current_deposits
+                
+                # Calculate total subsidy amount for logging and government debt
+                total_subsidy = subsidy_per_firm[target_firm_mask].sum()
+                
+                logging.info(
+                    f"Capital depreciation subsidy hook: Provided credit subsidy of {total_subsidy:,.2f} "
+                    f"to {n_target_firms} firm(s) in industry '{industry_code}' "
+                    f"of country '{country_code}' at {year}-{month}"
+                )
+                
+                # Record subsidy in government time series as debt increase
+                country.central_government.ts.debt[-1] += total_subsidy
 
     return capital_depreciation_subsidy_hook
