@@ -31,7 +31,7 @@ def run_simulation(data, configuration, local_save_path, target_country, industr
             total_additional_depreciation=capex_shock_params.get("total_additional_depreciation", 500000000.0),
             start_year=capex_shock_params.get("start_year", 2016),
             start_month=capex_shock_params.get("start_month", 4),
-            end_year=capex_shock_params.get("end_year", 2018),
+            end_year=capex_shock_params.get("end_year", 2017),
             end_month=capex_shock_params.get("end_month", 4))
         
         # Add the pre-hook to the simulation
@@ -49,7 +49,8 @@ def run_simulation(data, configuration, local_save_path, target_country, industr
     shallow_output.to_csv(os.path.join(local_save_path, f"{target_country}_shallow_output_{time_in_string}.csv"))
 
     # Save the industry-level aggregated firm time series
-    for i in ["used_capital_inputs", "unconstrained_target_capital_inputs"]:
+    for i in ["unconstrained_target_capital_inputs", "unconstrained_target_capital_inputs",
+              "target_long_term_credit", "target_capital_inputs", "received_long_term_credit"]:
         output_dir = Path(f"dev/output/mc_{industry_file_id}_{i}")
         output_dir.mkdir(parents=True, exist_ok=True)
         extract_from_simulation(model,
@@ -57,7 +58,7 @@ def run_simulation(data, configuration, local_save_path, target_country, industr
                                 i,
                                 output_dir / f"FRA_{i}_{industry_file_id}_{time_in_string}.csv")
         # , "deposits", "production", "received_credit", "total_capital_inputs_bought_costs",
-        # "real_amount_bought_as_capital_goods", "used_capital_inputs_costs",
+        # "real_amount_bought_as_capital_goods", "used_capital_inputs_costs", "used_capital_inputs",
 
 
 def run_parallel_simulations(data, configuration, local_save_path, target_country, n_runs, 
