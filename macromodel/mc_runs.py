@@ -52,7 +52,7 @@ def run_simulation(data, configuration, local_save_path, target_country, industr
     # Save the industry-level aggregated firm time series
     for i in ["unconstrained_target_capital_inputs", "unconstrained_target_capital_inputs",
               "target_long_term_credit", "target_capital_inputs", "deposits"]:
-        output_dir = Path(f"dev/output/mc_{industry_file_id}_{i}")
+        output_dir = Path(f"dev/output/no_subsidy/mc_{industry_file_id}_{i}")
         output_dir.mkdir(parents=True, exist_ok=True)
         extract_from_simulation(model,
                                 target_country,
