@@ -33,7 +33,7 @@ def aggregate_mc_outputs(
                        for each subfolder-industry combination (e.g., "subfolder_C29", "subfolder_C30")
     
     Returns:
-        pd.DataFrame: DataFrame with time as index and subfolder names (or subfolder-industry) as columns
+        pd.DataFrame: DataFrame with time as index and variable names (or variable-industry) as columns
     """
     base_dir = Path(base_dir)
     
@@ -54,6 +54,27 @@ def aggregate_mc_outputs(
     
     # Dictionary to store aggregated data for each subfolder
     aggregated_data = {}
+    
+    def extract_variable_name(subfolder_name: str) -> str:
+        """
+        Extract variable name from subfolder name.
+        Pattern: mc_{industry_file_id}_{variable_name}
+        Returns: variable_name
+        """
+        if subfolder_name.startswith("mc_"):
+            # Remove 'mc_' prefix
+            remaining = subfolder_name[3:]
+            # Find first underscore (separates industry_file_id from variable_name)
+            first_underscore = remaining.find("_")
+            if first_underscore != -1:
+                # Return everything after the first underscore
+                return remaining[first_underscore + 1:]
+            else:
+                # Fallback: return the whole thing if no underscore found
+                return remaining
+        else:
+            # If pattern doesn't match, return as is
+            return subfolder_name
     
     for subfolder in subfolders:
         print(f"Processing subfolder: {subfolder.name}")
@@ -132,14 +153,17 @@ def aggregate_mc_outputs(
             print(f"  Warning: No valid industries found for {subfolder.name}")
             continue
         
+        # Extract variable name from subfolder name
+        variable_name = extract_variable_name(subfolder.name)
+        
         # Process industries based on sum_industries flag
         if sum_industries:
             # Sum across selected industries
-            aggregated_data[subfolder.name] = mean_df[list(valid_industries)].sum(axis=1)
+            aggregated_data[variable_name] = mean_df[list(valid_industries)].sum(axis=1)
         else:
             # Create separate columns for each industry
             for industry in valid_industries:
-                col_name = f"{subfolder.name}_{industry}"
+                col_name = f"{variable_name}_{industry}"
                 aggregated_data[col_name] = mean_df[industry]
     
     if not aggregated_data:
@@ -155,7 +179,7 @@ def aggregate_mc_outputs(
     
     print(f"\nAggregated data saved to: {output_path}")
     print(f"Shape: {result_df.shape}")
-    print(f"Columns (subfolders): {list(result_df.columns)}")
+    print(f"Columns (variables): {list(result_df.columns)}")
     
     return result_df
 
