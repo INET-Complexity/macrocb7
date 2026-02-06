@@ -156,6 +156,10 @@ def aggregate_mc_outputs(
         # Extract variable name from subfolder name
         variable_name = extract_variable_name(subfolder.name)
         
+        # Remove "shocked_" prefix from variable name if present
+        if variable_name.startswith("shocked_"):
+            variable_name = variable_name[8:]  # Remove "shocked_" (8 characters)
+        
         # Process industries based on sum_industries flag
         if sum_industries:
             # Sum across selected industries
