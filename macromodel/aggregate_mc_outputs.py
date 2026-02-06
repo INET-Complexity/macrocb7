@@ -19,7 +19,8 @@ def aggregate_mc_outputs(
     industry_codes: List[str],
     output_path: str | Path,
     subfolder_pattern: Optional[str] = None,
-    sum_industries: bool = True
+    sum_industries: bool = True,
+    initial_year: Optional[int] = None
 ) -> pd.DataFrame:
     """
     Aggregate Monte Carlo outputs by taking the mean across runs for selected industries.
@@ -31,6 +32,9 @@ def aggregate_mc_outputs(
         subfolder_pattern: Optional pattern to filter subfolders
         sum_industries: If True, sum across selected industries. If False, create separate columns
                        for each subfolder-industry combination (e.g., "subfolder_C29", "subfolder_C30")
+        initial_year: Optional initial year for date conversion (e.g., 2014). If provided and the
+            aggregated index is numeric (0, 1, 2, ...), the index is converted to quarterly labels
+            like "2014-Q1". If None, no quarterly label conversion is performed.
     
     Returns:
         pd.DataFrame: DataFrame with time as index and variable names (or variable-industry) as columns
@@ -176,6 +180,45 @@ def aggregate_mc_outputs(
     # Combine all subfolders into a single DataFrame
     result_df = pd.DataFrame(aggregated_data)
     
+    # Convert numeric index to quarterly dates (2014-Q1, 2014-Q2, etc.) if needed
+    # Check if index is numeric (integers like 0, 1, 2, ...) and not already in date format
+    try:
+        # Try to check if index values can be converted to integers
+        first_val = str(result_df.index[0]) if len(result_df.index) > 0 else ""
+        is_numeric_index = False
+        
+        # Check if index is integer type or can be converted to integer
+        if pd.api.types.is_integer_dtype(result_df.index.dtype):
+            is_numeric_index = True
+        elif not any("-Q" in str(val) for val in result_df.index[:min(3, len(result_df.index))]):
+            # If no date format found in first few values, try converting
+            try:
+                int(result_df.index[0])
+                is_numeric_index = True
+            except (ValueError, TypeError):
+                pass
+        
+        if is_numeric_index and initial_year is not None:
+            # Convert to quarterly dates starting from initial_year-Q1
+            dates = []
+            for t in result_df.index:
+                try:
+                    t_int = int(t)
+                    year = initial_year + (t_int // 4)
+                    quarter = (t_int % 4) + 1
+                    dates.append(f"{year}-Q{quarter}")
+                except (ValueError, TypeError):
+                    dates.append(str(t))
+            result_df.index = pd.Index(dates, name="Date")
+        else:
+            # Index already has dates or other format, just rename if needed
+            if result_df.index.name == "Time" or result_df.index.name is None:
+                result_df.index.name = "Date"
+    except Exception:
+        # If anything fails, just rename the index
+        if result_df.index.name == "Time" or result_df.index.name is None:
+            result_df.index.name = "Date"
+    
     # Save to CSV
     output_path = Path(output_path)
     output_path.parent.mkdir(parents=True, exist_ok=True)
@@ -188,7 +231,7 @@ def aggregate_mc_outputs(
     return result_df
 
 
-def main(output_folder_name="no_subsidy", industry_codes=None, subfolder_pattern=None, sum_industries=True):
+def main(output_folder_name="no_subsidy", industry_codes=None, subfolder_pattern=None, sum_industries=True, initial_year=None):
     """
     Example usage of the aggregation function.
     
@@ -197,6 +240,8 @@ def main(output_folder_name="no_subsidy", industry_codes=None, subfolder_pattern
         industry_codes: List of industry codes to include (e.g., ["C29"]). Defaults to ["C29"]
         subfolder_pattern: Optional pattern to filter subfolders (e.g., "mc_baseline_*")
         sum_industries: If True, sum across industries. If False, create separate columns per industry
+        initial_year: Optional initial year for date conversion (e.g., 2014). If None, no quarterly
+            label conversion is performed.
     
     Returns:
         pd.DataFrame: Aggregated results
@@ -214,7 +259,8 @@ def main(output_folder_name="no_subsidy", industry_codes=None, subfolder_pattern
         industry_codes=industry_codes,
         output_path=output_path,
         subfolder_pattern=subfolder_pattern,
-        sum_industries=sum_industries
+        sum_industries=sum_industries,
+        initial_year=initial_year
     )
     
     return result_df
