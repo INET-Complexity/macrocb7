@@ -2,7 +2,7 @@
 Script to aggregate Monte Carlo simulation outputs by taking the mean across runs.
 
 This script:
-1. Reads all CSV files in each subfolder within the no_subsidy directory
+1. Reads all CSV files in each subfolder within the specified output directory
 2. Calculates the mean across all files for each subfolder
 3. Filters by chosen industry codes
 4. Creates a new CSV file with subfolders as columns and time as index
@@ -184,22 +184,25 @@ def aggregate_mc_outputs(
     return result_df
 
 
-def main():
+def main(output_folder_name="no_subsidy", industry_codes=None, subfolder_pattern=None, sum_industries=True):
     """
     Example usage of the aggregation function.
-    Modify the parameters as needed.
+    
+    Args:
+        output_folder_name: Name of the output folder (e.g., "no_subsidy", "with_subsidy")
+        industry_codes: List of industry codes to include (e.g., ["C29"]). Defaults to ["C29"]
+        subfolder_pattern: Optional pattern to filter subfolders (e.g., "mc_baseline_*")
+        sum_industries: If True, sum across industries. If False, create separate columns per industry
+    
+    Returns:
+        pd.DataFrame: Aggregated results
     """
+    if industry_codes is None:
+        industry_codes = ["C29"]  # Example: Manufacturing of motor vehicles
+    
     # Configuration
-    base_dir = Path("dev/output/no_subsidy")
-    industry_codes = ["C29"]  # Example: Manufacturing of motor vehicles
-    output_path = Path("dev/output/no_subsidy/aggregated_means.csv")
-    
-    # Optional: filter subfolders by pattern
-    # subfolder_pattern = "mc_baseline_*"
-    subfolder_pattern = None
-    
-    # If True, sum across industries. If False, create separate columns per industry
-    sum_industries = True
+    base_dir = Path(f"dev/output/{output_folder_name}")
+    output_path = Path(f"dev/output/{output_folder_name}/aggregated_means.csv")
     
     # Run aggregation
     result_df = aggregate_mc_outputs(
