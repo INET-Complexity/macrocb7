@@ -15,7 +15,7 @@ from extract_industry_to_industry_sales import extract_industry_sales
 
 
 def run_simulation(data, configuration, local_save_path, target_country, industry_file_id, 
-                   capex_shock_params=None) -> None:
+                   capex_shock_params=None, output_folder_name="no_subsidy") -> None:
     """Run a single simulation and save the output to a CSV file.
     
     Args:
@@ -27,6 +27,8 @@ def run_simulation(data, configuration, local_save_path, target_country, industr
         capex_shock_params: Optional dict with parameters for capital depreciation subsidy hook.
             If provided, should contain: country_code, industry_code, total_additional_depreciation,
             start_year, start_month, end_year (optional), end_month (optional)
+        output_folder_name: Name of the output folder (e.g., "no_subsidy", "with_subsidy"). 
+            Defaults to "no_subsidy" for backward compatibility.
     """
     model = Simulation.from_datawrapper(datawrapper=data, simulation_configuration=configuration)
 
@@ -59,7 +61,7 @@ def run_simulation(data, configuration, local_save_path, target_country, industr
     # Save the industry-level aggregated firm time series
     for i in ["target_long_term_credit", "target_capital_inputs", "deposits", "nominal_amount_spent_in_lcu",
               "real_amount_bought_as_capital_goods", "demand", "production", "nominal_amount_sold_in_lcu"]:
-        output_dir = Path(f"dev/output/no_subsidy/mc_{industry_file_id}_{i}")
+        output_dir = Path(f"dev/output/{output_folder_name}/mc_{industry_file_id}_{i}")
         output_dir.mkdir(parents=True, exist_ok=True)
         extract_from_simulation(model,
                                 target_country,
@@ -69,7 +71,7 @@ def run_simulation(data, configuration, local_save_path, target_country, industr
     
     # Extract and save industry-to-industry sales (C24 to C29)
     try:
-        output_dir = Path(f"dev/output/no_subsidy/mc_{industry_file_id}_c24_to_c29_sales")
+        output_dir = Path(f"dev/output/{output_folder_name}/mc_{industry_file_id}_c24_to_c29_sales")
         output_dir.mkdir(parents=True, exist_ok=True)
         extract_industry_sales(
             simulation=model,
@@ -83,7 +85,7 @@ def run_simulation(data, configuration, local_save_path, target_country, industr
 
 
 def run_parallel_simulations(data, configuration, local_save_path, target_country, n_runs, 
-                             industry_file_id=None, capex_shock_params=None) -> None:
+                             industry_file_id=None, capex_shock_params=None, output_folder_name="no_subsidy") -> None:
     """Run multiple simulations in parallel.
     
     Args:
@@ -95,12 +97,14 @@ def run_parallel_simulations(data, configuration, local_save_path, target_countr
         industry_file_id: Identifier for the industry/file naming (defaults to "test" if not provided)
         capex_shock_params: Optional dict with parameters for capital depreciation subsidy hook.
             If provided, will be applied to all simulations.
+        output_folder_name: Name of the output folder (e.g., "no_subsidy", "with_subsidy"). 
+            Defaults to "no_subsidy" for backward compatibility.
     """
     if industry_file_id is None:
         industry_file_id = "baseline"
     
     Parallel(n_jobs=n_runs)(
         delayed(run_simulation)(data, configuration, local_save_path, target_country, industry_file_id,
-                                capex_shock_params)
+                                capex_shock_params, output_folder_name)
         for _ in range(n_runs)
     )
