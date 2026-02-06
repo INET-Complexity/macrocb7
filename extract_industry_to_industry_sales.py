@@ -157,7 +157,6 @@ def extract_industry_sales(
         output_path = Path(output_path)
         output_path.parent.mkdir(parents=True, exist_ok=True)
         df.to_csv(output_path)
-        print(f"Saved industry sales data to: {output_path}")
     
     return df
 
