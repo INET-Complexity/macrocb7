@@ -54,9 +54,13 @@ def run_simulation(data, configuration, local_save_path, target_country, industr
     time_in_millis = int(round(time.time() * 1000))
     time_in_string = str(time_in_millis)
 
+    # Ensure local_save_path directory exists
+    local_save_path = Path(local_save_path)
+    local_save_path.mkdir(parents=True, exist_ok=True)
+
     # Save the shallow outputs
     shallow_output = model.get_country_shallow_output(target_country)
-    shallow_output.to_csv(os.path.join(local_save_path, f"{target_country}_shallow_output_{time_in_string}.csv"))
+    shallow_output.to_csv(local_save_path / f"{target_country}_shallow_output_{time_in_string}.csv")
 
     # Save the industry-level aggregated firm time series
     for i in ["target_long_term_credit", "target_capital_inputs", "deposits", "nominal_amount_spent_in_lcu",
