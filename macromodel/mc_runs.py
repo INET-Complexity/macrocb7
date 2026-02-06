@@ -5,6 +5,13 @@ from macromodel.utils.save_firm_timeseries_by_industry import extract_from_simul
 from macromodel.simulation import Simulation
 from macromodel.utils.prehooks import create_capital_depreciation_subsidy_hook
 from pathlib import Path
+import sys
+
+# Add parent directory to path to import extract_industry_to_industry_sales
+_script_dir = Path(__file__).parent.parent
+if str(_script_dir) not in sys.path:
+    sys.path.insert(0, str(_script_dir))
+from extract_industry_to_industry_sales import extract_industry_sales
 
 
 def run_simulation(data, configuration, local_save_path, target_country, industry_file_id, 
@@ -50,9 +57,8 @@ def run_simulation(data, configuration, local_save_path, target_country, industr
     shallow_output.to_csv(os.path.join(local_save_path, f"{target_country}_shallow_output_{time_in_string}.csv"))
 
     # Save the industry-level aggregated firm time series
-    for i in ["unconstrained_target_capital_inputs", "total_capital_inputs_bought_costs",
-              "target_long_term_credit", "target_capital_inputs", "deposits", "nominal_amount_spent_in_lcu",
-              "real_amount_bought_as_capital_goods"]:
+    for i in ["target_long_term_credit", "target_capital_inputs", "deposits", "nominal_amount_spent_in_lcu",
+              "real_amount_bought_as_capital_goods", "demand", "production", "nominal_amount_sold_in_lcu"]:
         output_dir = Path(f"dev/output/no_subsidy/mc_{industry_file_id}_{i}")
         output_dir.mkdir(parents=True, exist_ok=True)
         extract_from_simulation(model,
@@ -60,6 +66,20 @@ def run_simulation(data, configuration, local_save_path, target_country, industr
                                 i,
                                 output_dir / f"FRA_{i}_{industry_file_id}_{time_in_string}.csv")
         # "used_capital_inputs_costs", "used_capital_inputs",
+    
+    # Extract and save industry-to-industry sales (C24 to C29)
+    try:
+        output_dir = Path(f"dev/output/no_subsidy/mc_{industry_file_id}_c24_to_c29_sales")
+        output_dir.mkdir(parents=True, exist_ok=True)
+        extract_industry_sales(
+            simulation=model,
+            country_name=target_country,
+            seller_industry="C24",
+            buyer_industry="C29",
+            output_path=output_dir / f"FRA_c24_to_c29_sales_{industry_file_id}_{time_in_string}.csv"
+        )
+    except Exception as e:
+        print(f"Warning: Could not extract C24 to C29 sales: {e}")
 
 
 def run_parallel_simulations(data, configuration, local_save_path, target_country, n_runs, 
