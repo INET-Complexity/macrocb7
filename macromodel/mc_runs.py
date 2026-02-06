@@ -76,7 +76,6 @@ def run_simulation(data, configuration, local_save_path, target_country, industr
                                 target_country,
                                 i,
                                 output_dir / f"{target_country}_{i}_{industry_file_id}_{time_in_string}.csv")
-        # "used_capital_inputs_costs", "used_capital_inputs",
     
     # Extract and save industry-to-industry sales if industries are specified
     if seller_industry is not None and buyer_industry is not None:
