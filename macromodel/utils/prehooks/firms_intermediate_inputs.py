@@ -39,9 +39,7 @@ def create_firms_intermediate_inputs_shock_hook(
 
     baseline: dict[str, list] = {}
 
-    def firms_intermediate_inputs_shock_hook(
-        simulation: Simulation, year: int, month: int
-    ) -> None:
+    def firms_intermediate_inputs_shock_hook(simulation: Simulation, year: int, month: int) -> None:
         if country_code not in simulation.countries:
             logging.warning(
                 f"Firm intermediate input productivity hook: Country '{country_code}' not found. "
@@ -54,9 +52,7 @@ def create_firms_intermediate_inputs_shock_hook(
         industries = firms.industries
 
         if not all(code in industries for code in up_firms_codes + down_firms_codes):
-            logging.warning(
-                f"Firms intermediate inputs shock: industries not found. Available: {industries}"
-            )
+            logging.warning(f"Firms intermediate inputs shock: industries not found. Available: {industries}")
             return
 
         up_indices = [industries.index(c) for c in up_firms_codes]
@@ -81,9 +77,7 @@ def create_firms_intermediate_inputs_shock_hook(
             return
 
         if country_code not in baseline:
-            baseline[country_code] = [
-                matrix[i, :].copy() for i in up_indices + down_indices
-            ]
+            baseline[country_code] = [matrix[i, :].copy() for i in up_indices + down_indices]
         base_rows = baseline[country_code]
         progress = (q + 1) / spread_quarters
 
