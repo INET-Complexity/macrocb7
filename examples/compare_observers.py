@@ -3,7 +3,7 @@ Comparison of parameter estimation: baseline_observer vs flow_decomposition_obse
 
 This script uses the macrocalib package (Sampler, process_runs, training_pipeline)
 to run the full SBI pipeline twice — once with each observer — and compares the
-resulting posterior distributions.
+resulting posterior distributions using the actual ABM.
 
 It demonstrates that the flow_decomposition_observer produces a tighter posterior
 that correctly separates labour market parameters which are non-identifiable
@@ -20,10 +20,14 @@ Pipeline (for each observer):
     8. Compare posterior concentration and correlations
 
 Usage:
-    conda run -n abms python examples/compare_observers.py --pickle_path path/to/data.pkl
+    conda run -n abms python examples/compare_observers.py \
+        --pickle_path /path/to/processed_data.pkl
 
-    If no pickle_path is provided, the script runs in demo mode using a
-    lightweight surrogate simulator that does not require the full macromodel.
+    Optional arguments:
+        --n_runs_per_core   Simulations per core (default: 50)
+        --n_posterior        Posterior samples to draw (default: 10000)
+        --countries          Comma-separated country codes (default: all in pickle)
+        --country_conf_path  Path to a country configuration YAML (default: auto)
 """
 
 import argparse
@@ -33,34 +37,18 @@ from pathlib import Path
 
 import numpy as np
 import matplotlib.pyplot as plt
+import torch
 
-# ============================================================================
-# Attempt to import the full macrocalib pipeline
-# ============================================================================
-
-try:
-    import torch
-    from sbi.inference import SNPE
-    from sbi.utils import BoxUniform
-
-    SBI_AVAILABLE = True
-except (ImportError, AttributeError):
-    SBI_AVAILABLE = False
-
-try:
-    from macrocalib.sampler import Sampler, process_runs
-    from macrocalib.training.train import training_pipeline
-    from macrocalib.observers.labour_market import (
-        baseline_observer,
-        flow_decomposition_observer,
-        FLOW_OBSERVER_NAMES,
-        STOCK_INDICES,
-        FLOW_INDICES,
-    )
-
-    MACROCALIB_AVAILABLE = True
-except ImportError:
-    MACROCALIB_AVAILABLE = False
+from macrocalib.sampler import Sampler
+from macrocalib.sampler.sampler import process_runs
+from macrocalib.training.train import training_pipeline
+from macrocalib.observers.labour_market import (
+    baseline_observer,
+    flow_decomposition_observer,
+    FLOW_OBSERVER_NAMES,
+    STOCK_INDICES,
+    FLOW_INDICES,
+)
 
 
 # ============================================================================
@@ -79,11 +67,24 @@ PRIOR_BOUNDS = np.array([
     [0.5, 1.0],      # hiring_speed
 ])
 
+# "True" parameter vector used to generate the synthetic observed data
+THETA_TRUE = np.array([0.012, 0.6, 0.82])
+
+
+# ============================================================================
+# PRIOR SAMPLER (satisfies the macrocalib PriorSampler protocol)
+# ============================================================================
 
 def prior_sampler(n: int) -> np.ndarray:
     """
-    Sample n parameter vectors from the prior.
-    Compatible with the macrocalib PriorSampler protocol.
+    Sample n parameter vectors from a uniform prior.
+
+    Returns
+    -------
+    np.ndarray, shape (n, 3)
+        Each row is [random_firing_probability,
+                     individuals_quitting_temperature,
+                     hiring_speed].
     """
     return np.column_stack([
         np.random.uniform(PRIOR_BOUNDS[i, 0], PRIOR_BOUNDS[i, 1], size=n)
@@ -92,7 +93,7 @@ def prior_sampler(n: int) -> np.ndarray:
 
 
 # ============================================================================
-# FULL MACROMODEL MODE
+# CONFIGURATION UPDATER (maps θ → SimulationConfiguration)
 # ============================================================================
 
 def configuration_updater(base_config, theta: np.ndarray):
@@ -101,8 +102,6 @@ def configuration_updater(base_config, theta: np.ndarray):
 
     Maps θ = [random_firing_probability, quitting_temperature, hiring_speed]
     to the labour market clearing parameters in each country's configuration.
-
-    Compatible with macrocalib.sampler.Sampler.configuration_updater.
     """
     config = copy.deepcopy(base_config)
 
@@ -119,19 +118,35 @@ def configuration_updater(base_config, theta: np.ndarray):
     return config
 
 
-def run_full_pipeline(pickle_path: str, n_runs_per_core: int = 50):
-    """
-    Run the full comparison using the macromodel via macrocalib.
+# ============================================================================
+# MAIN PIPELINE
+# ============================================================================
 
-    This is the production version that uses:
-        - macrocalib.sampler.Sampler for parallel simulation
-        - macrocalib.sampler.process_runs to convert results to tensors
-        - macrocalib.training.training_pipeline for SNPE posterior estimation
-        - macrocalib.observers.baseline_observer vs flow_decomposition_observer
+def run_pipeline(
+    pickle_path: str,
+    n_runs_per_core: int = 50,
+    n_posterior: int = 10_000,
+    country_conf_path: str | None = None,
+    countries: list[str] | None = None,
+):
+    """
+    Run the full comparison using the ABM via macrocalib.
+
+    Steps for each observer (baseline / flow_decomposition):
+        1. Sampler.default()         → load data, build config, create sampler
+        2. sampler.parallel_run()    → sample θ from prior, run ABM in parallel
+        3. process_runs()            → list[dict] → (x_tensor, θ_tensor)
+        4. training_pipeline()       → train SNPE density estimator → posterior
+        5. sampler.simple_run(θ*)    → reference ABM run with known true params
+        6. posterior.sample()        → draw from p(θ | y_obs)
     """
     print("=" * 72)
-    print("FULL MACROMODEL COMPARISON: baseline vs flow_decomposition observer")
+    print("ABM COMPARISON: baseline_observer vs flow_decomposition_observer")
     print("=" * 72)
+    print(f"  Pickle:          {pickle_path}")
+    print(f"  Runs per core:   {n_runs_per_core}")
+    print(f"  Posterior draws:  {n_posterior}")
+    print(f"  True θ*:         {dict(zip(PARAM_NAMES, THETA_TRUE))}")
     print()
 
     results = {}
@@ -144,302 +159,87 @@ def run_full_pipeline(pickle_path: str, n_runs_per_core: int = 50):
         print(f"Pipeline: {observer_name}_observer")
         print(f"{'─' * 72}")
 
-        # Step 1: Create Sampler with this observer
-        # Uses Sampler.default which loads data from pickle and creates config
-        sampler = Sampler.default(
+        # ------------------------------------------------------------------
+        # Step 1: Create Sampler
+        # ------------------------------------------------------------------
+        sampler_kwargs = dict(
             configuration_updater=configuration_updater,
             observer=observer_fn,
             pickle_path=pickle_path,
         )
+        if country_conf_path is not None:
+            sampler_kwargs["country_conf_path"] = country_conf_path
+        if countries is not None:
+            sampler_kwargs["countries"] = countries
 
-        # Step 2: Run parallel simulations
-        # sampler.parallel_run returns list of dicts with "thetas" and "simulations"
-        print(f"\nStep 1: Sampling from prior and running simulations...")
+        sampler = Sampler.default(**sampler_kwargs)
+
+        # ------------------------------------------------------------------
+        # Step 2: Run parallel ABM simulations
+        # ------------------------------------------------------------------
+        print(f"\n  Step 1/5: Sampling from prior and running ABM simulations...")
         runs = sampler.parallel_run(
             n_runs=n_runs_per_core,
             prior_sampler=prior_sampler,
         )
 
+        # ------------------------------------------------------------------
         # Step 3: Convert to tensors
-        # process_runs: list[dict] -> (x: Tensor, theta: Tensor)
-        print(f"Step 2: Processing simulation results...")
+        # ------------------------------------------------------------------
+        print(f"  Step 2/5: Processing simulation results...")
         x, theta = process_runs(runs)
-        print(f"  Simulations: {x.shape[0]} samples, {x.shape[1]} observables")
-        print(f"  Parameters:  {theta.shape[0]} samples, {theta.shape[1]} params")
 
+        # Filter NaN / Inf rows (failed simulations)
+        valid_mask = torch.isfinite(x).all(dim=1)
+        x = x[valid_mask]
+        theta = theta[valid_mask]
+        print(f"    Valid simulations: {x.shape[0]} / {valid_mask.shape[0]}")
+        print(f"    Observables per simulation: {x.shape[1]}")
+        print(f"    Parameters per simulation:  {theta.shape[1]}")
+
+        # ------------------------------------------------------------------
         # Step 4: Train SNPE posterior
-        # training_pipeline: (x, theta) -> Posterior
-        print(f"Step 3: Training SNPE posterior...")
+        # ------------------------------------------------------------------
+        print(f"  Step 3/5: Training SNPE posterior...")
         posterior = training_pipeline(x, theta)
 
-        # Step 5: Generate observed data from a reference simulation
-        # Run one simulation with known "true" parameters
-        theta_true = np.array([0.012, 0.6, 0.82])
-        print(f"Step 4: Running reference simulation with θ* = {theta_true}...")
-        ref_model = sampler.simple_run(theta_true)
+        # ------------------------------------------------------------------
+        # Step 5: Generate observed data from a reference ABM run
+        # ------------------------------------------------------------------
+        print(f"  Step 4/5: Running reference ABM with θ* = {THETA_TRUE}...")
+        ref_model = sampler.simple_run(THETA_TRUE)
         x_observed = observer_fn(ref_model)
         x_obs_tensor = torch.tensor(x_observed, dtype=torch.float32)
 
+        print(f"    Observed vector ({observer_name}): {x_observed}")
+
+        # ------------------------------------------------------------------
         # Step 6: Sample from posterior
-        print(f"Step 5: Sampling from posterior p(θ|y_obs)...")
+        # ------------------------------------------------------------------
+        print(f"  Step 5/5: Sampling {n_posterior} draws from posterior p(θ|y_obs)...")
         posterior_samples = posterior.sample(
-            (10_000,), x=x_obs_tensor
+            (n_posterior,), x=x_obs_tensor
         ).numpy()
 
         results[observer_name] = {
             "posterior_samples": posterior_samples,
             "x_observed": x_observed,
-            "theta_true": theta_true,
         }
 
         # Print summary
-        print(f"\n  Posterior summary for {observer_name}_observer:")
+        print(f"\n  Posterior summary ({observer_name}_observer):")
         for i, name in enumerate(PARAM_NAMES):
             mean = np.mean(posterior_samples[:, i])
             std = np.std(posterior_samples[:, i])
-            print(f"    {name:>35s}: {mean:.4f} ± {std:.4f}  (true: {theta_true[i]:.4f})")
+            print(f"    {name:>35s}: {mean:.4f} ± {std:.4f}  (true: {THETA_TRUE[i]:.4f})")
 
-    # Step 7: Compare and plot
+    # ------------------------------------------------------------------
+    # Compare and plot
+    # ------------------------------------------------------------------
     compare_posteriors(
         results["baseline"]["posterior_samples"],
         results["flow_decomposition"]["posterior_samples"],
-        results["baseline"]["theta_true"],
-    )
-
-
-# ============================================================================
-# DEMO MODE (surrogate simulator, no macromodel dependency)
-# ============================================================================
-
-def simulate_surrogate(theta: np.ndarray, seed: int = 42) -> dict:
-    """Lightweight surrogate of the ABM labour market."""
-    np.random.seed(seed)
-    n_workers, n_periods = 10_000, 60
-    n_employed = int(n_workers * 0.95)
-    n_unemployed = n_workers - n_employed
-
-    unemployment_rate = np.zeros(n_periods)
-    gross_hires = np.zeros(n_periods)
-    voluntary_quits = np.zeros(n_periods)
-    random_firings = np.zeros(n_periods)
-    total_separations = np.zeros(n_periods)
-    n_employed_series = np.zeros(n_periods)
-
-    for t in range(n_periods):
-        unemployment_rate[t] = n_unemployed / n_workers
-        n_employed_series[t] = n_employed
-
-        n_random_fired = np.random.binomial(n_employed, theta[0])
-        random_firings[t] = n_random_fired
-
-        quit_prob = 1 - np.exp(-theta[1] * 0.1)
-        n_quit = np.random.binomial(max(n_employed - n_random_fired, 0), quit_prob)
-        voluntary_quits[t] = n_quit
-
-        total_separations[t] = n_random_fired + n_quit
-        n_employed -= (n_random_fired + n_quit)
-        n_unemployed += (n_random_fired + n_quit)
-
-        desired = int(n_workers * 0.95)
-        vacancies = max(0, desired - n_employed)
-        n_hired = int(min(n_unemployed, vacancies) * theta[2])
-        gross_hires[t] = n_hired
-        n_employed += n_hired
-        n_unemployed -= n_hired
-
-    return {
-        "unemployment_rate": unemployment_rate,
-        "gross_hires": gross_hires,
-        "voluntary_quits": voluntary_quits,
-        "random_firings": random_firings,
-        "total_separations": total_separations,
-        "n_employed": n_employed_series,
-    }
-
-
-def surrogate_baseline(results: dict) -> np.ndarray:
-    """Mirrors baseline_observer: aggregate stocks only."""
-    burn = 30
-    u = results["unemployment_rate"][burn:]
-    return np.array([
-        np.mean(u),
-        np.std(u),
-        np.corrcoef(u[:-1], u[1:])[0, 1],
-    ])
-
-
-def surrogate_flow(results: dict) -> np.ndarray:
-    """Mirrors flow_decomposition_observer: stocks + flows."""
-    burn = 30
-    u = results["unemployment_rate"][burn:]
-    n_emp = np.where(results["n_employed"][burn:] > 0, results["n_employed"][burn:], 1.0)
-
-    return np.array([
-        # Stocks
-        np.mean(u),
-        np.std(u),
-        np.corrcoef(u[:-1], u[1:])[0, 1],
-        # Flow rates
-        np.mean(results["gross_hires"][burn:] / n_emp),
-        np.mean(results["total_separations"][burn:] / n_emp),
-        np.mean(results["voluntary_quits"][burn:] / n_emp),
-        np.mean(results["random_firings"][burn:] / n_emp),
-        # Diagnostic ratio
-        np.sum(results["voluntary_quits"][burn:]) / max(np.sum(results["random_firings"][burn:]), 1.0),
-    ])
-
-
-BASELINE_NAMES = ["u_mean", "u_std", "u_autocorr"]
-FLOW_NAMES = [
-    "u_mean", "u_std", "u_autocorr",
-    "hiring_rate", "separation_rate",
-    "quit_rate", "firing_rate",
-    "quit_fire_ratio",
-]
-
-
-def run_demo_with_sbi(n_simulations: int = 10_000):
-    """
-    Demo mode using the surrogate simulator + sbi SNPE.
-    Follows the same pipeline structure as the full macromodel:
-
-        prior_sampler -> simulator -> process_runs -> training_pipeline -> posterior
-    """
-    print("=" * 72)
-    print("DEMO MODE: surrogate simulator + sbi SNPE")
-    print("  (same pipeline structure as macrocalib)")
-    print("=" * 72)
-
-    theta_true = np.array([0.012, 0.6, 0.82])
-    print(f"\nTrue parameters: {dict(zip(PARAM_NAMES, theta_true))}")
-
-    sbi_prior = BoxUniform(
-        low=torch.tensor(PRIOR_BOUNDS[:, 0], dtype=torch.float32),
-        high=torch.tensor(PRIOR_BOUNDS[:, 1], dtype=torch.float32),
-    )
-
-    results = {}
-
-    for observer_name, observer_fn, obs_names in [
-        ("baseline", surrogate_baseline, BASELINE_NAMES),
-        ("flow_decomposition", surrogate_flow, FLOW_NAMES),
-    ]:
-        print(f"\n{'─' * 72}")
-        print(f"Pipeline: {observer_name}_observer ({len(obs_names)} observables)")
-        print(f"{'─' * 72}")
-
-        # Step 1: Sample from prior and simulate (mirrors sampler.parallel_run)
-        print(f"  Step 1/4: Sampling θ from prior and running simulations...")
-        thetas = prior_sampler(n_simulations)
-        simulations = []
-        for i in range(n_simulations):
-            sim_result = simulate_surrogate(thetas[i], seed=i)
-            simulations.append(observer_fn(sim_result))
-        simulations = np.array(simulations)
-
-        # Step 2: Convert to tensors (mirrors process_runs)
-        print(f"  Step 2/4: Converting to tensors...")
-        theta_tensor = torch.tensor(thetas, dtype=torch.float32)
-        x_tensor = torch.tensor(simulations, dtype=torch.float32)
-
-        # Filter out NaN simulations
-        valid = ~torch.any(torch.isnan(x_tensor), dim=1)
-        theta_tensor = theta_tensor[valid]
-        x_tensor = x_tensor[valid]
-        print(f"    {valid.sum().item()}/{n_simulations} valid simulations")
-
-        # Step 3: Train SNPE posterior (mirrors training_pipeline)
-        print(f"  Step 3/4: Training SNPE posterior...")
-        inference = SNPE(prior=sbi_prior)
-        inference = inference.append_simulations(theta_tensor, x_tensor)
-        density_estimator = inference.train()
-        posterior = inference.build_posterior(density_estimator)
-
-        # Step 4: Sample from posterior (mirrors posterior.sample)
-        print(f"  Step 4/4: Sampling from posterior p(θ|y_obs)...")
-        true_result = simulate_surrogate(theta_true, seed=999)
-        x_obs = torch.tensor(observer_fn(true_result), dtype=torch.float32)
-        posterior_samples = posterior.sample((10_000,), x=x_obs).numpy()
-
-        results[observer_name] = {
-            "posterior_samples": posterior_samples,
-            "theta_true": theta_true,
-        }
-
-        print(f"\n  Posterior summary ({observer_name}):")
-        for i, name in enumerate(PARAM_NAMES):
-            mean = np.mean(posterior_samples[:, i])
-            std = np.std(posterior_samples[:, i])
-            print(f"    {name:>35s}: {mean:.4f} ± {std:.4f}  (true: {theta_true[i]:.4f})")
-
-    compare_posteriors(
-        results["baseline"]["posterior_samples"],
-        results["flow_decomposition"]["posterior_samples"],
-        theta_true,
-    )
-
-
-def run_demo_abc(n_simulations: int = 50_000):
-    """
-    Demo mode using ABC rejection sampling (no sbi dependency).
-    Same logical structure but uses ABC instead of SNPE.
-    """
-    print("=" * 72)
-    print("DEMO MODE: surrogate simulator + ABC rejection")
-    print("  (sbi not available — using ABC as a fallback)")
-    print("=" * 72)
-
-    theta_true = np.array([0.012, 0.6, 0.82])
-    true_result = simulate_surrogate(theta_true, seed=999)
-    print(f"\nTrue parameters: {dict(zip(PARAM_NAMES, theta_true))}")
-
-    results = {}
-
-    for observer_name, observer_fn, obs_names in [
-        ("baseline", surrogate_baseline, BASELINE_NAMES),
-        ("flow_decomposition", surrogate_flow, FLOW_NAMES),
-    ]:
-        print(f"\n{'─' * 72}")
-        print(f"Pipeline: {observer_name}_observer ({len(obs_names)} observables)")
-        print(f"{'─' * 72}")
-
-        observed = observer_fn(true_result)
-
-        # Step 1: Sample from prior and simulate (mirrors sampler.parallel_run)
-        print(f"  Step 1/3: Sampling θ from prior and running {n_simulations} simulations...")
-        thetas = prior_sampler(n_simulations)
-        distances = np.zeros(n_simulations)
-
-        for i in range(n_simulations):
-            sim_result = simulate_surrogate(thetas[i], seed=i)
-            simulated = observer_fn(sim_result)
-            diff = (simulated - observed) / np.where(
-                np.abs(observed) > 1e-10, np.abs(observed), 1.0
-            )
-            distances[i] = np.sqrt(np.mean(diff ** 2))
-
-        # Step 2: Accept closest matches (ABC rejection)
-        n_accept = max(int(n_simulations * 0.01), 100)
-        threshold = np.sort(distances)[n_accept]
-        accepted = thetas[distances <= threshold]
-        print(f"  Step 2/3: Accepted {len(accepted)}/{n_simulations} (ε = {threshold:.4f})")
-
-        results[observer_name] = {
-            "posterior_samples": accepted,
-            "theta_true": theta_true,
-        }
-
-        # Step 3: Posterior summary
-        print(f"  Step 3/3: Posterior summary ({observer_name}):")
-        for i, name in enumerate(PARAM_NAMES):
-            mean = np.mean(accepted[:, i])
-            std = np.std(accepted[:, i])
-            print(f"    {name:>35s}: {mean:.4f} ± {std:.4f}  (true: {theta_true[i]:.4f})")
-
-    compare_posteriors(
-        results["baseline"]["posterior_samples"],
-        results["flow_decomposition"]["posterior_samples"],
-        theta_true,
+        THETA_TRUE,
     )
 
 
@@ -487,7 +287,7 @@ def compare_posteriors(
         print(f"    quit_temp   ↔ hiring_speed: r = {corr[1, 2]:+.3f}")
         print()
 
-    # Generate figure
+    # Generate figures (one per plot)
     plot_comparison(posterior_baseline, posterior_flow, theta_true)
 
 
@@ -558,41 +358,39 @@ def plot_comparison(
 
 def main():
     parser = argparse.ArgumentParser(
-        description="Compare baseline vs flow_decomposition observer for SBI."
+        description="Compare baseline vs flow_decomposition observer using the ABM."
     )
     parser.add_argument(
-        "--pickle_path", type=str, default=None,
-        help="Path to DataWrapper pickle for full macromodel run.",
-    )
-    parser.add_argument(
-        "--n_simulations", type=int, default=10_000,
-        help="Number of simulations for demo mode (default: 10000).",
+        "--pickle_path", type=str, required=True,
+        help="Path to the DataWrapper pickle file (e.g. processed_data.pkl).",
     )
     parser.add_argument(
         "--n_runs_per_core", type=int, default=50,
-        help="Simulations per core for full macromodel mode (default: 50).",
+        help="Number of ABM simulations per core (default: 50).",
+    )
+    parser.add_argument(
+        "--n_posterior", type=int, default=10_000,
+        help="Number of posterior samples to draw (default: 10000).",
+    )
+    parser.add_argument(
+        "--country_conf_path", type=str, default=None,
+        help="Path to a country configuration YAML (optional).",
+    )
+    parser.add_argument(
+        "--countries", type=str, default=None,
+        help="Comma-separated country codes, e.g. FRA,GBR (default: all in pickle).",
     )
     args = parser.parse_args()
 
-    if args.pickle_path is not None:
-        # Full macromodel mode
-        if not MACROCALIB_AVAILABLE:
-            print("ERROR: macrocalib package not available. "
-                  "Run from the project root with the correct environment.")
-            sys.exit(1)
-        if not SBI_AVAILABLE:
-            print("ERROR: sbi/torch not available. "
-                  "Install with: pip install sbi")
-            sys.exit(1)
-        run_full_pipeline(args.pickle_path, args.n_runs_per_core)
-    else:
-        # Demo mode
-        print("No --pickle_path provided. Running in demo mode.\n")
-        if SBI_AVAILABLE:
-            run_demo_with_sbi(n_simulations=args.n_simulations)
-        else:
-            print("(sbi not available — falling back to ABC rejection)\n")
-            run_demo_abc(n_simulations=min(args.n_simulations * 5, 50_000))
+    countries = args.countries.split(",") if args.countries else None
+
+    run_pipeline(
+        pickle_path=args.pickle_path,
+        n_runs_per_core=args.n_runs_per_core,
+        n_posterior=args.n_posterior,
+        country_conf_path=args.country_conf_path,
+        countries=countries,
+    )
 
 
 if __name__ == "__main__":
