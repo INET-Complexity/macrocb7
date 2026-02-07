@@ -496,18 +496,14 @@ def plot_comparison(
     posterior_flow: np.ndarray,
     theta_true: np.ndarray,
 ):
-    """Generate comparison figure."""
-    fig, axes = plt.subplots(2, 3, figsize=(14, 8))
-    fig.suptitle(
-        "Posterior Comparison: baseline_observer vs flow_decomposition_observer",
-        fontsize=13, fontweight="bold", y=0.98,
-    )
-
+    """Generate one standalone figure per plot (6 total)."""
+    out_dir = Path(__file__).parent
     color_baseline = "#D6604D"
     color_flow = "#2166AC"
 
-    # Row 1: Marginal posteriors
-    for i, (name, ax) in enumerate(zip(PARAM_NAMES, axes[0])):
+    # --- Marginal posterior histograms (one per parameter) ---
+    for i, name in enumerate(PARAM_NAMES):
+        fig, ax = plt.subplots(figsize=(5, 4))
         bins = np.linspace(PRIOR_BOUNDS[i, 0], PRIOR_BOUNDS[i, 1], 40)
 
         ax.hist(posterior_baseline[:, i], bins=bins, density=True,
@@ -517,41 +513,43 @@ def plot_comparison(
                 alpha=0.5, color=color_flow, label="Flow Decomp.",
                 edgecolor="white", linewidth=0.5)
         ax.axvline(theta_true[i], color="black", linestyle="--",
-                   linewidth=2, label="True θ*")
-        ax.set_xlabel(name, fontsize=10)
-        ax.set_ylabel("Posterior Density", fontsize=10)
-        ax.set_title(f"(a.{i+1}) {name}", fontsize=11, fontweight="bold")
-        ax.legend(fontsize=8)
+                   linewidth=2, label=r"True $\theta^*$")
+        ax.set_xlabel(name, fontsize=11)
+        ax.set_ylabel("Posterior Density", fontsize=11)
+        ax.legend(fontsize=9)
+        plt.tight_layout()
 
-    # Row 2: Pairwise scatter plots
+        fname = f"marginal_{name}"
+        fig.savefig(out_dir / f"{fname}.png",
+                    dpi=300, bbox_inches="tight", facecolor="white")
+        fig.savefig(out_dir / f"{fname}.pdf",
+                    bbox_inches="tight", facecolor="white")
+        plt.close(fig)
+        print(f"  Saved: examples/{fname}.png / .pdf")
+
+    # --- Pairwise scatter plots (one per pair) ---
     pairs = [(0, 1), (0, 2), (1, 2)]
-    for idx, (i, j) in enumerate(pairs):
-        ax = axes[1, idx]
+    for i, j in pairs:
+        fig, ax = plt.subplots(figsize=(5, 4))
         ax.scatter(posterior_baseline[:, i], posterior_baseline[:, j],
                    alpha=0.3, s=8, color=color_baseline, label="Baseline")
         ax.scatter(posterior_flow[:, i], posterior_flow[:, j],
                    alpha=0.3, s=8, color=color_flow, label="Flow Decomp.")
         ax.scatter([theta_true[i]], [theta_true[j]], marker="*", s=300,
-                   color="black", zorder=10, label="True θ*",
+                   color="black", zorder=10, label=r"True $\theta^*$",
                    edgecolors="white", linewidths=0.5)
-        ax.set_xlabel(PARAM_NAMES[i], fontsize=10)
-        ax.set_ylabel(PARAM_NAMES[j], fontsize=10)
-        ax.set_title(
-            f"(b.{idx+1}) {PARAM_NAMES[i][:12]} vs {PARAM_NAMES[j][:12]}",
-            fontsize=11, fontweight="bold",
-        )
-        ax.legend(fontsize=8, markerscale=2)
+        ax.set_xlabel(PARAM_NAMES[i], fontsize=11)
+        ax.set_ylabel(PARAM_NAMES[j], fontsize=11)
+        ax.legend(fontsize=9, markerscale=2)
+        plt.tight_layout()
 
-    plt.tight_layout(rect=[0, 0, 1, 0.95])
-
-    out_dir = Path(__file__).parent
-    plt.savefig(out_dir / "observer_comparison_figure.png",
-                dpi=300, bbox_inches="tight", facecolor="white")
-    plt.savefig(out_dir / "observer_comparison_figure.pdf",
-                bbox_inches="tight", facecolor="white")
-    plt.close()
-    print("Figure saved to: examples/observer_comparison_figure.png")
-    print("Figure saved to: examples/observer_comparison_figure.pdf")
+        fname = f"scatter_{PARAM_NAMES[i]}_vs_{PARAM_NAMES[j]}"
+        fig.savefig(out_dir / f"{fname}.png",
+                    dpi=300, bbox_inches="tight", facecolor="white")
+        fig.savefig(out_dir / f"{fname}.pdf",
+                    bbox_inches="tight", facecolor="white")
+        plt.close(fig)
+        print(f"  Saved: examples/{fname}.png / .pdf")
 
 
 # ============================================================================
@@ -567,7 +565,7 @@ def main():
         help="Path to DataWrapper pickle for full macromodel run.",
     )
     parser.add_argument(
-        "--n_simulations", type=int, default=1_000,
+        "--n_simulations", type=int, default=10_000,
         help="Number of simulations for demo mode (default: 10000).",
     )
     parser.add_argument(
