@@ -394,4 +394,8 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    # pickle_path = "macro_data/processed_data.pkl"
+    pickle_path = "macro_data/processed_data_20260207.pkl"
+    country_conf_path = "macro_data/country_configurations.yaml"
+    countries = ["FRA"]
+    main(pickle_path, country_conf_path, countries)
