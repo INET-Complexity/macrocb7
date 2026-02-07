@@ -356,13 +356,12 @@ def plot_comparison(
 # MAIN
 # ============================================================================
 
-def main():
+def main(path, countries1):
+
+    pickle_path = path
+
     parser = argparse.ArgumentParser(
         description="Compare baseline vs flow_decomposition observer using the ABM."
-    )
-    parser.add_argument(
-        "--pickle_path", type=str, required=True,
-        help="Path to the DataWrapper pickle file (e.g. processed_data.pkl).",
     )
     parser.add_argument(
         "--n_runs_per_core", type=int, default=50,
@@ -376,16 +375,12 @@ def main():
         "--country_conf_path", type=str, default=None,
         help="Path to a country configuration YAML (optional).",
     )
-    parser.add_argument(
-        "--countries", type=str, default=None,
-        help="Comma-separated country codes, e.g. FRA,GBR (default: all in pickle).",
-    )
     args = parser.parse_args()
 
     countries = args.countries.split(",") if args.countries else None
 
     run_pipeline(
-        pickle_path=args.pickle_path,
+        pickle_path= pickle_path,
         n_runs_per_core=args.n_runs_per_core,
         n_posterior=args.n_posterior,
         country_conf_path=args.country_conf_path,
@@ -396,6 +391,6 @@ def main():
 if __name__ == "__main__":
     # pickle_path = "macro_data/processed_data.pkl"
     pickle_path = "macro_data/processed_data_20260207.pkl"
-    country_conf_path = "macro_data/country_configurations.yaml"
     countries = ["FRA"]
-    main(pickle_path, country_conf_path, countries)
+
+    main(pickle_path, countries)
