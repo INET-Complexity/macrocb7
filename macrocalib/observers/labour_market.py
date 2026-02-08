@@ -60,13 +60,14 @@ def baseline_observer(simulation: Simulation) -> np.ndarray:
         Vector of 4 aggregate observables:
         [unemployment_rate, vacancy_rate, total_growth, cpi_inflation]
     """
-    economy_ts = simulation.economies[0].ts
+    country = next(iter(simulation.countries.values()))
+    economy_ts = country.economy.ts
 
     return np.array([
-        float(economy_ts.current("unemployment_rate")),
-        float(economy_ts.current("vacancy_rate")),
-        float(economy_ts.current("total_growth")),
-        float(economy_ts.current("cpi_inflation")),
+        float(economy_ts.current("unemployment_rate")[0]),
+        float(economy_ts.current("vacancy_rate")[0]),
+        float(economy_ts.current("total_growth")[0]),
+        float(economy_ts.current("cpi_inflation")[0]),
     ])
 
 
@@ -122,34 +123,34 @@ def flow_decomposition_observer(simulation: Simulation) -> np.ndarray:
     In the observational equivalence experiment, configurations with
     identical unemployment rates (~5.5%) differed by 28% in this ratio.
     """
-    economy = simulation.economies[0]
-    economy_ts = economy.ts
-    labour_market_ts = economy.labour_market.ts
+    country = next(iter(simulation.countries.values()))
+    economy_ts = country.economy.ts
+    labour_market_ts = country.labour_market.ts
 
     # --- Aggregate stocks (matched against real OECD data at inference) ---
-    unemployment_rate = float(economy_ts.current("unemployment_rate"))
-    vacancy_rate = float(economy_ts.current("vacancy_rate"))
-    total_growth = float(economy_ts.current("total_growth"))
-    cpi_inflation = float(economy_ts.current("cpi_inflation"))
+    unemployment_rate = float(economy_ts.current("unemployment_rate")[0])
+    vacancy_rate = float(economy_ts.current("vacancy_rate")[0])
+    total_growth = float(economy_ts.current("total_growth")[0])
+    cpi_inflation = float(economy_ts.current("cpi_inflation")[0])
 
     # --- Internal flow counts (computed by LabourMarketClearer.clear()) ---
     n_employed = float(
-        labour_market_ts.current("num_employed_individuals_before_clearing")
+        labour_market_ts.current("num_employed_individuals_before_clearing")[0]
     )
     hires = float(
-        labour_market_ts.current("num_individuals_newly_joining")
+        labour_market_ts.current("num_individuals_newly_joining")[0]
     )
     random_firings = float(
-        labour_market_ts.current("num_individuals_newly_randomly_fired")
+        labour_market_ts.current("num_individuals_newly_randomly_fired")[0]
     )
     voluntary_quits = float(
-        labour_market_ts.current("num_individuals_newly_randomly_quit")
+        labour_market_ts.current("num_individuals_newly_randomly_quit")[0]
     )
     targeted_firings = float(
-        labour_market_ts.current("num_individuals_newly_fired")
+        labour_market_ts.current("num_individuals_newly_fired")[0]
     )
     total_separations = float(
-        labour_market_ts.current("num_individuals_newly_leaving")
+        labour_market_ts.current("num_individuals_newly_leaving")[0]
     )
 
     # --- Convert to rates (scale-invariant across country sizes) ---
@@ -165,11 +166,11 @@ def flow_decomposition_observer(simulation: Simulation) -> np.ndarray:
     quit_fire_ratio = voluntary_quits / max(random_firings, 1.0)
 
     # --- Additional economy-level labour indicators ---
-    job_reallocation = float(economy_ts.current("job_reallocation_rate"))
+    job_reallocation = float(economy_ts.current("job_reallocation_rate")[0])
     total_compensation = float(
-        economy_ts.current("total_compensation_of_employees")
+        economy_ts.current("total_compensation_of_employees")[0]
     )
-    participation_rate = float(economy_ts.current("participation_rate"))
+    participation_rate = float(economy_ts.current("participation_rate")[0])
 
     return np.array([
         # Stocks (indices 0-3) — conditioned on real data at inference

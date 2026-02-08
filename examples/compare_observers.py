@@ -1,9 +1,12 @@
 """
 Comparison of parameter estimation: baseline_observer vs flow_decomposition_observer.
 
-This script uses the macrocalib package (Sampler, process_runs, training_pipeline)
-to run the full SBI pipeline twice — once with each observer — and compares the
-resulting posterior distributions using the actual ABM.
+This script uses the macrocalib package (Sampler, training_pipeline) to run the
+full SBI pipeline twice — once with each observer — and compares the resulting
+posterior distributions using the actual ABM.
+
+Each simulation is executed sequentially via sampler.simple_run (single-process),
+making the script easier to debug and profile than the parallel version.
 
 It demonstrates that the flow_decomposition_observer produces a tighter posterior
 that correctly separates labour market parameters which are non-identifiable
@@ -13,8 +16,8 @@ Pipeline (for each observer):
     1. Define a configuration_updater that maps θ → SimulationConfiguration
     2. Define a prior_sampler that samples θ from a prior distribution
     3. Instantiate a Sampler with the observer
-    4. Run parallel simulations via sampler.parallel_run
-    5. Convert results to tensors via process_runs
+    4. Run ABM simulations sequentially via sampler.simple_run
+    5. Collect (θ, x) pairs and convert to tensors
     6. Train SNPE posterior via training_pipeline
     7. Sample from posterior conditioned on observed data
     8. Compare posterior concentration and correlations
@@ -24,10 +27,9 @@ Usage:
         --pickle_path /path/to/processed_data.pkl
 
     Optional arguments:
-        --n_runs_per_core   Simulations per core (default: 50)
-        --n_posterior        Posterior samples to draw (default: 10000)
-        --countries          Comma-separated country codes (default: all in pickle)
-        --country_conf_path  Path to a country configuration YAML (default: auto)
+        --n_simulations     Total number of ABM simulations (default: 500)
+        --n_posterior       Posterior samples to draw (default: 10000)
+        --countries         Comma-separated country codes (default: all in pickle)
 """
 
 import argparse
@@ -40,7 +42,6 @@ import matplotlib.pyplot as plt
 import torch
 
 from macrocalib.sampler import Sampler
-from macrocalib.sampler.sampler import process_runs
 from macrocalib.training.train import training_pipeline
 from macrocalib.observers.labour_market import (
     baseline_observer,
@@ -49,7 +50,6 @@ from macrocalib.observers.labour_market import (
     STOCK_INDICES,
     FLOW_INDICES,
 )
-
 
 # ============================================================================
 # PARAMETER NAMES AND PRIOR BOUNDS
@@ -108,7 +108,7 @@ def configuration_updater(base_config, theta: np.ndarray):
     for country_name in config.country_configurations:
         clearing_params = (
             config.country_configurations[country_name]
-            .labour_market.clearing.parameters
+            .labour_market.functions.clearing.parameters
         )
         clearing_params["random_firing_probability"] = float(theta[0])
         clearing_params["individuals_quitting_temperature"] = float(theta[1])
@@ -124,7 +124,7 @@ def configuration_updater(base_config, theta: np.ndarray):
 
 def run_pipeline(
     pickle_path: str,
-    n_runs_per_core: int = 50,
+    n_simulations: int = 500,
     n_posterior: int = 10_000,
     country_conf_path: str | None = None,
     countries: list[str] | None = None,
@@ -132,10 +132,13 @@ def run_pipeline(
     """
     Run the full comparison using the ABM via macrocalib.
 
+    Each ABM run is executed sequentially with sampler.simple_run, which
+    instantiates one model and reuses it across all θ samples.
+
     Steps for each observer (baseline / flow_decomposition):
         1. Sampler.default()         → load data, build config, create sampler
-        2. sampler.parallel_run()    → sample θ from prior, run ABM in parallel
-        3. process_runs()            → list[dict] → (x_tensor, θ_tensor)
+        2. sample θ from prior, loop simple_run → collect (θ, x) pairs
+        3. convert to tensors, filter invalid rows
         4. training_pipeline()       → train SNPE density estimator → posterior
         5. sampler.simple_run(θ*)    → reference ABM run with known true params
         6. posterior.sample()        → draw from p(θ | y_obs)
@@ -143,10 +146,10 @@ def run_pipeline(
     print("=" * 72)
     print("ABM COMPARISON: baseline_observer vs flow_decomposition_observer")
     print("=" * 72)
-    print(f"  Pickle:          {pickle_path}")
-    print(f"  Runs per core:   {n_runs_per_core}")
-    print(f"  Posterior draws:  {n_posterior}")
-    print(f"  True θ*:         {dict(zip(PARAM_NAMES, THETA_TRUE))}")
+    print(f"  Pickle:           {pickle_path}")
+    print(f"  Total simulations: {n_simulations}")
+    print(f"  Posterior draws:   {n_posterior}")
+    print(f"  True θ*:          {dict(zip(PARAM_NAMES, THETA_TRUE))}")
     print()
 
     results = {}
@@ -175,25 +178,37 @@ def run_pipeline(
         sampler = Sampler.default(**sampler_kwargs)
 
         # ------------------------------------------------------------------
-        # Step 2: Run parallel ABM simulations
+        # Step 2: Sequential ABM simulations via simple_run
         # ------------------------------------------------------------------
-        print(f"\n  Step 1/5: Sampling from prior and running ABM simulations...")
-        runs = sampler.parallel_run(
-            n_runs=n_runs_per_core,
-            prior_sampler=prior_sampler,
-        )
+        print(f"\n  Step 1/5: Sampling {n_simulations} θ from prior "
+              f"and running ABM sequentially...")
+
+        thetas = prior_sampler(n_simulations)
+        simulations = []
+
+        # Instantiate the model once and reuse it for every run
+        model = sampler.instantiate_model()
+
+        for idx in range(n_simulations):
+            sim = sampler.simple_run(thetas[idx], model=model)
+            x_i = observer_fn(sim)
+            simulations.append(x_i)
+
+            if (idx + 1) % max(1, n_simulations // 10) == 0:
+                print(f"    ... completed {idx + 1}/{n_simulations}")
 
         # ------------------------------------------------------------------
         # Step 3: Convert to tensors
         # ------------------------------------------------------------------
         print(f"  Step 2/5: Processing simulation results...")
-        x, theta = process_runs(runs)
+        x = torch.tensor(np.stack(simulations), dtype=torch.float32)
+        theta = torch.tensor(thetas, dtype=torch.float32)
 
         # Filter NaN / Inf rows (failed simulations)
         valid_mask = torch.isfinite(x).all(dim=1)
         x = x[valid_mask]
         theta = theta[valid_mask]
-        print(f"    Valid simulations: {x.shape[0]} / {valid_mask.shape[0]}")
+        print(f"    Valid simulations: {x.shape[0]} / {n_simulations}")
         print(f"    Observables per simulation: {x.shape[1]}")
         print(f"    Parameters per simulation:  {theta.shape[1]}")
 
@@ -207,7 +222,7 @@ def run_pipeline(
         # Step 5: Generate observed data from a reference ABM run
         # ------------------------------------------------------------------
         print(f"  Step 4/5: Running reference ABM with θ* = {THETA_TRUE}...")
-        ref_model = sampler.simple_run(THETA_TRUE)
+        ref_model = sampler.simple_run(THETA_TRUE, model=model)
         x_observed = observer_fn(ref_model)
         x_obs_tensor = torch.tensor(x_observed, dtype=torch.float32)
 
@@ -364,33 +379,35 @@ def main(path, countries1):
         description="Compare baseline vs flow_decomposition observer using the ABM."
     )
     parser.add_argument(
-        "--n_runs_per_core", type=int, default=50,
-        help="Number of ABM simulations per core (default: 50).",
+        "--n_simulations", type=int, default=500,
+        help="Total number of sequential ABM simulations (default: 500).",
     )
     parser.add_argument(
         "--n_posterior", type=int, default=10_000,
         help="Number of posterior samples to draw (default: 10000).",
     )
-    parser.add_argument(
-        "--country_conf_path", type=str, default=None,
-        help="Path to a country configuration YAML (optional).",
-    )
     args = parser.parse_args()
 
-    countries = args.countries.split(",") if args.countries else None
+    countries = countries1 if countries1 else None
 
     run_pipeline(
-        pickle_path= pickle_path,
-        n_runs_per_core=args.n_runs_per_core,
+        pickle_path=pickle_path,
+        n_simulations=args.n_simulations,
         n_posterior=args.n_posterior,
-        country_conf_path=args.country_conf_path,
+        country_conf_path=None,
         countries=countries,
     )
 
 
 if __name__ == "__main__":
     # pickle_path = "macro_data/processed_data.pkl"
-    pickle_path = "macro_data/processed_data_20260207.pkl"
-    countries = ["FRA"]
+    # Build the path to the pickle file based on the current user's home directory
+    #Read username during runtime
+    import getpass
+    username = getpass.getuser()
+    pickle_path = f"/home/{username}/code/oxford/MACROABM/dev/output/processed_data_main_seed.pkl"
+
+    countries = ["GBR", "FRA"]
+
 
     main(pickle_path, countries)

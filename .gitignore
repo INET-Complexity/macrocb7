@@ -160,3 +160,5 @@ debugging_experiments/
 dev/
 inet-macro-dev/
 macro-dev/
+examples/*.pdf 
+examples/*.png
