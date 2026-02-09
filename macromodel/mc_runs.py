@@ -31,9 +31,11 @@ def run_simulation(data, configuration, local_save_path, target_country, industr
         output_folder_name: Name of the output folder (e.g., "no_subsidy", "with_subsidy"). 
             Defaults to "no_subsidy" for backward compatibility.
         seller_industry: Optional industry code for seller (e.g., "C25"). If provided along with
-            buyer_industry, will extract industry-to-industry sales.
+            buyer_industry, will extract industry-to-industry sales. Works regardless of whether
+            the capital depreciation shock is applied.
         buyer_industry: Optional industry code for buyer (e.g., "C29"). If provided along with
-            seller_industry, will extract industry-to-industry sales.
+            seller_industry, will extract industry-to-industry sales. Works regardless of whether
+            the capital depreciation shock is applied.
     """
     model = Simulation.from_datawrapper(datawrapper=data, simulation_configuration=configuration)
 
@@ -77,7 +79,8 @@ def run_simulation(data, configuration, local_save_path, target_country, industr
                                 i,
                                 output_dir / f"{target_country}_{i}_{industry_file_id}_{time_in_string}.csv")
     
-    # Extract and save industry-to-industry sales if industries are specified
+    # Extract and save industry-to-industry sales if industries are explicitly specified
+    # This works regardless of whether the capital depreciation shock is applied
     if seller_industry is not None and buyer_industry is not None:
         try:
             # Create a generic output directory name based on the industries
@@ -112,9 +115,11 @@ def run_parallel_simulations(data, configuration, local_save_path, target_countr
         output_folder_name: Name of the output folder (e.g., "no_subsidy", "with_subsidy"). 
             Defaults to "no_subsidy" for backward compatibility.
         seller_industry: Optional industry code for seller (e.g., "C25"). If provided along with
-            buyer_industry, will extract industry-to-industry sales.
+            buyer_industry, will extract industry-to-industry sales. Works regardless of whether
+            the capital depreciation shock is applied.
         buyer_industry: Optional industry code for buyer (e.g., "C29"). If provided along with
-            seller_industry, will extract industry-to-industry sales.
+            seller_industry, will extract industry-to-industry sales. Works regardless of whether
+            the capital depreciation shock is applied.
     """
     if industry_file_id is None:
         industry_file_id = "baseline"
