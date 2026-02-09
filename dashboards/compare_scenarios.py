@@ -25,6 +25,18 @@ SCENARIO_LABELS = {
     'C29_subsidised': 'C29 Subsidised'
 }
 
+# Variable name mapping for display
+VARIABLE_DISPLAY_NAMES = {
+    'target_long_term_credit': 'Target long-term credit',
+    'target_capital_inputs': 'Target capital inputs',
+    'deposits': 'Deposits',
+    'nominal_amount_spent_in_lcu': 'Total expenditure',
+    'real_amount_bought_as_capital_goods': 'Capital expenditure',
+    'demand': 'Demand',
+    'production': 'Production',
+    'nominal_amount_sold_in_lcu': 'Total sales'
+}
+
 @st.cache_data
 def load_shallow_output(scenario_dir):
     """Load all shallow output CSV files for a scenario"""
@@ -161,7 +173,8 @@ def calculate_statistics(runs_df, variable_name):
     return stats
 
 def create_comparison_plot(scenario_stats, variable_name, title, ylabel=None, 
-                           show_mean=True, show_median=False, show_ci=True):
+                           show_mean=True, show_median=False, show_ci=True,
+                           shock_start=None, shock_end=None):
     """Create a comparison plot with mean, median, and/or confidence intervals for all scenarios"""
     fig = go.Figure()
     
@@ -189,6 +202,9 @@ def create_comparison_plot(scenario_stats, variable_name, title, ylabel=None,
             # Fallback to numeric range
             sim_start = pd.Timestamp('2014-01-01')
             dates = pd.date_range(start=sim_start, periods=len(time_index), freq='QE')
+    
+    # Add grey background for shock period if specified
+    # This will be added after we determine the actual date range from the data
     
     # Plot each scenario
     for scenario, stats in scenario_stats.items():
@@ -281,13 +297,55 @@ def create_comparison_plot(scenario_stats, variable_name, title, ylabel=None,
                 legendgroup=scenario
             ))
     
+    # Add grey background for shock period if specified
+    if shock_start is not None and shock_end is not None:
+        # Ensure shock dates are Timestamps
+        if isinstance(shock_start, pd.Timestamp) and isinstance(shock_end, pd.Timestamp):
+            # Add vertical rectangle for shock period using add_shape for better visibility
+            fig.add_shape(
+                type="rect",
+                x0=shock_start,
+                x1=shock_end,
+                y0=0,
+                y1=1,
+                xref="x",
+                yref="paper",
+                fillcolor="rgba(200,200,200,0.3)",
+                layer="below",
+                line_width=0,
+            )
+            # Add annotation for shock period
+            fig.add_annotation(
+                x=shock_start,
+                y=1.02,
+                xref="x",
+                yref="paper",
+                text="Shock Period",
+                showarrow=False,
+                font=dict(size=10, color="gray"),
+                align="left",
+                bgcolor="rgba(200,200,200,0.5)",
+                bordercolor="rgba(200,200,200,0.5)",
+                xanchor="left"
+            )
+    
     fig.update_layout(
         title=title,
         xaxis_title="Time",
         yaxis_title=ylabel or variable_name,
         showlegend=True,
         hovermode='x unified',
-        xaxis=dict(tickformat='%Y-Q%q'),
+        xaxis=dict(
+            tickformat='%Y-Q%q',
+            showgrid=True,
+            gridcolor='rgba(200,200,200,0.3)',
+            gridwidth=1
+        ),
+        yaxis=dict(
+            showgrid=True,
+            gridcolor='rgba(200,200,200,0.3)',
+            gridwidth=1
+        ),
         height=500
     )
     
@@ -319,6 +377,32 @@ def main():
         show_ci = st.checkbox("Show Confidence Intervals", value=True)
         
         st.markdown("---")
+        st.subheader("Shock Period")
+        show_shock_period = st.checkbox("Show Shock Period Background", value=True)
+        shock_start_year = st.number_input("Shock Start Year", value=2016, min_value=2014, max_value=2030)
+        shock_start_quarter = st.number_input("Shock Start Quarter", value=2, min_value=1, max_value=4)
+        shock_end_year = st.number_input("Shock End Year", value=2017, min_value=2014, max_value=2030)
+        shock_end_quarter = st.number_input("Shock End Quarter", value=2, min_value=1, max_value=4)
+        
+        # Convert to Timestamp - use end of quarter for proper coverage
+        shock_start = None
+        shock_end = None
+        if show_shock_period:
+            shock_start_month = (shock_start_quarter - 1) * 3 + 1
+            shock_end_month = (shock_end_quarter - 1) * 3 + 1
+            # Use first day of start quarter and last day of end quarter
+            shock_start = pd.Timestamp(year=int(shock_start_year), month=shock_start_month, day=1)
+            # End date should be the last day of the end quarter
+            if shock_end_quarter == 4:
+                shock_end = pd.Timestamp(year=int(shock_end_year), month=12, day=31)
+            elif shock_end_quarter == 3:
+                shock_end = pd.Timestamp(year=int(shock_end_year), month=9, day=30)
+            elif shock_end_quarter == 2:
+                shock_end = pd.Timestamp(year=int(shock_end_year), month=6, day=30)
+            else:  # Q1
+                shock_end = pd.Timestamp(year=int(shock_end_year), month=3, day=31)
+        
+        st.markdown("---")
         st.subheader("Shallow Output Variables")
         shallow_vars = st.multiselect(
             "Select variables to compare:",
@@ -329,12 +413,25 @@ def main():
         
         st.markdown("---")
         st.subheader("Industry Time Series")
-        industry_variable = st.selectbox(
+        # Create display options with mapped names
+        industry_variable_options = [
+            "production", 
+            "demand", 
+            "deposits", 
+            "nominal_amount_sold_in_lcu", 
+            "nominal_amount_spent_in_lcu", 
+            "target_capital_inputs",
+            "target_long_term_credit",
+            "real_amount_bought_as_capital_goods"
+        ]
+        industry_variable_display = [VARIABLE_DISPLAY_NAMES.get(v, v.title()) for v in industry_variable_options]
+        selected_display = st.selectbox(
             "Select industry variable:",
-            ["production", "demand", "deposits", "nominal_amount_sold_in_lcu", 
-             "nominal_amount_spent_in_lcu", "target_capital_inputs"],
+            industry_variable_display,
             index=0
         )
+        # Get the actual variable name from the display name
+        industry_variable = industry_variable_options[industry_variable_display.index(selected_display)]
         industry_codes = st.multiselect(
             "Select industries to compare:",
             ["A01", "A03", "B05", "B07", "B09", "C10T12", "C13T15", "C16", "C17", 
@@ -391,7 +488,9 @@ def main():
                     ylabel=var,
                     show_mean=show_mean,
                     show_median=show_median,
-                    show_ci=show_ci
+                    show_ci=show_ci,
+                    shock_start=shock_start if show_shock_period else None,
+                    shock_end=shock_end if show_shock_period else None
                 )
                 if fig:
                     st.plotly_chart(fig, use_container_width=True)
@@ -420,14 +519,18 @@ def main():
                     else:
                         scenario_stats[scenario] = None
                 
+                # Get display name for the variable
+                var_display_name = VARIABLE_DISPLAY_NAMES.get(industry_variable, industry_variable.title())
                 fig = create_comparison_plot(
                     scenario_stats,
                     industry,
-                    title=f"{industry} {industry_variable.title()} Comparison Across Scenarios",
-                    ylabel=f"{industry} {industry_variable}",
+                    title=f"{industry} {var_display_name} Comparison Across Scenarios",
+                    ylabel=f"{industry} {var_display_name}",
                     show_mean=show_mean,
                     show_median=show_median,
-                    show_ci=show_ci
+                    show_ci=show_ci,
+                    shock_start=shock_start if show_shock_period else None,
+                    shock_end=shock_end if show_shock_period else None
                 )
                 if fig:
                     st.plotly_chart(fig, use_container_width=True)
@@ -472,7 +575,9 @@ def main():
         ylabel=f"Sales (LCU)",
         show_mean=show_mean,
         show_median=show_median,
-        show_ci=show_ci
+        show_ci=show_ci,
+        shock_start=shock_start if show_shock_period else None,
+        shock_end=shock_end if show_shock_period else None
     )
     if fig:
         st.plotly_chart(fig, use_container_width=True)
@@ -481,4 +586,3 @@ def main():
 
 if __name__ == "__main__":
     main()
-
