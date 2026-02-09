@@ -322,7 +322,7 @@ def create_comparison_plot(scenario_stats, variable_name, title, ylabel=None,
                 yref="paper",
                 text="Shock Period",
                 showarrow=False,
-                font=dict(size=10, color="gray"),
+                font=dict(size=14, color="gray"),
                 align="left",
                 bgcolor="rgba(200,200,200,0.5)",
                 bordercolor="rgba(200,200,200,0.5)",
@@ -330,21 +330,35 @@ def create_comparison_plot(scenario_stats, variable_name, title, ylabel=None,
             )
     
     fig.update_layout(
-        title=title,
-        xaxis_title="Time",
-        yaxis_title=ylabel or variable_name,
+        title=dict(
+            text=title,
+            font=dict(size=18)
+        ),
+        xaxis_title=dict(
+            text="Time",
+            font=dict(size=16)
+        ),
+        yaxis_title=dict(
+            text=ylabel or variable_name,
+            font=dict(size=16)
+        ),
         showlegend=True,
+        legend=dict(
+            font=dict(size=14)
+        ),
         hovermode='x unified',
         xaxis=dict(
             tickformat='%Y-Q%q',
             showgrid=True,
             gridcolor='rgba(200,200,200,0.3)',
-            gridwidth=1
+            gridwidth=1,
+            tickfont=dict(size=14)
         ),
         yaxis=dict(
             showgrid=True,
             gridcolor='rgba(200,200,200,0.3)',
-            gridwidth=1
+            gridwidth=1,
+            tickfont=dict(size=14)
         ),
         height=500
     )
