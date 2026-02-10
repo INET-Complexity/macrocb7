@@ -293,7 +293,7 @@ def create_comparison_plot(scenario_stats, variable_name, title, ylabel=None,
                 y=stats['median'],
                 mode='lines',
                 name=f'{label} Median',
-                line=dict(color=color, width=2, dash='dash'),
+                line=dict(color=color, width=2),
                 legendgroup=scenario
             ))
     
