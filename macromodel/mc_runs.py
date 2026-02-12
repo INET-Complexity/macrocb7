@@ -22,5 +22,5 @@ def run_simulation(data, configuration, local_save_path, target_country="GBR", h
 def run_parallel_simulations(data, configuration, local_save_path, target_country="GBR", n_runs=5, hook=None) -> None:
     """Run multiple simulations in parallel."""
     Parallel(n_jobs=n_runs)(
-        delayed(run_simulation)(data, configuration, local_save_path, target_country) for _ in range(n_runs)
+        delayed(run_simulation)(data, configuration, local_save_path, target_country, hook) for _ in range(n_runs)
     )
