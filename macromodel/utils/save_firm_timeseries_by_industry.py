@@ -1,8 +1,5 @@
 """
-Extract and save firm-level time series data aggregated by industry as CSV.
-
-This module provides a function to extract any firm-level time series variable
-from a running Simulation object and aggregate it by industry.
+This module extracts and saves firm timeseries data (aggregated by industry) as a CSV file.
 
 Main Function:
 - extract_from_simulation(): Extract any variable from a running Simulation object
