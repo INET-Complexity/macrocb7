@@ -1,4 +1,13 @@
-import os.path
+"""This module implements Monte Carlo runs of the macroeconomic model. The model outputs are saved as csv files.
+
+Specific functionalities include:
+- Save the shallow output of a single simulation run into a csv file.
+- Save industry-level aggregated variables of a single simulation run into a csv file.
+- Save industry-to-industry sales of a single simulation run into a csv file.
+- Apply an optional capital depreciation pre-hook.
+
+"""
+
 import time
 from joblib import Parallel, delayed
 from macromodel.utils.save_firm_timeseries_by_industry import extract_from_simulation
@@ -17,25 +26,22 @@ from extract_industry_to_industry_sales import extract_industry_sales
 def run_simulation(data, configuration, local_save_path, target_country, industry_file_id, 
                    capex_shock_params=None, output_folder_name="no_subsidy",
                    seller_industry=None, buyer_industry=None) -> None:
-    """Run a single simulation and save the output to a CSV file.
+    """Run a single simulation and save the outputs to CSV files.
     
     Args:
         data: DataWrapper instance
         configuration: SimulationConfiguration instance
         local_save_path: Path where outputs will be saved
-        target_country: Country code (e.g., "FRA")
+        target_country: Country code (e.g., "GBR")
         industry_file_id: Identifier for the industry/file naming
         capex_shock_params: Optional dict with parameters for capital depreciation subsidy hook.
             If provided, should contain: country_code, industry_code, total_additional_depreciation,
             start_year, start_month, end_year (optional), end_month (optional)
-        output_folder_name: Name of the output folder (e.g., "no_subsidy", "with_subsidy"). 
-            Defaults to "no_subsidy" for backward compatibility.
+        output_folder_name: Name of the output folder (e.g., "no_subsidy", "with_subsidy"). Defaults to "no_subsidy".
         seller_industry: Optional industry code for seller (e.g., "C25"). If provided along with
-            buyer_industry, will extract industry-to-industry sales. Works regardless of whether
-            the capital depreciation shock is applied.
+            buyer_industry, will extract industry-to-industry sales.
         buyer_industry: Optional industry code for buyer (e.g., "C29"). If provided along with
-            seller_industry, will extract industry-to-industry sales. Works regardless of whether
-            the capital depreciation shock is applied.
+            seller_industry, will extract industry-to-industry sales.
     """
     model = Simulation.from_datawrapper(datawrapper=data, simulation_configuration=configuration)
 
@@ -61,29 +67,28 @@ def run_simulation(data, configuration, local_save_path, target_country, industr
     time_in_millis = int(round(time.time() * 1000))
     time_in_string = str(time_in_millis)
 
-    # Ensure local_save_path directory exists
+    # Create an output folder if it does not exist
     local_save_path = Path(local_save_path)
     local_save_path.mkdir(parents=True, exist_ok=True)
 
-    # Save the shallow outputs
+    # Save the shallow output as a CSV file
     shallow_output = model.get_country_shallow_output(target_country)
     shallow_output.to_csv(local_save_path / f"{target_country}_shallow_output_{time_in_string}.csv")
 
-    # Save the industry-level aggregated firm time series
+    # Save the industry-level aggregated timeseries
     for i in ["target_long_term_credit", "target_capital_inputs", "deposits", "nominal_amount_spent_in_lcu",
               "real_amount_bought_as_capital_goods", "demand", "production", "nominal_amount_sold_in_lcu"]:
         output_dir = Path(f"dev/output/{output_folder_name}/mc_{industry_file_id}_{i}")
-        output_dir.mkdir(parents=True, exist_ok=True)
+        output_dir.mkdir(parents=True, exist_ok=True)  # Create an output folder if it does not exist
         extract_from_simulation(model,
                                 target_country,
                                 i,
                                 output_dir / f"{target_country}_{i}_{industry_file_id}_{time_in_string}.csv")
     
-    # Extract and save industry-to-industry sales if industries are explicitly specified
-    # This works regardless of whether the capital depreciation shock is applied
+    # Save industry-to-industry sales into a CSV file
     if seller_industry is not None and buyer_industry is not None:
         try:
-            # Create a generic output directory name based on the industries
+            # Create an output folder if it does not exist
             industry_pair = f"{seller_industry.lower()}_to_{buyer_industry.lower()}"
             output_dir = Path(f"dev/output/{output_folder_name}/mc_{industry_file_id}_{industry_pair}_sales")
             output_dir.mkdir(parents=True, exist_ok=True)
@@ -107,19 +112,15 @@ def run_parallel_simulations(data, configuration, local_save_path, target_countr
         data: DataWrapper instance
         configuration: SimulationConfiguration instance
         local_save_path: Path where outputs will be saved
-        target_country: Country code (e.g., "FRA")
+        target_country: Country code (e.g., "GBR")
         n_runs: Number of parallel simulations to run
-        industry_file_id: Identifier for the industry/file naming (defaults to "baseline" if not provided)
-        capex_shock_params: Optional dict with parameters for capital depreciation subsidy hook.
-            If provided, will be applied to all simulations.
-        output_folder_name: Name of the output folder (e.g., "no_subsidy", "with_subsidy"). 
-            Defaults to "no_subsidy" for backward compatibility.
+        industry_file_id: Identifier for the output file and folder naming
+        capex_shock_params: Optional dict with parameters for capital depreciation subsidy hook. Defaults to "baseline".
+        output_folder_name: Name of the output folder (e.g., "no_subsidy", "with_subsidy"). Defaults to "no_subsidy".
         seller_industry: Optional industry code for seller (e.g., "C25"). If provided along with
-            buyer_industry, will extract industry-to-industry sales. Works regardless of whether
-            the capital depreciation shock is applied.
+            buyer_industry, will extract industry-to-industry sales.
         buyer_industry: Optional industry code for buyer (e.g., "C29"). If provided along with
-            seller_industry, will extract industry-to-industry sales. Works regardless of whether
-            the capital depreciation shock is applied.
+            seller_industry, will extract industry-to-industry sales.
     """
     if industry_file_id is None:
         industry_file_id = "baseline"
