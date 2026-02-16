@@ -2,7 +2,8 @@
 
 This module provides a pre-hook that:
 1. Adds total additional capital depreciation for an industry.
-2. For each firm, the additional depreciation is split among capital inputs proportionally to their contribution to production.
+2. For each firm, the additional depreciation is split among capital inputs
+proportionally to their contribution to production.
 """
 
 import logging
@@ -39,7 +40,7 @@ def create_capital_depreciation_subsidy_hook(
         country_code (str): Country code (e.g., "FRA")
         industry_code (str): Industry code (e.g., "B05")
         total_additional_depreciation (Union[float, str, Path]): Total additional capital depreciation for the industry.
-            - A float: constant value for all timesteps during the intervention period.
+            - A float: constant value for all time steps during the intervention period.
             - A str or Path: path to a CSV file with columns 'year', 'month', 'total_additional_depreciation'.
         start_year (int): Year when the intervention should start
         start_month (int): Month when the intervention should start
@@ -166,7 +167,8 @@ def create_capital_depreciation_subsidy_hook(
         if not is_active and intervention_active[0]:
             # Clear additional depreciation values in firms.states
             if "additional_capital_depreciation" in firms.states:
-                firms.states["additional_capital_depreciation"] = np.zeros_like(firms.states["additional_capital_depreciation"])
+                firms.states["additional_capital_depreciation"] = \
+                    np.zeros_like(firms.states["additional_capital_depreciation"])
             
             intervention_active[0] = False
             logging.info(
@@ -206,7 +208,7 @@ def create_capital_depreciation_subsidy_hook(
             non_zero_mask = capital_productivity_rates > 0
             non_zero_productivity = capital_productivity_rates[non_zero_mask]
             
-            # Calculate relative shares: normalize productivity rates across non-zero capital goods
+            # Calculate relative shares: normalise productivity rates across non-zero capital goods
             # This gives the proportion of each capital good type needed for production
             total_productivity = non_zero_productivity.sum()
             relative_shares = np.zeros(n_industries)
@@ -234,7 +236,7 @@ def create_capital_depreciation_subsidy_hook(
             for i, firm_idx in enumerate(target_firm_indices):
                 additional_depreciation_array[firm_idx] = additional_depreciation_per_firm_per_capital[i].copy()
             
-            # Store in firms.states (core code will pick this up automatically)
+            # Store in firms.states
             firms.states["additional_capital_depreciation"] = additional_depreciation_array
 
             # If subsidy is enabled, compute target long-term credit and provide subsidy
@@ -268,7 +270,7 @@ def create_capital_depreciation_subsidy_hook(
                 )
                 estimated_deposits = firms.ts.current("deposits") + estimated_change_in_deposits
                 
-                # Compute unconstrained intermediate inputs (needed before computing costs)
+                # Compute unconstrained intermediate inputs
                 unconstrained_target_intermediate_inputs = firms.compute_unconstrained_demand_for_intermediate_inputs(
                     good_prices=current_good_prices
                 )
@@ -279,7 +281,7 @@ def create_capital_depreciation_subsidy_hook(
                     current_good_prices,
                 )
                 
-                # Compute target long-term credit using the same logic as firms.compute_target_credit()
+                # Compute target long-term credit
                 _, target_long_term_credit = firms.functions["target_credit"].compute_target_credit(
                     estimated_deposits=estimated_deposits,
                     unconstrained_target_intermediate_inputs_costs=unconstrained_target_intermediate_inputs_costs,
@@ -290,7 +292,7 @@ def create_capital_depreciation_subsidy_hook(
                 subsidy_per_firm = np.zeros(len(firm_industries))
                 subsidy_per_firm[target_firm_mask] = target_long_term_credit[target_firm_mask]
                 
-                # Add subsidy to firm deposits (as government transfer)
+                # Add government subsidy to firm deposits
                 current_deposits = firms.ts.current("deposits").copy()
                 current_deposits[target_firm_mask] += subsidy_per_firm[target_firm_mask]
                 firms.ts.override_current("deposits", current_deposits)  # Modify current value
