@@ -68,6 +68,7 @@ def extract_from_simulation(
     
     # Get time series data
     variable_series = firms.ts.historic(variable_name)
+
     # Convert to numpy array: shape (time_steps, n_firms) or (time_steps, n_firms, n_industries)
     variable_data = np.array(variable_series)
     
@@ -75,12 +76,10 @@ def extract_from_simulation(
     industry_indices = firms.states["Industry"]
     unique_industries = sorted(set(industry_indices))
     industry_names = [firms.industries[i] for i in unique_industries]
-    
-    # Handle 3D arrays (e.g., used_capital_inputs, used_intermediate_inputs)
+
     # Aggregate by firm's industry to get totals per industry
-    if variable_data.ndim == 3:
-        # Shape: (n_timesteps, n_firms, n_industries)
-        # Sum across all input industries to get total per firm, then aggregate by firm's industry
+    if variable_data.ndim == 3:  # Handle 3D arrays
+        # Get total per firm, then aggregate by firm's industry
         n_timesteps, n_firms, n_input_industries = variable_data.shape
         # Sum across input industries: (n_timesteps, n_firms, n_industries) -> (n_timesteps, n_firms)
         variable_data_2d = variable_data.sum(axis=2)
@@ -152,7 +151,6 @@ def extract_from_simulation(
             current = simulation.timestep.current
             for i in range(n_timesteps):
                 dates.append(current)
-                # This is a simplified approach - adjust based on your timestep implementation
             if len(dates) == n_timesteps:
                 aggregated_df.index = pd.Index(dates, name="Date")
     except Exception:
