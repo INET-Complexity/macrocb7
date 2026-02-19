@@ -15,7 +15,7 @@ def create_hh_investment_prehook(new_investment_rate: float,
     
     applied = [False]
     
-    end_date = False
+    end_date = None
     if shock_length:
         end_date = dt.datetime(target_year, target_month, 1) + relativedelta(months = 3*shock_length)
 
@@ -35,16 +35,16 @@ def create_hh_investment_prehook(new_investment_rate: float,
         households = country.households
         
         # Save initial investment rate for later reference
-        if end_date & t==0:
+        if (end_date is not None) & (t==0):
             # create temporary variable
             households.states["default_investment_rate"] = households.states["investment_rate"]
 
         if applied[0]:
-            if not end_date: 
+            if end_date is None: 
                 # Shock is applied and not changing
                 # keep subsidy going
                 if subsidy: 
-                    excess_spending_rate = max(0, households.states["investment_rate"] - households.states["average_saving_rate"])
+                    excess_spending_rate = max(0, (households.states["investment_rate"] - households.states["average_saving_rate"]))
                     # estimate excess spending based on historical income
                     excess_spending = excess_spending_rate * households.ts.prev("income")
 
@@ -65,7 +65,7 @@ def create_hh_investment_prehook(new_investment_rate: float,
                 else: 
                     # keep subsidy going
                     if subsidy: 
-                        excess_spending_rate = max(0, households.states["investment_rate"] - households.states["average_saving_rate"])
+                        excess_spending_rate = max(0, (households.states["investment_rate"] - households.states["average_saving_rate"]))
                         # estimate excess spending based on historical income
                         excess_spending = excess_spending_rate * households.ts.prev("income")
 
@@ -83,7 +83,7 @@ def create_hh_investment_prehook(new_investment_rate: float,
         households.states["investment_rate"]  = new_investment_rate
 
         if subsidy:
-            excess_spending_rate = max(0, households.states["investment_rate"] - households.states["average_saving_rate"])
+            excess_spending_rate = max(0, (households.states["investment_rate"] - households.states["average_saving_rate"]))
             
             # estimate excess spending based on historical income
             excess_spending = excess_spending_rate * households.ts.prev("income")
