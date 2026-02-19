@@ -377,7 +377,7 @@ run_parallel_simulations(data, configuration, local_save_path, target_country = 
 
 ```
 
-3. Once you have run the simulations and saved the results, go to dashboard/mc_dashboard.py and change the `mcrun_dir` variable to point to the directory where you saved the simulation results (e.g., `./output/`).
+3. Once you have run the simulations and saved the results, go to dashboards/mcdash.py and change the `mcrun_dir` variable to point to the directory where you saved the simulation results (e.g., `./output/`).
 ```python
 if __name__ == "__main__":
     mcrun_dir = "Path("./output/")" # !!!!!!
@@ -385,7 +385,7 @@ if __name__ == "__main__":
 ```
 4. Finally, in the command-line terminal, run the dashboard using streamlit, (from the root of the project)
 ```bash
-streamlit run ./dashboard/mc_dashboard.py 
+streamlit run ./dashboards/mcdash.py 
 ```
 PS: You might need to install plotly 
 ```bash

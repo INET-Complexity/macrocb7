@@ -1,5 +1,8 @@
 """
-Pre-hook to running a shock to intermediate inputs by the firms.
+Pre-hook to run a shock to intermediate inputs by the firms.
+
+Supports one-hit (full shock at target timestep) or gradual (shock spread
+linearly over spread_quarters). Model time is in quarters (months 1, 4, 7, 10).
 """
 
 import logging
@@ -7,23 +10,10 @@ from typing import Callable
 
 from macromodel.simulation import Simulation
 
-"""
-In the python script where you run the simulation, you can create the hook and add it to the simulation prehooks list as follows:
-``` python
-... code-block:: python
-model = Simulation.from_datawrapper(datawrapper=data, simulation_configuration=configuration)
-firms_intermediate_inputs_shock_hook = create_firms_intermediate_inputs_shock_hook(
-    country_code="FRA",             # target country
-    target_year=2020,               # target year (prehook will be applied at this year)
-    target_month=1,                 # target month (prehook will be applied at this month)
-    up_firms_codes=["B"],           # list of industries to apply positive shock
-    down_firms_codes=["D"],         # list of industries to apply negative shock
-    up_shock_percentages=[0.2],     # list of shock percentages for positive shock industries
-    down_shock_percentages=[0.15]   # list of shock percentages for negative shock industries
 
-model.prehooks.append(firms_intermediate_inputs_shock_hook)
-```
-"""
+def _quarters_since(start_year: int, start_month: int, year: int, month: int) -> int:
+    """Quarters elapsed from (start_year, start_month) to (year, month)."""
+    return (year - start_year) * 4 + (month - 1) // 3 - (start_month - 1) // 3
 
 
 def create_firms_intermediate_inputs_shock_hook(
@@ -34,57 +24,67 @@ def create_firms_intermediate_inputs_shock_hook(
     down_firms_codes: list[str],
     up_shock_percentages: list[float],
     down_shock_percentages: list[float],
-) -> Callable[[Simulation, int, int, int], None]:
+    spread_quarters: int | None = None,
+) -> Callable[[Simulation, int, int], None]:
     """Create a pre-hook that runs a shock to intermediate inputs by the firms.
 
-    This factory function creates a pre-hook callable that:
-    1. Checks if the current timestep matches the target year and month
-    2. Identifies firms in the specified country and industry
-    3. Multiplies the intermediate inputs productivity matrix by the shock percentage
+    If spread_quarters is None, the full shock is applied at (target_year, target_month).
+    If spread_quarters is a positive int, the shock is applied gradually over that many
+    quarters starting at (target_year, target_month): each quarter applies a linear
+    slice so the full shock is in place after spread_quarters quarters.
+
+    Args:
+        spread_quarters: Number of quarters over which to spread the shock, or None for one-hit.
     """
 
-    def firms_intermediate_inputs_shock_hook(
-        simulation: Simulation, t: int, year: int, month: int
-    ) -> Callable[[Simulation, int, int], None]:
-        """Pre-hook that runs a shock to intermediate inputs by the firms."""
+    baseline: dict[str, list] = {}
 
-        # Check if this is the target timestep
-        if year != target_year or month != target_month:
-            return
-
-        # Check if the country exists in the simulation
+    def firms_intermediate_inputs_shock_hook(simulation: Simulation, year: int, month: int) -> None:
         if country_code not in simulation.countries:
             logging.warning(
-                f"Firm intermediate input productivity hookk: Country '{country_code}' not found in simulation. "
-                f"Available countries: {list(simulation.countries.keys())}"
+                f"Firm intermediate input productivity hook: Country '{country_code}' not found. "
+                f"Available: {list(simulation.countries.keys())}"
             )
             return
 
         country = simulation.countries[country_code]
         firms = country.firms
-
-        # Get the industry index
         industries = firms.industries
-        # Check that all industry codes are in the industries
+
         if not all(code in industries for code in up_firms_codes + down_firms_codes):
-            logging.warning(
-                f"Firms intermediate inputs shock hook: specified industries to shock not found in firms industries. "
-                f"Available industries: {industries}"
-            )
+            logging.warning(f"Firms intermediate inputs shock: industries not found. Available: {industries}")
             return
 
-        up_indices = [industries.index(code) for code in up_firms_codes]
-        for up_industries in up_indices:
-            shock_percentage = up_shock_percentages[up_indices.index(up_industries)]
-            # affect all corresponding industries in that ROW in the firms base productivity matrix
-            current_values = firms.base_intermediate_inputs_productivity_matrix[up_industries, :]
-            firms.base_intermediate_inputs_productivity_matrix[up_industries, :] += current_values * shock_percentage
+        up_indices = [industries.index(c) for c in up_firms_codes]
+        down_indices = [industries.index(c) for c in down_firms_codes]
+        matrix = firms.base_intermediate_inputs_productivity_matrix
 
-        down_indices = [industries.index(code) for code in down_firms_codes]
-        for down_industries in down_indices:
-            shock_percentage = down_shock_percentages[down_indices.index(down_industries)]
-            # affect all corresponding industries in that ROW in the firms base productivity matrix
-            current_values = firms.base_intermediate_inputs_productivity_matrix[down_industries, :]
-            firms.base_intermediate_inputs_productivity_matrix[down_industries, :] -= current_values * shock_percentage
+        if spread_quarters is None:
+            if year != target_year or month != target_month:
+                return
+            for idx, shock_pct in zip(up_indices, up_shock_percentages):
+                current = matrix[idx, :].copy()
+                matrix[idx, :] += current * shock_pct
+            for idx, shock_pct in zip(down_indices, down_shock_percentages):
+                current = matrix[idx, :].copy()
+                matrix[idx, :] -= current * shock_pct
+            return
+
+        q = _quarters_since(target_year, target_month, year, month)
+        if q < 0:
+            return
+        if q >= spread_quarters:
+            return
+
+        if country_code not in baseline:
+            baseline[country_code] = [matrix[i, :].copy() for i in up_indices + down_indices]
+        base_rows = baseline[country_code]
+        progress = (q + 1) / spread_quarters
+
+        for k, (idx, shock_pct) in enumerate(zip(up_indices, up_shock_percentages)):
+            matrix[idx, :] = base_rows[k] * (1.0 + progress * shock_pct)
+        offset = len(up_indices)
+        for k, (idx, shock_pct) in enumerate(zip(down_indices, down_shock_percentages)):
+            matrix[idx, :] = base_rows[offset + k] * (1.0 - progress * shock_pct)
 
     return firms_intermediate_inputs_shock_hook
