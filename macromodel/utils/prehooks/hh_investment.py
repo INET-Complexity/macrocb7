@@ -40,9 +40,11 @@ def create_hh_investment_prehook(new_investment_rate: float,
             households.states["default_investment_rate"] = households.states["investment_rate"]
 
         if applied[0]:
-            if end_date is None: 
-                # Shock is applied and not changing
-                # keep subsidy going
+            if (end_date is not None) & (year == end_date.year) & (month == end_date.month):
+                # end shock 
+                households.states["investment_rate"] = households.states["default_investment_rate"]
+                applied[0]=False
+            else:
                 if subsidy: 
                     excess_spending_rate = max(0, (households.states["investment_rate"] - households.states["average_saving_rate"]))
                     # estimate excess spending based on historical income
@@ -53,27 +55,7 @@ def create_hh_investment_prehook(new_investment_rate: float,
 
                     # add total household subsidies to government debt
                     country.central_government.ts.debt[-1] += excess_spending.sum()
-                 
-            
-            else:
-                # Shock end
-                if year == end_date.year & month == end_date.month:
-                    # reset investment rate to default
-                    households.states["investment_rate"] = households.states["default_investment_rate"]
-                
-                # Still in shock...
-                else: 
-                    # keep subsidy going
-                    if subsidy: 
-                        excess_spending_rate = max(0, (households.states["investment_rate"] - households.states["average_saving_rate"]))
-                        # estimate excess spending based on historical income
-                        excess_spending = excess_spending_rate * households.ts.prev("income")
-
-                        # add subsidy to current household depostits to cover excess spending
-                        households.ts.wealth_deposits[-1] += excess_spending 
-
-                        # add total household subsidies to government debt
-                        country.central_government.ts.debt[-1] += excess_spending.sum()
+            return 
         
         # Check if target date
         if year!=target_year or month!=target_month:
