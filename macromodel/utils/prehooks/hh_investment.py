@@ -14,6 +14,7 @@ def create_hh_investment_prehook(
     target_year: int,
     target_month: int,
     shock_length: int = None,
+    #TODO: add new investment weights argument
 ) -> Callable[[Simulation, int, int, int], None]:
 
     applied = [False]
@@ -34,6 +35,11 @@ def create_hh_investment_prehook(
 
         country = simulation.countries[country_code]
         households = country.households
+
+        #TODO: add some initial change of investment_weights OR change this with the target year 
+        # if t==0:
+        #     households.investment_weights = new_investment_weights
+
 
         # Save initial investment rate for later reference
         if (end_date is not None) & (t == 0):
@@ -66,6 +72,9 @@ def create_hh_investment_prehook(
 
         # Update investment rate
         households.states["investment_rate"] = new_investment_rate
+        
+        #TODO: add change of investment_weights at target_year OR change at beginining
+        # households.investment_weights = new_investment_weights
 
         if subsidy:
             excess_spending_rate = max(
