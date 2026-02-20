@@ -11,6 +11,7 @@ from typing import Callable
 from macromodel.simulation import Simulation
 
 
+# TODO: remove - unneccesssary if t is include as argument to prehooks
 def _quarters_since(start_year: int, start_month: int, year: int, month: int) -> int:
     """Quarters elapsed from (start_year, start_month) to (year, month)."""
     return (year - start_year) * 4 + (month - 1) // 3 - (start_month - 1) // 3
@@ -39,7 +40,7 @@ def create_firms_intermediate_inputs_shock_hook(
 
     baseline: dict[str, list] = {}
 
-    def firms_intermediate_inputs_shock_hook(simulation: Simulation, year: int, month: int) -> None:
+    def firms_intermediate_inputs_shock_hook(simulation: Simulation, t: int, year: int, month: int) -> None:
         if country_code not in simulation.countries:
             logging.warning(
                 f"Firm intermediate input productivity hook: Country '{country_code}' not found. "
@@ -70,6 +71,7 @@ def create_firms_intermediate_inputs_shock_hook(
                 matrix[idx, :] -= current * shock_pct
             return
 
+        # TODO: replace q=t
         q = _quarters_since(target_year, target_month, year, month)
         if q < 0:
             return
