@@ -1,7 +1,9 @@
-import logging
 import datetime as dt
-from dateutil.relativedelta import relativedelta
+import logging
 from typing import Callable
+
+from dateutil.relativedelta import relativedelta
+
 from macromodel.simulation import Simulation
 
 
