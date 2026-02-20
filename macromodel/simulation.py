@@ -475,20 +475,19 @@ class Simulation:
             pd.DataFrame: DataFrame containing summary statistics for the country
         """
         return self.countries[country].shallow_output()
-    
-     
-    def get_country_custom_shallow_output(self, country: str,
-                                          custom_reporting_variables: dict,
-                                          include_defualt_variables: bool = True):
-        '''Get custom summary statisitcs for a specific country.
-        
+
+    def get_country_custom_shallow_output(
+        self, country: str, custom_reporting_variables: dict, include_defualt_variables: bool = True
+    ):
+        """Get custom summary statisitcs for a specific country.
+
         Args:
             country (str): Country code to get data for
             custom_reporting_variables (dict): Dictionary of variable names and callables for accessing variable from country data
             include_default_variables (bool): Whether to include default shallow_output summary statistics
-            
+
         Returns:
-            pd.DataFrame: DataFrame containing summary statistics for the country'''
+            pd.DataFrame: DataFrame containing summary statistics for the country"""
 
         country_data = self.countries[country]
 
@@ -496,21 +495,21 @@ class Simulation:
             shallow_df = country_data.shallow_output()
         else:
             shallow_df = pd.DataFrame()
-        
+
         for var_name, var_callable in custom_reporting_variables.items():
             if var_name in shallow_df.columns:
-                logging.warning(f'Variable {var_name} already exists in shallow_output.')
+                logging.warning(f"Variable {var_name} already exists in shallow_output.")
             else:
                 var_data = var_callable(country_data)
                 if type(var_data) != list:
                     logging.warning(
-                        f'Variable {var_name} is incorrect format {type(var_data)}'
-                        f'Shallow output variables must be a list of length {self.t_max+1} to be compatible with shallow output dataframe.')
+                        f"Variable {var_name} is incorrect format {type(var_data)}"
+                        f"Shallow output variables must be a list of length {self.t_max+1} to be compatible with shallow output dataframe."
+                    )
                 else:
                     shallow_df[var_name] = var_data
-        
-        return shallow_df
 
+        return shallow_df
 
     def get_country_gdp_debug_output(self, country: str):
         """Get detailed GDP breakdown for a specific country.
