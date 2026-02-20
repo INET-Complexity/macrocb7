@@ -263,11 +263,13 @@ class TimeSeries:
         Returns:
             np.ndarray: Array of sums for each time point
         """
-        return [
-            (
-                values.sum()
-                if (type(values) == np.array) | (type(values) == np.ndarray)
-                else values[0] if (type(values) == list) & (len(values) <= 1) else np.nan
-            )
-            for values in self.historic(name)
-        ]
+        return np.array(
+            [
+                (
+                    values.sum()
+                    if (type(values) == np.array) | (type(values) == np.ndarray)
+                    else values[0] if (type(values) == list) & (len(values) <= 1) else np.nan
+                )
+                for values in self.historic(name)
+            ]
+        )
