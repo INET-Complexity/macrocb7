@@ -23,44 +23,11 @@ if str(_script_dir) not in sys.path:
 from extract_industry_to_industry_sales import extract_industry_sales
 
 
-def run_simulation(data, configuration, local_save_path, target_country, industry_file_id, 
-                   capex_shock_params=None, output_folder_name="no_subsidy",
-                   seller_industry=None, buyer_industry=None) -> None:
-    """Run a single simulation and save the outputs to CSV files.
-    
-    Args:
-        data: DataWrapper instance
-        configuration: SimulationConfiguration instance
-        local_save_path: Path where outputs will be saved
-        target_country: Country code (e.g., "GBR")
-        industry_file_id: Identifier for the industry/file naming
-        capex_shock_params: Optional dict with parameters for capital depreciation subsidy hook.
-            If provided, should contain: country_code, industry_code, total_additional_depreciation,
-            start_year, start_month, end_year (optional), end_month (optional)
-        output_folder_name: Name of the output folder (e.g., "no_subsidy", "with_subsidy"). Defaults to "no_subsidy".
-        seller_industry: Optional industry code for seller (e.g., "C25"). If provided along with
-            buyer_industry, will extract industry-to-industry sales.
-        buyer_industry: Optional industry code for buyer (e.g., "C29"). If provided along with
-            seller_industry, will extract industry-to-industry sales.
-    """
+def run_simulation(data, configuration, local_save_path, target_country="GBR", hook=None) -> None:
+    """Run a single simulation and save the output to a CSV file."""
     model = Simulation.from_datawrapper(datawrapper=data, simulation_configuration=configuration)
-
-    # Define a pre-hook
-    if capex_shock_params is not None:
-        capex_shock = create_capital_depreciation_subsidy_hook(
-            country_code=capex_shock_params.get("country_code", target_country),
-            industry_code=capex_shock_params.get("industry_code", "C29"),
-            total_additional_depreciation=capex_shock_params.get("total_additional_depreciation", 500000000.0),
-            start_year=capex_shock_params.get("start_year", 2016),
-            start_month=capex_shock_params.get("start_month", 4),
-            end_year=capex_shock_params.get("end_year", 2017),
-            end_month=capex_shock_params.get("end_month", 4),
-            provide_subsidy=capex_shock_params.get("provide_subsidy", True))
-        
-        # Add the pre-hook to the simulation
-        model.prehooks.append(capex_shock)
-
-    # Run the model
+    if hook is not None:
+        model.prehooks.append(hook)
     model.run()
 
     # Define a way to ID each output file
@@ -103,30 +70,8 @@ def run_simulation(data, configuration, local_save_path, target_country, industr
             print(f"Warning: Could not extract {seller_industry} to {buyer_industry} sales: {e}")
 
 
-def run_parallel_simulations(data, configuration, local_save_path, target_country, n_runs, 
-                             industry_file_id=None, capex_shock_params=None, output_folder_name="no_subsidy",
-                             seller_industry=None, buyer_industry=None) -> None:
-    """Run multiple simulations in parallel.
-    
-    Args:
-        data: DataWrapper instance
-        configuration: SimulationConfiguration instance
-        local_save_path: Path where outputs will be saved
-        target_country: Country code (e.g., "GBR")
-        n_runs: Number of parallel simulations to run
-        industry_file_id: Identifier for the output file and folder naming
-        capex_shock_params: Optional dict with parameters for capital depreciation subsidy hook. Defaults to "baseline".
-        output_folder_name: Name of the output folder (e.g., "no_subsidy", "with_subsidy"). Defaults to "no_subsidy".
-        seller_industry: Optional industry code for seller (e.g., "C25"). If provided along with
-            buyer_industry, will extract industry-to-industry sales.
-        buyer_industry: Optional industry code for buyer (e.g., "C29"). If provided along with
-            seller_industry, will extract industry-to-industry sales.
-    """
-    if industry_file_id is None:
-        industry_file_id = "baseline"
-    
+def run_parallel_simulations(data, configuration, local_save_path, target_country="GBR", n_runs=5, hook=None) -> None:
+    """Run multiple simulations in parallel."""
     Parallel(n_jobs=n_runs)(
-        delayed(run_simulation)(data, configuration, local_save_path, target_country, industry_file_id,
-                                capex_shock_params, output_folder_name, seller_industry, buyer_industry)
-        for _ in range(n_runs)
+        delayed(run_simulation)(data, configuration, local_save_path, target_country, hook) for _ in range(n_runs)
     )
