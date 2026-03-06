@@ -21,8 +21,9 @@ Aggregation Methods:
 """
 
 from pathlib import Path
-import pandas as pd
+
 import numpy as np
+import pandas as pd
 
 
 def extract_from_simulation(

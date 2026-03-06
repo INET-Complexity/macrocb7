@@ -1,9 +1,10 @@
-import streamlit as st
-import plotly.graph_objects as go
-from plotly.subplots import make_subplots
-import pandas as pd
-import numpy as np
 from pathlib import Path
+
+import numpy as np
+import pandas as pd
+import plotly.graph_objects as go
+import streamlit as st
+from plotly.subplots import make_subplots
 
 # Set page config
 st.set_page_config(page_title="Scenario Comparison Dashboard", layout="wide", initial_sidebar_state="expanded")

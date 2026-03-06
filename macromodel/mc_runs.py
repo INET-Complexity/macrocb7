@@ -8,13 +8,15 @@ Specific functionalities include:
 
 """
 
+import sys
 import time
+from pathlib import Path
+
 from joblib import Parallel, delayed
-from macromodel.utils.save_firm_timeseries_by_industry import extract_from_simulation
+
 from macromodel.simulation import Simulation
 from macromodel.utils.prehooks import create_capital_depreciation_subsidy_hook
-from pathlib import Path
-import sys
+from macromodel.utils.save_firm_timeseries_by_industry import extract_from_simulation
 
 # Add parent directory to path to import extract_industry_to_industry_sales
 _script_dir = Path(__file__).parent.parent
