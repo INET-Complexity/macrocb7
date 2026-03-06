@@ -43,15 +43,22 @@ def run_simulation(data, configuration, local_save_path, target_country="GBR", h
     shallow_output.to_csv(local_save_path / f"{target_country}_shallow_output_{time_in_string}.csv")
 
     # Save the industry-level aggregated timeseries
-    for i in ["target_long_term_credit", "target_capital_inputs", "deposits", "nominal_amount_spent_in_lcu",
-              "real_amount_bought_as_capital_goods", "demand", "production", "nominal_amount_sold_in_lcu"]:
+    for i in [
+        "target_long_term_credit",
+        "target_capital_inputs",
+        "deposits",
+        "nominal_amount_spent_in_lcu",
+        "real_amount_bought_as_capital_goods",
+        "demand",
+        "production",
+        "nominal_amount_sold_in_lcu",
+    ]:
         output_dir = Path(f"dev/output/{output_folder_name}/mc_{industry_file_id}_{i}")
         output_dir.mkdir(parents=True, exist_ok=True)  # Create an output folder if it does not exist
-        extract_from_simulation(model,
-                                target_country,
-                                i,
-                                output_dir / f"{target_country}_{i}_{industry_file_id}_{time_in_string}.csv")
-    
+        extract_from_simulation(
+            model, target_country, i, output_dir / f"{target_country}_{i}_{industry_file_id}_{time_in_string}.csv"
+        )
+
     # Save industry-to-industry sales into a CSV file
     if seller_industry is not None and buyer_industry is not None:
         try:
@@ -64,7 +71,8 @@ def run_simulation(data, configuration, local_save_path, target_country="GBR", h
                 country_name=target_country,
                 seller_industry=seller_industry,
                 buyer_industry=buyer_industry,
-                output_path=output_dir / f"{target_country}_{industry_pair}_sales_{industry_file_id}_{time_in_string}.csv"
+                output_path=output_dir
+                / f"{target_country}_{industry_pair}_sales_{industry_file_id}_{time_in_string}.csv",
             )
         except Exception as e:
             print(f"Warning: Could not extract {seller_industry} to {buyer_industry} sales: {e}")

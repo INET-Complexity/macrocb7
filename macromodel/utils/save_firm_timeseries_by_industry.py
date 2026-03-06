@@ -44,7 +44,7 @@ def extract_from_simulation(
 
     Returns:
         pd.DataFrame: DataFrame with time as index and industries as columns
-        
+
     Example:
         >>> # Extract total production by industry
         >>> df = extract_from_simulation(
@@ -52,26 +52,22 @@ def extract_from_simulation(
     """
     if country_name not in simulation.countries:
         available = list(simulation.countries.keys())
-        raise ValueError(
-            f"Country '{country_name}' not found. Available: {available}"
-        )
-    
+        raise ValueError(f"Country '{country_name}' not found. Available: {available}")
+
     country = simulation.countries[country_name]
     firms = country.firms
-    
+
     # Check if variable exists
     if variable_name not in firms.ts.get_keys():
         available = firms.ts.get_keys()
-        raise ValueError(
-            f"Variable '{variable_name}' not found. Available variables: {available}"
-        )
-    
+        raise ValueError(f"Variable '{variable_name}' not found. Available variables: {available}")
+
     # Get time series data
     variable_series = firms.ts.historic(variable_name)
 
     # Convert to numpy array: shape (time_steps, n_firms) or (time_steps, n_firms, n_industries)
     variable_data = np.array(variable_series)
-    
+
     # Get industry assignments
     industry_indices = firms.states["Industry"]
     unique_industries = sorted(set(industry_indices))
@@ -83,7 +79,7 @@ def extract_from_simulation(
         n_timesteps, n_firms, n_input_industries = variable_data.shape
         # Sum across input industries: (n_timesteps, n_firms, n_industries) -> (n_timesteps, n_firms)
         variable_data_2d = variable_data.sum(axis=2)
-        
+
         # Aggregate by firm's industry
         aggregated_data = np.zeros((n_timesteps, len(unique_industries)))
         for t in range(n_timesteps):
@@ -105,11 +101,11 @@ def extract_from_simulation(
                         f"Invalid aggregation_method: {aggregation_method}. "
                         f"Must be one of: sum, mean, median, min, max"
                     )
-        
+
         aggregated_df = pd.DataFrame(
             aggregated_data,
             index=pd.Index(range(n_timesteps), name="Time"),
-            columns=pd.Index(industry_names, name="Industry")
+            columns=pd.Index(industry_names, name="Industry"),
         )
     else:
         # Handle 2D arrays
@@ -118,14 +114,14 @@ def extract_from_simulation(
                 f"Expected 2D or 3D array, but got {variable_data.ndim}D array "
                 f"with shape {variable_data.shape} for variable '{variable_name}'"
             )
-        
+
         n_timesteps, n_firms = variable_data.shape
         variable_df = pd.DataFrame(
             variable_data,
             index=pd.Index(range(n_timesteps), name="Time"),
-            columns=pd.Index([firms.industries[i] for i in industry_indices], name="Industry")
+            columns=pd.Index([firms.industries[i] for i in industry_indices], name="Industry"),
         )
-        
+
         # Aggregate by industry
         if aggregation_method == "sum":
             aggregated_df = variable_df.T.groupby(level=0).sum().T
@@ -139,13 +135,12 @@ def extract_from_simulation(
             aggregated_df = variable_df.T.groupby(level=0).max().T
         else:
             raise ValueError(
-                f"Invalid aggregation_method: {aggregation_method}. "
-                f"Must be one of: sum, mean, median, min, max"
+                f"Invalid aggregation_method: {aggregation_method}. " f"Must be one of: sum, mean, median, min, max"
             )
-    
+
     # Create date index
     try:
-        if hasattr(simulation, 'timestep'):
+        if hasattr(simulation, "timestep"):
             # Use simulation timestep if available
             dates = []
             current = simulation.timestep.current
@@ -155,10 +150,10 @@ def extract_from_simulation(
                 aggregated_df.index = pd.Index(dates, name="Date")
     except Exception:
         pass
-    
+
     if output_path is not None:
         output_path = Path(output_path)
         output_path.parent.mkdir(parents=True, exist_ok=True)
         aggregated_df.to_csv(output_path)
-    
+
     return aggregated_df

@@ -6,46 +6,39 @@ import numpy as np
 from pathlib import Path
 
 # Set page config
-st.set_page_config(
-    page_title="Scenario Comparison Dashboard",
-    layout="wide",
-    initial_sidebar_state="expanded"
-)
+st.set_page_config(page_title="Scenario Comparison Dashboard", layout="wide", initial_sidebar_state="expanded")
 
 # Color scheme for scenarios
 SCENARIO_COLORS = {
-    'baseline': '#1f77b4',  # Blue
-    'C29_shocked': '#ff7f0e',  # Orange
-    'C29_subsidised': '#2ca02c'  # Green
+    "baseline": "#1f77b4",  # Blue
+    "C29_shocked": "#ff7f0e",  # Orange
+    "C29_subsidised": "#2ca02c",  # Green
 }
 
-SCENARIO_LABELS = {
-    'baseline': 'Baseline',
-    'C29_shocked': 'C29 Shocked',
-    'C29_subsidised': 'C29 Subsidised'
-}
+SCENARIO_LABELS = {"baseline": "Baseline", "C29_shocked": "C29 Shocked", "C29_subsidised": "C29 Subsidised"}
 
 # Variable name mapping for display
 VARIABLE_DISPLAY_NAMES = {
-    'target_long_term_credit': 'Target long-term credit',
-    'target_capital_inputs': 'Target capital inputs',
-    'deposits': 'Deposits',
-    'nominal_amount_spent_in_lcu': 'Total expenditure',
-    'real_amount_bought_as_capital_goods': 'Capital expenditure',
-    'demand': 'Demand',
-    'production': 'Production',
-    'nominal_amount_sold_in_lcu': 'Total sales'
+    "target_long_term_credit": "Target long-term credit",
+    "target_capital_inputs": "Target capital inputs",
+    "deposits": "Deposits",
+    "nominal_amount_spent_in_lcu": "Total expenditure",
+    "real_amount_bought_as_capital_goods": "Capital expenditure",
+    "demand": "Demand",
+    "production": "Production",
+    "nominal_amount_sold_in_lcu": "Total sales",
 }
+
 
 @st.cache_data
 def load_shallow_output(scenario_dir):
     """Load all shallow output CSV files for a scenario"""
     scenario_path = Path(scenario_dir)
-    shallow_dir = scenario_path / 'shallow_output'
-    
+    shallow_dir = scenario_path / "shallow_output"
+
     if not shallow_dir.exists():
         return None
-    
+
     all_runs = []
     for file in sorted(shallow_dir.glob("GBR_shallow_output_*.csv")):
         try:
@@ -54,104 +47,111 @@ def load_shallow_output(scenario_dir):
         except Exception as e:
             st.warning(f"Error loading {file}: {str(e)}")
             continue
-    
+
     if not all_runs:
         return None
-    
-    combined_runs = pd.concat(all_runs, keys=range(len(all_runs)), names=['run', 'time'])
+
+    combined_runs = pd.concat(all_runs, keys=range(len(all_runs)), names=["run", "time"])
     return combined_runs
 
+
 @st.cache_data
-def load_industry_timeseries(scenario_dir, variable='production'):
+def load_industry_timeseries(scenario_dir, variable="production"):
     """Load all industry time series CSV files for a scenario"""
     scenario_path = Path(scenario_dir)
     scenario_name = scenario_path.name
-    
+
     # Find the directory matching the pattern mc_{scenario}_{variable}
     pattern = f"mc_{scenario_name}_{variable}"
     industry_dir = None
-    
+
     for subdir in scenario_path.iterdir():
         if subdir.is_dir() and subdir.name == pattern:
             industry_dir = subdir
             break
-    
+
     if industry_dir is None:
         return None
-    
+
     all_runs = []
     for file in sorted(industry_dir.glob(f"GBR_{variable}_{scenario_name}_*.csv")):
         try:
             # Read CSV with Time as index (first column)
             run_data = pd.read_csv(file, index_col=0)
             # Ensure index is named 'time' for consistency
-            run_data.index.name = 'time'
+            run_data.index.name = "time"
             all_runs.append(run_data)
         except Exception as e:
             st.warning(f"Error loading {file}: {str(e)}")
             continue
-    
+
     if not all_runs:
         return None
-    
-    combined_runs = pd.concat(all_runs, keys=range(len(all_runs)), names=['run', 'time'])
+
+    combined_runs = pd.concat(all_runs, keys=range(len(all_runs)), names=["run", "time"])
     return combined_runs
 
+
 @st.cache_data
-def load_industry_sales(scenario_dir, seller_industry='C25', buyer_industry='C29'):
+def load_industry_sales(scenario_dir, seller_industry="C25", buyer_industry="C29"):
     """Load all industry-to-industry sales CSV files for a scenario"""
     scenario_path = Path(scenario_dir)
     scenario_name = scenario_path.name
-    
+
     # Find the directory matching the pattern mc_{scenario}_{seller}_to_{buyer}_sales
     pattern = f"mc_{scenario_name}_{seller_industry.lower()}_to_{buyer_industry.lower()}_sales"
     sales_dir = None
-    
+
     for subdir in scenario_path.iterdir():
         if subdir.is_dir() and subdir.name == pattern:
             sales_dir = subdir
             break
-    
+
     if sales_dir is None:
         return None
-    
+
     all_runs = []
     col_name = f"{seller_industry}_to_{buyer_industry}_sales_LCU"
-    
-    for file in sorted(sales_dir.glob(f"GBR_{seller_industry.lower()}_to_{buyer_industry.lower()}_sales_{scenario_name}_*.csv")):
+
+    for file in sorted(
+        sales_dir.glob(f"GBR_{seller_industry.lower()}_to_{buyer_industry.lower()}_sales_{scenario_name}_*.csv")
+    ):
         try:
             run_data = pd.read_csv(file, index_col=0)
-            
+
             # Handle Date column - convert to proper datetime index
-            if run_data.index.name == 'Date' or (isinstance(run_data.index, pd.Index) and run_data.index.dtype == 'object'):
+            if run_data.index.name == "Date" or (
+                isinstance(run_data.index, pd.Index) and run_data.index.dtype == "object"
+            ):
                 # Parse dates like "2014-Q1"
                 def parse_quarterly_date(date_str):
                     try:
-                        year, quarter = date_str.split('-Q')
+                        year, quarter = date_str.split("-Q")
                         month = (int(quarter) - 1) * 3 + 1
                         return pd.Timestamp(year=int(year), month=month, day=1)
                     except:
                         return pd.NaT
-                
+
                 parsed_dates = [parse_quarterly_date(str(d)) for d in run_data.index]
                 run_data.index = pd.DatetimeIndex(parsed_dates)
-            
+
             all_runs.append(run_data)
         except Exception as e:
             st.warning(f"Error loading {file}: {str(e)}")
             continue
-    
+
     if not all_runs:
         return None
-    
-    combined_runs = pd.concat(all_runs, keys=range(len(all_runs)), names=['run', 'time'])
+
+    combined_runs = pd.concat(all_runs, keys=range(len(all_runs)), names=["run", "time"])
     return combined_runs
+
 
 def calculate_statistics(runs_df, variable_name):
     """Calculate mean and confidence intervals for a variable"""
     if runs_df is None:
         return None
-    
+
     # Handle both single column and multi-column DataFrames
     if isinstance(runs_df, pd.Series):
         var_data = runs_df
@@ -160,38 +160,51 @@ def calculate_statistics(runs_df, variable_name):
     else:
         # If variable_name not found, try to use the first column
         var_data = runs_df.iloc[:, 0]
-    
-    stats = var_data.groupby(level='time').agg([
-        ('mean', 'mean'),
-        ('median', 'median'),
-        ('q10', lambda x: x.quantile(0.1)),
-        ('q25', lambda x: x.quantile(0.25)),
-        ('q75', lambda x: x.quantile(0.75)),
-        ('q90', lambda x: x.quantile(0.9))
-    ])
-    
+
+    stats = var_data.groupby(level="time").agg(
+        [
+            ("mean", "mean"),
+            ("median", "median"),
+            ("q10", lambda x: x.quantile(0.1)),
+            ("q25", lambda x: x.quantile(0.25)),
+            ("q75", lambda x: x.quantile(0.75)),
+            ("q90", lambda x: x.quantile(0.9)),
+        ]
+    )
+
     return stats
 
-def create_comparison_plot(scenario_stats, variable_name, title, ylabel=None, 
-                           show_mean=True, show_median=False, show_ci=True,
-                           shock_start=None, shock_end=None):
+
+def create_comparison_plot(
+    scenario_stats,
+    variable_name,
+    title,
+    ylabel=None,
+    show_mean=True,
+    show_median=False,
+    show_ci=True,
+    shock_start=None,
+    shock_end=None,
+):
     """Create a comparison plot with mean, median, and/or confidence intervals for all scenarios"""
     fig = go.Figure()
-    
+
     # Determine time index from first available scenario
     time_index = None
     for scenario, stats in scenario_stats.items():
         if stats is not None:
             time_index = stats.index
             break
-    
+
     if time_index is None:
         return None
-    
+
     # Create date range if time_index is numeric
-    if isinstance(time_index, pd.RangeIndex) or (isinstance(time_index, pd.Index) and time_index.dtype in [np.int64, np.int32, np.int16]):
-        sim_start = pd.Timestamp('2014-01-01')
-        dates = pd.date_range(start=sim_start, periods=len(time_index), freq='QE')
+    if isinstance(time_index, pd.RangeIndex) or (
+        isinstance(time_index, pd.Index) and time_index.dtype in [np.int64, np.int32, np.int16]
+    ):
+        sim_start = pd.Timestamp("2014-01-01")
+        dates = pd.date_range(start=sim_start, periods=len(time_index), freq="QE")
     elif isinstance(time_index, pd.DatetimeIndex):
         dates = time_index
     else:
@@ -200,103 +213,115 @@ def create_comparison_plot(scenario_stats, variable_name, title, ylabel=None,
             dates = pd.to_datetime(time_index)
         except:
             # Fallback to numeric range
-            sim_start = pd.Timestamp('2014-01-01')
-            dates = pd.date_range(start=sim_start, periods=len(time_index), freq='QE')
-    
+            sim_start = pd.Timestamp("2014-01-01")
+            dates = pd.date_range(start=sim_start, periods=len(time_index), freq="QE")
+
     # Add grey background for shock period if specified
     # This will be added after we determine the actual date range from the data
-    
+
     # Plot each scenario
     for scenario, stats in scenario_stats.items():
         if stats is None:
             continue
-        
+
         # Skip first time step from stats
         if len(stats) <= 1:
             continue  # Not enough data points for this scenario
-        
+
         # Store original length before slicing
         original_length = len(stats)
         stats = stats.iloc[1:]
-        
+
         # Slice dates to match stats length (skip first time step)
         if len(dates) > 1:
             scenario_dates = dates[1:original_length]
         else:
             continue  # Not enough dates
-        
-        color = SCENARIO_COLORS.get(scenario, '#000000')
+
+        color = SCENARIO_COLORS.get(scenario, "#000000")
         label = SCENARIO_LABELS.get(scenario, scenario)
-        
+
         # Add confidence intervals if requested
         if show_ci:
             # Add 90% confidence interval (shaded area)
-            fig.add_trace(go.Scatter(
-                x=scenario_dates,
-                y=stats['q90'],
-                fill=None,
-                mode='lines',
-                line_color='rgba(0,0,0,0)',
-                showlegend=False,
-                hoverinfo='skip'
-            ))
-            fig.add_trace(go.Scatter(
-                x=scenario_dates,
-                y=stats['q10'],
-                fill='tonexty',
-                mode='lines',
-                line_color='rgba(0,0,0,0)',
-                fillcolor=f'rgba({int(color[1:3], 16)}, {int(color[3:5], 16)}, {int(color[5:7], 16)}, 0.2)',
-                name=f'{label} 90% CI',
-                showlegend=True,
-                legendgroup=scenario
-            ))
-            
+            fig.add_trace(
+                go.Scatter(
+                    x=scenario_dates,
+                    y=stats["q90"],
+                    fill=None,
+                    mode="lines",
+                    line_color="rgba(0,0,0,0)",
+                    showlegend=False,
+                    hoverinfo="skip",
+                )
+            )
+            fig.add_trace(
+                go.Scatter(
+                    x=scenario_dates,
+                    y=stats["q10"],
+                    fill="tonexty",
+                    mode="lines",
+                    line_color="rgba(0,0,0,0)",
+                    fillcolor=f"rgba({int(color[1:3], 16)}, {int(color[3:5], 16)}, {int(color[5:7], 16)}, 0.2)",
+                    name=f"{label} 90% CI",
+                    showlegend=True,
+                    legendgroup=scenario,
+                )
+            )
+
             # Add 75% confidence interval (more transparent)
-            fig.add_trace(go.Scatter(
-                x=scenario_dates,
-                y=stats['q75'],
-                fill=None,
-                mode='lines',
-                line_color='rgba(0,0,0,0)',
-                showlegend=False,
-                hoverinfo='skip',
-                legendgroup=scenario
-            ))
-            fig.add_trace(go.Scatter(
-                x=scenario_dates,
-                y=stats['q25'],
-                fill='tonexty',
-                mode='lines',
-                line_color='rgba(0,0,0,0)',
-                fillcolor=f'rgba({int(color[1:3], 16)}, {int(color[3:5], 16)}, {int(color[5:7], 16)}, 0.1)',
-                name=f'{label} 75% CI',
-                showlegend=True,
-                legendgroup=scenario
-            ))
-        
+            fig.add_trace(
+                go.Scatter(
+                    x=scenario_dates,
+                    y=stats["q75"],
+                    fill=None,
+                    mode="lines",
+                    line_color="rgba(0,0,0,0)",
+                    showlegend=False,
+                    hoverinfo="skip",
+                    legendgroup=scenario,
+                )
+            )
+            fig.add_trace(
+                go.Scatter(
+                    x=scenario_dates,
+                    y=stats["q25"],
+                    fill="tonexty",
+                    mode="lines",
+                    line_color="rgba(0,0,0,0)",
+                    fillcolor=f"rgba({int(color[1:3], 16)}, {int(color[3:5], 16)}, {int(color[5:7], 16)}, 0.1)",
+                    name=f"{label} 75% CI",
+                    showlegend=True,
+                    legendgroup=scenario,
+                )
+            )
+
         # Add mean line if requested
         if show_mean:
-            fig.add_trace(go.Scatter(
-                x=scenario_dates,
-                y=stats['mean'],
-                mode='lines',
-                name=f'{label} Mean',
-                line=dict(color=color, width=2),
-                legendgroup=scenario
-            ))
-        
+            fig.add_trace(
+                go.Scatter(
+                    x=scenario_dates,
+                    y=stats["mean"],
+                    mode="lines",
+                    name=f"{label} Mean",
+                    line=dict(color=color, width=2),
+                    legendgroup=scenario,
+                )
+            )
+
         # Add median line if requested
         if show_median:
-            fig.add_trace(go.Scatter(
-                x=scenario_dates,
-                y=stats['median'],
-                mode='lines',
-                name=f'{label} Median',
-                line=dict(color=color, width=2),
-                legendgroup=scenario
-            ))
-    
+            fig.add_trace(
+                go.Scatter(
+                    x=scenario_dates,
+                    y=stats["median"],
+                    mode="lines",
+                    name=f"{label} Median",
+                    line=dict(color=color, width=2),
+                    legendgroup=scenario,
+                )
+            )
+
     # Add grey background for shock period if specified
     if shock_start is not None and shock_end is not None:
         # Ensure shock dates are Timestamps
@@ -326,70 +351,51 @@ def create_comparison_plot(scenario_stats, variable_name, title, ylabel=None,
                 align="left",
                 bgcolor="rgba(200,200,200,0.5)",
                 bordercolor="rgba(200,200,200,0.5)",
-                xanchor="left"
+                xanchor="left",
             )
-    
+
     fig.update_layout(
-        title=dict(
-            text=title,
-            font=dict(size=18)
-        ),
-        xaxis_title=dict(
-            text="Time",
-            font=dict(size=16)
-        ),
-        yaxis_title=dict(
-            text=ylabel or variable_name,
-            font=dict(size=16)
-        ),
+        title=dict(text=title, font=dict(size=18)),
+        xaxis_title=dict(text="Time", font=dict(size=16)),
+        yaxis_title=dict(text=ylabel or variable_name, font=dict(size=16)),
         showlegend=True,
-        legend=dict(
-            font=dict(size=14)
-        ),
-        hovermode='x unified',
+        legend=dict(font=dict(size=14)),
+        hovermode="x unified",
         xaxis=dict(
-            tickformat='%Y-Q%q',
-            showgrid=True,
-            gridcolor='rgba(200,200,200,0.3)',
-            gridwidth=1,
-            tickfont=dict(size=14)
+            tickformat="%Y-Q%q", showgrid=True, gridcolor="rgba(200,200,200,0.3)", gridwidth=1, tickfont=dict(size=14)
         ),
-        yaxis=dict(
-            showgrid=True,
-            gridcolor='rgba(200,200,200,0.3)',
-            gridwidth=1,
-            tickfont=dict(size=14)
-        ),
-        height=500
+        yaxis=dict(showgrid=True, gridcolor="rgba(200,200,200,0.3)", gridwidth=1, tickfont=dict(size=14)),
+        height=500,
     )
-    
+
     return fig
 
+
 def main():
-    st.markdown("""
+    st.markdown(
+        """
         <style>
         .block-container { padding-top: 1rem !important; }
         .css-18e3th9 { padding-top: 1rem !important; }
         .css-1d391kg { padding-top: 1rem !important; }
         </style>
-    """, unsafe_allow_html=True)
-    
+    """,
+        unsafe_allow_html=True,
+    )
+
     st.title("Scenario Comparison Dashboard")
-    
+
     with st.sidebar:
         st.header("Configuration")
-        
-        base_dir = st.text_input(
-            "Base Output Directory",
-            value="dev/output"
-        )
-        
+
+        base_dir = st.text_input("Base Output Directory", value="dev/output")
+
         st.markdown("---")
         st.subheader("Display Options")
         show_mean = st.checkbox("Show Mean", value=True)
         show_median = st.checkbox("Show Median", value=False)
         show_ci = st.checkbox("Show Confidence Intervals", value=True)
-        
+
         st.markdown("---")
         st.subheader("Shock Period")
         show_shock_period = st.checkbox("Show Shock Period Background", value=True)
@@ -397,7 +403,7 @@ def main():
         shock_start_quarter = st.number_input("Shock Start Quarter", value=2, min_value=1, max_value=4)
         shock_end_year = st.number_input("Shock End Year", value=2017, min_value=2014, max_value=2030)
         shock_end_quarter = st.number_input("Shock End Quarter", value=2, min_value=1, max_value=4)
-        
+
         # Convert to Timestamp - use end of quarter for proper coverage
         shock_start = None
         shock_end = None
@@ -415,74 +421,113 @@ def main():
                 shock_end = pd.Timestamp(year=int(shock_end_year), month=6, day=30)
             else:  # Q1
                 shock_end = pd.Timestamp(year=int(shock_end_year), month=3, day=31)
-        
+
         st.markdown("---")
         st.subheader("Shallow Output Variables")
         shallow_vars = st.multiselect(
             "Select variables to compare:",
-            ["GDP", "Gross Output", "CPI", "Unemployment Rate", "Employment Rate", 
-             "Production", "Sales", "Wages", "Profits", "Household Consumption"],
-            default=["GDP", "Gross Output", "CPI"]
+            [
+                "GDP",
+                "Gross Output",
+                "CPI",
+                "Unemployment Rate",
+                "Employment Rate",
+                "Production",
+                "Sales",
+                "Wages",
+                "Profits",
+                "Household Consumption",
+            ],
+            default=["GDP", "Gross Output", "CPI"],
         )
-        
+
         st.markdown("---")
         st.subheader("Industry Time Series")
         # Create display options with mapped names
         industry_variable_options = [
-            "production", 
-            "demand", 
-            "deposits", 
-            "nominal_amount_sold_in_lcu", 
-            "nominal_amount_spent_in_lcu", 
+            "production",
+            "demand",
+            "deposits",
+            "nominal_amount_sold_in_lcu",
+            "nominal_amount_spent_in_lcu",
             "target_capital_inputs",
             "target_long_term_credit",
-            "real_amount_bought_as_capital_goods"
+            "real_amount_bought_as_capital_goods",
         ]
         industry_variable_display = [VARIABLE_DISPLAY_NAMES.get(v, v.title()) for v in industry_variable_options]
-        selected_display = st.selectbox(
-            "Select industry variable:",
-            industry_variable_display,
-            index=0
-        )
+        selected_display = st.selectbox("Select industry variable:", industry_variable_display, index=0)
         # Get the actual variable name from the display name
         industry_variable = industry_variable_options[industry_variable_display.index(selected_display)]
         industry_codes = st.multiselect(
             "Select industries to compare:",
-            ["A01", "A03", "B05", "B07", "B09", "C10T12", "C13T15", "C16", "C17", 
-             "C19", "C20", "C21", "C22", "C23", "C24", "C25", "C26", "C27", "C28", 
-             "C29", "C30", "C31T33", "D", "E", "F", "G", "H49", "H50", "H51", "H52", 
-             "H53", "I", "J58T60", "J61", "J62", "K", "L", "M", "N", "O", "P", "Q", "R_S"],
-            default=["C25", "C29"]
+            [
+                "A01",
+                "A03",
+                "B05",
+                "B07",
+                "B09",
+                "C10T12",
+                "C13T15",
+                "C16",
+                "C17",
+                "C19",
+                "C20",
+                "C21",
+                "C22",
+                "C23",
+                "C24",
+                "C25",
+                "C26",
+                "C27",
+                "C28",
+                "C29",
+                "C30",
+                "C31T33",
+                "D",
+                "E",
+                "F",
+                "G",
+                "H49",
+                "H50",
+                "H51",
+                "H52",
+                "H53",
+                "I",
+                "J58T60",
+                "J61",
+                "J62",
+                "K",
+                "L",
+                "M",
+                "N",
+                "O",
+                "P",
+                "Q",
+                "R_S",
+            ],
+            default=["C25", "C29"],
         )
-        
+
         st.markdown("---")
         st.subheader("Industry-to-Industry Sales")
-        seller_industry = st.selectbox(
-            "Seller Industry:",
-            ["C25", "C26", "C27", "C28", "C29"],
-            index=0
-        )
-        buyer_industry = st.selectbox(
-            "Buyer Industry:",
-            ["C25", "C26", "C27", "C28", "C29"],
-            index=4
-        )
-    
+        seller_industry = st.selectbox("Seller Industry:", ["C25", "C26", "C27", "C28", "C29"], index=0)
+        buyer_industry = st.selectbox("Buyer Industry:", ["C25", "C26", "C27", "C28", "C29"], index=4)
+
     # Define scenarios
     scenarios = {
-        'baseline': Path(base_dir) / 'baseline',
-        'C29_shocked': Path(base_dir) / 'C29_shocked',
-        'C29_subsidised': Path(base_dir) / 'C29_subsidised'
+        "baseline": Path(base_dir) / "baseline",
+        "C29_shocked": Path(base_dir) / "C29_shocked",
+        "C29_subsidised": Path(base_dir) / "C29_subsidised",
     }
-    
+
     # Load shallow output data
     st.header("Shallow Output Variables Comparison")
-    
+
     if shallow_vars:
         shallow_data = {}
         for scenario, scenario_path in scenarios.items():
             shallow_data[scenario] = load_shallow_output(scenario_path)
-        
+
         # Create tabs for each variable
         tabs = st.tabs(shallow_vars)
         for i, var in enumerate(shallow_vars):
@@ -494,7 +539,7 @@ def main():
                         scenario_stats[scenario] = stats
                     else:
                         scenario_stats[scenario] = None
-                
+
                 fig = create_comparison_plot(
                     scenario_stats,
                     var,
@@ -504,7 +549,7 @@ def main():
                     show_median=show_median,
                     show_ci=show_ci,
                     shock_start=shock_start if show_shock_period else None,
-                    shock_end=shock_end if show_shock_period else None
+                    shock_end=shock_end if show_shock_period else None,
                 )
                 if fig:
                     st.plotly_chart(fig, use_container_width=True)
@@ -512,15 +557,15 @@ def main():
                     st.warning(f"Could not create plot for {var}. Check if data is available.")
     else:
         st.info("Please select at least one shallow output variable from the sidebar.")
-    
+
     # Load industry time series data
     st.header("Industry Time Series Comparison")
-    
+
     if industry_codes:
         industry_data = {}
         for scenario, scenario_path in scenarios.items():
             industry_data[scenario] = load_industry_timeseries(scenario_path, industry_variable)
-        
+
         # Create tabs for each industry
         tabs = st.tabs(industry_codes)
         for i, industry in enumerate(industry_codes):
@@ -532,7 +577,7 @@ def main():
                         scenario_stats[scenario] = stats
                     else:
                         scenario_stats[scenario] = None
-                
+
                 # Get display name for the variable
                 var_display_name = VARIABLE_DISPLAY_NAMES.get(industry_variable, industry_variable.title())
                 fig = create_comparison_plot(
@@ -544,7 +589,7 @@ def main():
                     show_median=show_median,
                     show_ci=show_ci,
                     shock_start=shock_start if show_shock_period else None,
-                    shock_end=shock_end if show_shock_period else None
+                    shock_end=shock_end if show_shock_period else None,
                 )
                 if fig:
                     st.plotly_chart(fig, use_container_width=True)
@@ -552,14 +597,14 @@ def main():
                     st.warning(f"Could not create plot for {industry}. Check if data is available.")
     else:
         st.info("Please select at least one industry from the sidebar.")
-    
+
     # Load industry-to-industry sales data
     st.header("Industry-to-Industry Sales Comparison")
-    
+
     sales_data = {}
     for scenario, scenario_path in scenarios.items():
         sales_data[scenario] = load_industry_sales(scenario_path, seller_industry, buyer_industry)
-    
+
     scenario_stats = {}
     col_name = f"{seller_industry}_to_{buyer_industry}_sales_LCU"
     for scenario in scenarios.keys():
@@ -573,7 +618,7 @@ def main():
             if actual_col is None and len(sales_data[scenario].columns) > 0:
                 # Use first column if exact match not found
                 actual_col = sales_data[scenario].columns[0]
-            
+
             if actual_col:
                 stats = calculate_statistics(sales_data[scenario], actual_col)
                 scenario_stats[scenario] = stats
@@ -581,7 +626,7 @@ def main():
                 scenario_stats[scenario] = None
         else:
             scenario_stats[scenario] = None
-    
+
     fig = create_comparison_plot(
         scenario_stats,
         col_name,
@@ -591,12 +636,15 @@ def main():
         show_median=show_median,
         show_ci=show_ci,
         shock_start=shock_start if show_shock_period else None,
-        shock_end=shock_end if show_shock_period else None
+        shock_end=shock_end if show_shock_period else None,
     )
     if fig:
         st.plotly_chart(fig, use_container_width=True)
     else:
-        st.warning(f"Could not create plot for {seller_industry} to {buyer_industry} sales. Check if data is available.")
+        st.warning(
+            f"Could not create plot for {seller_industry} to {buyer_industry} sales. Check if data is available."
+        )
+
 
 if __name__ == "__main__":
     main()
