@@ -15,6 +15,7 @@ from pandas.io.stata import StataReader
 
 from macro_data.readers.population_data.was_reader import (
     WASReader,
+    RENTAL_INCOME_NOMINAL_IMPUTE,
     get_var_mapping,
     household_var_mapping,
     person_var_mapping,
@@ -238,6 +239,59 @@ class TestWASReader:
         for var in expected_numerical:
             assert var in var_numerical, f"Variable {var} not in var_numerical"
 
+    @patch("pandas.read_stata")
+    def test_rental_income_missing_codes(self, mock_read_stata):
+        """Test rental income -7→NaN (not applicable), -9/-8/-6→12000.01 (value unknown)."""
+        mock_data = pd.DataFrame({
+            "pidno": [1, 2, 3, 4, 5],
+            "sexr7": [1, 2, 1, 2, 1],
+            "dvrentincamannualr7": [5000, -7, -9, -8, 2000],
+        })
+        mock_read_stata.return_value = mock_data
+
+        result = WASReader.read_stata(
+            path="test_path.dta",
+            country_name="United Kingdom",
+            country_name_short="GB",
+            year=2022,
+            variable_suffix="r7",
+            file_type="person",
+        )
+
+        col = "DV - Annual amount (£) received from rental income"
+        vals = result[col].values
+        assert vals[0] == 5000
+        assert pd.isna(vals[1])
+        assert vals[2] == RENTAL_INCOME_NOMINAL_IMPUTE
+        assert vals[3] == RENTAL_INCOME_NOMINAL_IMPUTE
+        assert vals[4] == 2000
+
+    @patch("pandas.read_stata")
+    def test_rental_income_fallback(self, mock_read_stata):
+        """Test dvrentamtannual used when dvrentincamannual is missing."""
+        mock_data = pd.DataFrame({
+            "pidno": [1, 2],
+            "sexr7": [1, 2],
+            "dvrentamtannualr7": [3000, 6000],
+        })
+        mock_read_stata.return_value = mock_data
+
+        result = WASReader.read_stata(
+            path="test_path.dta",
+            country_name="United Kingdom",
+            country_name_short="GB",
+            year=2022,
+            variable_suffix="r7",
+            file_type="person",
+        )
+
+        col = "DV - Annual amount (£) received from rental income"
+        assert col in result.columns
+        vals = result[col].values
+        assert vals[0] == 3000
+        assert vals[1] == 6000
+        assert "DV - Annual rental income (alternate)" not in result.columns
+
     def test_dataframe_attributes(self, sample_individuals_data, sample_households_data):
         """Test that WASReader properly stores and exposes DataFrame attributes."""
         was_reader = WASReader(
@@ -387,8 +441,23 @@ class TestWASReader:
                 for stata_name, standard_name in mapping.items():
                     if stata_name.lower() not in hh_cols_lower:
                         hh_missing_by_var.setdefault(standard_name, []).append(round_num)
-            else:
-                files_used.append(f"Round {round_num} household: NO FILE FOUND")
+        else:
+            files_used.append(f"Round {round_num} household: NO FILE FOUND")
+
+        # Variable pairs where either main or fallback suffices; only fail if both missing
+        person_fallback_pairs = [
+            (
+                "DV - Annual amount (£) received from rental income",
+                "DV - Annual rental income (alternate)",
+            ),
+            ("SICCODE", "SICCODE 2-digit"),
+        ]
+        for main, fallback in person_fallback_pairs:
+            main_missing = set(person_missing_by_var.pop(main, []))
+            fallback_missing = set(person_missing_by_var.pop(fallback, []))
+            both_missing = main_missing & fallback_missing
+            if both_missing:
+                person_missing_by_var[f"{main} (and {fallback})"] = sorted(both_missing)
 
         lines = [
             "Variables missing in at least one round/wave",

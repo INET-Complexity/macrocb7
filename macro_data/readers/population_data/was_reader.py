@@ -60,12 +60,18 @@ person_var_mapping = {
     # Income
     "DVGIEmp{round}": "Usual gross annual earnings for employees (main and second job)",   
     "DVGISE{round}": "Total Annual Gross self employed income (main and second job)",  
-    "dvrentincamannual{round}": "DV - Annual amount (£) received from rental income", 
+    "dvrentincamannual{round}": "DV - Annual amount (£) received from rental income",
+    "dvrentamtannual{round}": "DV - Annual rental income (alternate)",  # Fallback when dvrentincamannual missing
     "fincv{round}": "Total income in £ over last 12 months received in dividends, interest or return on investments",  # Total income from investments
     "wageben1{round}": "Working Age Benefits 1",
     "disben1{round}": "Disability Benefits 1",
     "FSavAb{round}": "Savings in the past two years",  # Categorical 1-11, mapped via FSAVAB_BAND_TO_GBP
 }
+
+# Survey missing-value codes for rental income: -7 = not applicable → NaN; -9/-8/-6 = value unknown → nominal
+RENTAL_INCOME_NA_CODES = [-7]  # Not applicable (no rental income)
+RENTAL_INCOME_UNKNOWN_CODES = [-9, -8, -6]  # Receives rent but value unknown; impute 1000.01
+RENTAL_INCOME_NOMINAL_IMPUTE = 12000.01  # Annual rental income; nominal for value-unknown codes
 
 # FSavAb: Savings in the past two years – band codes 1–11 to midpoint GBP (two-year total)
 FSAVAB_BAND_TO_GBP = {
@@ -155,7 +161,8 @@ var_numerical = [
     "Total gross regular household annual income",  # Total gross regular household annual income
     "Annual Household Income - Gross Employment income",  # Gross annual income from employment
     "Annual Household Income - Gross Self-Employed income",  # Gross annual self-employed income
-    "DV - Annual amount (£) received from rental income",  # Annual rental income
+    "DV - Annual amount (£) received from rental income",
+    "DV - Annual rental income (alternate)",
     "Annual Household Income - Gross rental income",  # Gross rental income
     "Annual Household Income - Net rental income",  # Net rental income
     "Total income in £ over last 12 months received in dividends, interest or return on investments",  # Total income from investments
@@ -508,4 +515,37 @@ class WASReader:
         var_numerical_union = [v for v in var_numerical if v in df.columns]
         for col in var_numerical_union:
             df[col] = pd.to_numeric(df[col], errors="coerce")
+
+        if file_type == "person":
+            _apply_rental_income_missing_codes(df)
+            _apply_rental_income_fallback(df)
         return df
+
+
+def _apply_rental_income_missing_codes(df: pd.DataFrame) -> None:
+    """Set -7 to NaN (not applicable); -9/-8/-6 to 12000.01 (receives rent, value unknown)."""
+    rental_cols = [
+        "DV - Annual amount (£) received from rental income",
+        "DV - Annual rental income (alternate)",
+    ]
+    for col in rental_cols:
+        if col in df.columns:
+            df[col] = (
+                df[col]
+                .replace(RENTAL_INCOME_NA_CODES, np.nan)
+                .replace(RENTAL_INCOME_UNKNOWN_CODES, RENTAL_INCOME_NOMINAL_IMPUTE)
+            )
+
+
+def _apply_rental_income_fallback(df: pd.DataFrame) -> None:
+    """Use dvrentamtannual (alternate) when dvrentincamannual is missing."""
+    primary = "DV - Annual amount (£) received from rental income"
+    alternate = "DV - Annual rental income (alternate)"
+    if alternate in df.columns:
+        if primary not in df.columns:
+            df.rename(columns={alternate: primary}, inplace=True)
+        else:
+            missing = df[primary].isna()
+            if missing.any():
+                df.loc[missing, primary] = df.loc[missing, alternate]
+            df.drop(columns=[alternate], inplace=True)
