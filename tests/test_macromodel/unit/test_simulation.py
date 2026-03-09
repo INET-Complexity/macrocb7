@@ -699,7 +699,7 @@ def test_prehooks(datawrapper):
     # Track hook calls
     hook_calls = []
 
-    def test_hook(simulation: Simulation, t:int, year: int, month: int) -> None:
+    def test_hook(simulation: Simulation, t: int, year: int, month: int) -> None:
         """Simple test hook that records when it's called."""
         hook_calls.append((t, year, month))
 
