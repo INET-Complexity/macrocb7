@@ -62,9 +62,9 @@ person_var_mapping = {
     "DVGISE{round}": "Total Annual Gross self employed income (main and second job)",  
     "dvrentincamannual{round}": "DV - Annual amount (£) received from rental income",
     "dvrentamtannual{round}": "DV - Annual rental income (alternate)",  # Fallback when dvrentincamannual missing
-    "fincv{round}": "Total income in £ over last 12 months received in dividends, interest or return on investments",  # Total income from investments
+    "fincv{round}": "Total income in £ over last 12 months received in dividends, interest or return on investments",
+    "fincvb{round}": "Approx interest received, dividends or return on investments",  # Fallback, banded 1-11
     "wageben1{round}": "Working Age Benefits 1",
-    "disben1{round}": "Disability Benefits 1",
     "FSavAb{round}": "Savings in the past two years",  # Categorical 1-11, mapped via FSAVAB_BAND_TO_GBP
 }
 
@@ -72,6 +72,25 @@ person_var_mapping = {
 RENTAL_INCOME_NA_CODES = [-7]  # Not applicable (no rental income)
 RENTAL_INCOME_UNKNOWN_CODES = [-9, -8, -6]  # Receives rent but value unknown; impute 1000.01
 RENTAL_INCOME_NOMINAL_IMPUTE = 12000.01  # Annual rental income; nominal for value-unknown codes
+
+# FIncVb: Approx interest/dividends/return – band codes 1–11 to midpoint GBP (annual)
+# -7 = does not apply → NaN; -9/-8/-6 → 100.01
+FINCVB_BAND_TO_GBP = {
+    1: 50,        # Less than £100
+    2: 174.5,     # £100 to £249
+    3: 374.5,     # £250 to £499
+    4: 624.5,     # £500 to £749
+    5: 874.5,     # £750 to £999
+    6: 1499.5,    # £1,000 to £1,999
+    7: 3499.5,    # £2,000 to £4,999
+    8: 7499.5,    # £5,000 to £9,999
+    9: 17499.5,   # £10,000 to £24,999
+    10: 37499.5,  # £25,000 to £49,999
+    11: 75000,    # £50,000 or more
+}
+FINCV_NA_CODES = [-7]
+FINCV_UNKNOWN_CODES = [-9, -8, -6]
+FINCV_NOMINAL_IMPUTE = 100.01
 
 # FSavAb: Savings in the past two years – band codes 1–11 to midpoint GBP (two-year total)
 FSAVAB_BAND_TO_GBP = {
@@ -165,14 +184,14 @@ var_numerical = [
     "DV - Annual rental income (alternate)",
     "Annual Household Income - Gross rental income",  # Gross rental income
     "Annual Household Income - Net rental income",  # Net rental income
-    "Total income in £ over last 12 months received in dividends, interest or return on investments",  # Total income from investments
+    "Total income in £ over last 12 months received in dividends, interest or return on investments",
+    "Approx interest received, dividends or return on investments",
     "Annual Household Income - Gross investment income",  # Gross investment income
     "Annual Household Income - Net investment income",  # Net investment income
     "Annual Household Income - Gross occupational or private pension",  # Annual Household Income - Gross occupational or private pension
     "Annual Household Income - Total benefits received",  # Total benefits received
-    "Working Age Benefits 1",  # Working Age Benefits
-    "Disability Benefits 1",  # Disability Benefits
-    "Pensioner Benefits 1",  # Pensioner Benefits
+    "Working Age Benefits 1",
+    "Pensioner Benefits 1",
     "Total net regular household annual income (after housing costs)",  # Total net regular household annual income (after housing costs)
     "Savings in the past two years",
     
@@ -519,6 +538,8 @@ class WASReader:
         if file_type == "person":
             _apply_rental_income_missing_codes(df)
             _apply_rental_income_fallback(df)
+            _apply_investment_income_missing_codes(df)
+            _apply_investment_income_fallback(df)
         return df
 
 
@@ -541,6 +562,39 @@ def _apply_rental_income_fallback(df: pd.DataFrame) -> None:
     """Use dvrentamtannual (alternate) when dvrentincamannual is missing."""
     primary = "DV - Annual amount (£) received from rental income"
     alternate = "DV - Annual rental income (alternate)"
+    if alternate in df.columns:
+        if primary not in df.columns:
+            df.rename(columns={alternate: primary}, inplace=True)
+        else:
+            missing = df[primary].isna()
+            if missing.any():
+                df.loc[missing, primary] = df.loc[missing, alternate]
+            df.drop(columns=[alternate], inplace=True)
+
+
+def _apply_investment_income_missing_codes(df: pd.DataFrame) -> None:
+    """Set -7 to NaN; -9/-8/-6 to 100.01. For fincvb, map bands 1-11 to GBP midpoints."""
+    primary = "Total income in £ over last 12 months received in dividends, interest or return on investments"
+    alternate = "Approx interest received, dividends or return on investments"
+    for col in [primary, alternate]:
+        if col not in df.columns:
+            continue
+        df[col] = (
+            df[col]
+            .replace(FINCV_NA_CODES, np.nan)
+            .replace(FINCV_UNKNOWN_CODES, FINCV_NOMINAL_IMPUTE)
+        )
+    if alternate in df.columns:
+        mask = df[alternate].isin(FINCVB_BAND_TO_GBP.keys())
+        mapped = df[alternate].map(FINCVB_BAND_TO_GBP)
+        df[alternate] = df[alternate].astype(float)
+        df.loc[mask, alternate] = mapped[mask]
+
+
+def _apply_investment_income_fallback(df: pd.DataFrame) -> None:
+    """Use fincvb (alternate) when fincv is missing."""
+    primary = "Total income in £ over last 12 months received in dividends, interest or return on investments"
+    alternate = "Approx interest received, dividends or return on investments"
     if alternate in df.columns:
         if primary not in df.columns:
             df.rename(columns={alternate: primary}, inplace=True)

@@ -15,6 +15,7 @@ from pandas.io.stata import StataReader
 
 from macro_data.readers.population_data.was_reader import (
     WASReader,
+    FINCV_NOMINAL_IMPUTE,
     RENTAL_INCOME_NOMINAL_IMPUTE,
     get_var_mapping,
     household_var_mapping,
@@ -292,6 +293,58 @@ class TestWASReader:
         assert vals[1] == 6000
         assert "DV - Annual rental income (alternate)" not in result.columns
 
+    @patch("pandas.read_stata")
+    def test_investment_income_missing_codes(self, mock_read_stata):
+        """Test fincv -7→NaN, -9/-8/-6→100.01."""
+        mock_data = pd.DataFrame({
+            "pidno": [1, 2, 3, 4],
+            "sexr7": [1, 2, 1, 2],
+            "fincvr7": [500, -7, -9, 200],
+        })
+        mock_read_stata.return_value = mock_data
+
+        result = WASReader.read_stata(
+            path="test_path.dta",
+            country_name="United Kingdom",
+            country_name_short="GB",
+            year=2022,
+            variable_suffix="r7",
+            file_type="person",
+        )
+
+        col = "Total income in £ over last 12 months received in dividends, interest or return on investments"
+        vals = result[col].values
+        assert vals[0] == 500
+        assert pd.isna(vals[1])
+        assert vals[2] == FINCV_NOMINAL_IMPUTE
+        assert vals[3] == 200
+
+    @patch("pandas.read_stata")
+    def test_investment_income_fallback(self, mock_read_stata):
+        """Test fincvb used when fincv is missing."""
+        mock_data = pd.DataFrame({
+            "pidno": [1, 2],
+            "sexr7": [1, 2],
+            "fincvbr7": [3, 7],
+        })
+        mock_read_stata.return_value = mock_data
+
+        result = WASReader.read_stata(
+            path="test_path.dta",
+            country_name="United Kingdom",
+            country_name_short="GB",
+            year=2022,
+            variable_suffix="r7",
+            file_type="person",
+        )
+
+        col = "Total income in £ over last 12 months received in dividends, interest or return on investments"
+        assert col in result.columns
+        # Band 3→374.5, 7→3499.5
+        assert result[col].iloc[0] == 374.5
+        assert result[col].iloc[1] == 3499.5
+        assert "Approx interest received, dividends or return on investments" not in result.columns
+
     def test_dataframe_attributes(self, sample_individuals_data, sample_households_data):
         """Test that WASReader properly stores and exposes DataFrame attributes."""
         was_reader = WASReader(
@@ -451,6 +504,10 @@ class TestWASReader:
                 "DV - Annual rental income (alternate)",
             ),
             ("SICCODE", "SICCODE 2-digit"),
+            (
+                "Total income in £ over last 12 months received in dividends, interest or return on investments",
+                "Approx interest received, dividends or return on investments",
+            ),
         ]
         for main, fallback in person_fallback_pairs:
             main_missing = set(person_missing_by_var.pop(main, []))
