@@ -22,6 +22,7 @@ from macro_data.processing.synthetic_population.utils import (
 )
 from macro_data.readers.default_readers import DataReaders
 from macro_data.readers.exogenous_data import ExogenousCountryData
+from macro_data.readers.population_data.was_reader import FSAVAB_BAND_TO_GBP
 from macro_data.util.regressions import fit_linear
 
 # WAS-specific column restrictions - using standard column names (matching HFCS and households.py expectations)
@@ -417,10 +418,19 @@ class SyntheticWASPopulation(SyntheticPopulation):
             "Annual Household Income - Gross rental income": "Rental Income from Real Estate",
             "Total gross regular household annual income": "Income",
             "Total net regular household annual income (after housing costs)": "Income after housing",
-            "How much on average do you save every month": "Monthly Savings",
-            "Approximately how much on average do you save every month": "Monthly Savings Approx",
+            "Savings in the past two years": "Two-Year Savings",
         }
-        
+
+        # Aggregate person-level FSavAb (band codes 1–11) to household, mapping bands to GBP midpoints
+        was_col = "Savings in the past two years"
+        expected_col = "Two-Year Savings"
+        if was_col in individuals_df.columns and expected_col not in households_df.columns:
+            if "HID" in individuals_df.columns and "HID" in households_df.columns:
+                codes = pd.to_numeric(individuals_df[was_col], errors="coerce")
+                gbp = codes.map(lambda c: FSAVAB_BAND_TO_GBP.get(int(c), 0) if pd.notna(c) and 1 <= c <= 11 else 0)
+                hh_savings = individuals_df.assign(_gbp=gbp).groupby("HID")["_gbp"].max()
+                households_df[expected_col] = households_df["HID"].map(hh_savings).fillna(0)
+
         # Apply household column mappings
         for was_col, expected_col in household_column_mapping.items():
             if was_col in households_df.columns and expected_col not in households_df.columns:
@@ -443,12 +453,13 @@ class SyntheticWASPopulation(SyntheticPopulation):
         
         # Ensure numeric columns are numeric
         household_numeric_cols = [
-            "Tenure", "Tenure Status of the Main Residence", "Rent Paid", "Value of the Main Residence", 
+            "Tenure", "Tenure Status of the Main Residence", "Rent Paid", "Value of the Main Residence",
             "Number of Properties other than Household Main Residence",
             "Value of other Properties", "Rental Income from Real Estate",
             "Employee Income", "Regular Social Transfers", "Income from Financial Assets",
             "Wealth in Deposits", "Outstanding Balance of HMR Mortgages",
             "Outstanding Balance of Mortgages on other Properties", "Income",
+            "Two-Year Savings",
         ]
 
         for col in household_numeric_cols:
@@ -767,20 +778,13 @@ class SyntheticWASPopulation(SyntheticPopulation):
             self.household_data["Debt Installments"] = total_installments
 
     def set_household_saving_rates(self, independents: Optional[list[str]] = None) -> None:
-        """ Set household saving rates as ratio of reported monthly savings to net income after housing."""
-        if "Monthly Savings" not in self.household_data.columns:
-            self.household_data["Monthly Savings"] = 0.0
-        if "Monthly Savings Approx" not in self.household_data.columns:
-            self.household_data["Monthly Savings Approx"] = 0.0
+        """Set household saving rates as ratio of two-year savings (GBP, converted to annual) to income."""
+        if "Two-Year Savings" not in self.household_data.columns:
+            self.household_data["Two-Year Savings"] = 0.0
 
-        savings_exact = self.household_data["Monthly Savings"].fillna(0)
-        savings_approx = self.household_data["Monthly Savings Approx"].fillna(0)
-
-        self.household_data["Saving"] = np.where(
-            savings_exact > 0,
-            savings_exact,
-            np.where(savings_approx > 0, savings_approx, 0.0),
-        )
+        two_year_savings = self.household_data["Two-Year Savings"].fillna(0).values
+        # Convert two-year savings to annual for saving rate (divide by 2)
+        self.household_data["Saving"] = two_year_savings / 2
 
         income = self.household_data["Income"].fillna(0)
         safe_income = income.replace(0, np.nan)

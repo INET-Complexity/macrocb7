@@ -63,8 +63,22 @@ person_var_mapping = {
     "fincv{round}": "Total income in £ over last 12 months received in dividends, interest or return on investments",  # Total income from investments
     "wageben1{round}": "Working Age Benefits 1",
     "disben1{round}": "Disability Benefits 1",
-    "OSavMuc{round}": "How much on average do you save every month",
-    "OSavMucb{round}": "Approximately how much on average do you save every month",
+    "FSavAb{round}": "Savings in the past two years",  # Categorical 1-11, mapped via FSAVAB_BAND_TO_GBP
+}
+
+# FSavAb: Savings in the past two years – band codes 1–11 to midpoint GBP (two-year total)
+FSAVAB_BAND_TO_GBP = {
+    1: -12_500,   # -£10,000+
+    2: -7_500,    # -£9,999 to -£5,000
+    3: -3_000,    # -£4,999 to -£1,000
+    4: -500,      # -£999 to -£1
+    5: 0,         # £0
+    6: 500,       # £1 to £999
+    7: 3_000,     # £1,000 to £4,999
+    8: 7_500,     # £5,000 to £9,999
+    9: 17_500,    # £10,000 to £24,999
+    10: 62_500,   # £25,000 to £99,999
+    11: 125_000,  # £100,000+
 }
 
 household_var_mapping = {
@@ -152,8 +166,7 @@ var_numerical = [
     "Disability Benefits 1",  # Disability Benefits
     "Pensioner Benefits 1",  # Pensioner Benefits
     "Total net regular household annual income (after housing costs)",  # Total net regular household annual income (after housing costs)
-    "How much on average do you save every month",  # How much on average do you save every month
-    "Approximately how much on average do you save every month",  # Approximately how much on average do you save every month
+    "Savings in the past two years",
     
     # Asset variables
     "Current value of main residence",  # Current value of main residence

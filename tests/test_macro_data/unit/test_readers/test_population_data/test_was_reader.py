@@ -233,6 +233,7 @@ class TestWASReader:
             "Total value of savings accounts",
             "Total mortgage on main residence",
             "How much is usual household rent",
+            "Savings in the past two years",
         ]
         for var in expected_numerical:
             assert var in var_numerical, f"Variable {var} not in var_numerical"
