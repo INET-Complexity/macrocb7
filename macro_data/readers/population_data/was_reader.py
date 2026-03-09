@@ -54,6 +54,7 @@ person_var_mapping = {
     "edlevel{round}": "DV - Education level",
     "wrking{round}": "Whether working in reference week",
     "siccode{round}": "SICCODE",
+    "sic_2digit{round}": "SICCODE 2-digit",
     "hholdtype{round}": "DV - Type of household",
     
     # Income

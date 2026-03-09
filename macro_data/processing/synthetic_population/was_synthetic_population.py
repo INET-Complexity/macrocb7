@@ -323,7 +323,18 @@ class SyntheticWASPopulation(SyntheticPopulation):
         for was_col, expected_col in column_mapping.items():
             if was_col in individuals_df.columns and expected_col not in individuals_df.columns:
                 individuals_df[expected_col] = individuals_df[was_col]
-        
+
+        # Fallback: use SICCODE 2-digit when full SICCODE is missing for Employment Industry
+        if "SICCODE 2-digit" in individuals_df.columns:
+            if "Employment Industry" not in individuals_df.columns:
+                individuals_df["Employment Industry"] = individuals_df["SICCODE 2-digit"]
+            else:
+                missing = individuals_df["Employment Industry"].isna()
+                if missing.any():
+                    individuals_df.loc[missing, "Employment Industry"] = individuals_df.loc[
+                        missing, "SICCODE 2-digit"
+                    ]
+
         # Ensure HID is set from Household identifier if needed
         if "HID" not in individuals_df.columns:
             if "Household identifier" in individuals_df.columns:
