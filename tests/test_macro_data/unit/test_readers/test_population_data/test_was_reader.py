@@ -340,6 +340,84 @@ class TestWASReader:
         if round_num <= 5:
             return "wave", f"w{round_num}"
         return "round", f"r{round_num}"
+
+    def test_missing_variables_table(self):
+        """Build and print a table of variables missing in at least one round/wave."""
+        external_was_path = self._external_was_path()
+        if not (external_was_path.exists() and external_was_path.is_dir()):
+            pytest.skip(f"WAS data path not found: {external_was_path}")
+
+        person_missing_by_var: dict[str, list[int]] = {}
+        hh_missing_by_var: dict[str, list[int]] = {}
+        files_used: list[str] = []
+
+        for round_num in range(1, 9):
+            _, suffix = self._pattern_and_suffix(round_num)
+            # Match test_was_reader_with_real_data: try both round and wave patterns
+            person_glob_r = f"was_round_{round_num}_person_eul_*.dta"
+            person_glob_w = f"was_wave_{round_num}_person_eul_*.dta"
+            person_files = list(external_was_path.glob(person_glob_r)) + list(external_was_path.glob(person_glob_w))
+            if person_files:
+                person_path = person_files[0]
+                files_used.append(f"Round {round_num} person: {person_path.name}")
+                with StataReader(person_path) as reader:
+                    person_cols_lower = {c.lower(): c for c in reader.variable_labels().keys()}
+                mapping = get_var_mapping(suffix, person_var_mapping)
+                for stata_name, standard_name in mapping.items():
+                    if stata_name.lower() not in person_cols_lower:
+                        person_missing_by_var.setdefault(standard_name, []).append(round_num)
+            else:
+                files_used.append(f"Round {round_num} person: NO FILE FOUND")
+
+            hhold_glob_r = f"was_round_{round_num}_hhold_eul_*.dta"
+            hhold_glob_w = f"was_wave_{round_num}_hhold_eul_*.dta"
+            hh_glob_w = f"was_wave_{round_num}_hh_eul_*.dta"
+            household_files = (
+                list(external_was_path.glob(hhold_glob_r))
+                + list(external_was_path.glob(hhold_glob_w))
+                + list(external_was_path.glob(hh_glob_w))
+            )
+            if household_files:
+                hh_path = household_files[0]
+                files_used.append(f"Round {round_num} household: {hh_path.name}")
+                with StataReader(hh_path) as reader:
+                    hh_cols_lower = {c.lower(): c for c in reader.variable_labels().keys()}
+                mapping = get_var_mapping(suffix, household_var_mapping)
+                for stata_name, standard_name in mapping.items():
+                    if stata_name.lower() not in hh_cols_lower:
+                        hh_missing_by_var.setdefault(standard_name, []).append(round_num)
+            else:
+                files_used.append(f"Round {round_num} household: NO FILE FOUND")
+
+        lines = [
+            "Variables missing in at least one round/wave",
+            "=" * 60,
+            "\nFiles used per round:",
+        ]
+        for f in files_used:
+            lines.append(f"  {f}")
+        lines.append("")
+        if person_missing_by_var:
+            lines.append("\nPerson (standard name)                    | Rounds missing")
+            lines.append("-" * 60)
+            for name in sorted(person_missing_by_var.keys()):
+                rounds = sorted(person_missing_by_var[name])
+                lines.append(f"  {name[:44]:<44} | {rounds}")
+        else:
+            lines.append("\nPerson: no mapped variables missing in any round.")
+        if hh_missing_by_var:
+            lines.append("\nHousehold (standard name)                 | Rounds missing")
+            lines.append("-" * 60)
+            for name in sorted(hh_missing_by_var.keys()):
+                rounds = sorted(hh_missing_by_var[name])
+                lines.append(f"  {name[:44]:<44} | {rounds}")
+        else:
+            lines.append("\nHousehold: no mapped variables missing in any round.")
+        table = "\n".join(lines)
+        print(table)
+        has_missing = bool(person_missing_by_var or hh_missing_by_var)
+        assert not has_missing, f"Mapped variables missing in at least one round. Table above."
+
 '''
     @pytest.mark.parametrize("round_num", range(1, 9))
     def test_person_var_mapping_presence_round(self, round_num: int):
@@ -385,52 +463,3 @@ class TestWASReader:
         )
         print(f"Round {round_num} household: {len(hh_present)}/{len(hh_expected)} mapping vars present")
 '''
-    def test_missing_variables_table(self):
-        """Build and print a table of variables missing in at least one round/wave."""
-        external_was_path = self._external_was_path()
-        if not (external_was_path.exists() and external_was_path.is_dir()):
-            pytest.skip(f"WAS data path not found: {external_was_path}")
-
-        person_missing_by_var: dict[str, list[int]] = {}
-        hh_missing_by_var: dict[str, list[int]] = {}
-
-        for round_num in range(1, 9):
-            pattern_type, suffix = self._pattern_and_suffix(round_num)
-            person_glob = f"was_{pattern_type}_{round_num}_person_eul_*.dta"
-            person_files = list(external_was_path.glob(person_glob))
-            if person_files:
-                with StataReader(person_files[0]) as reader:
-                    person_cols_lower = {c.lower(): c for c in reader.variable_labels().keys()}
-                mapping = get_var_mapping(suffix, person_var_mapping)
-                for stata_name, standard_name in mapping.items():
-                    if stata_name.lower() not in person_cols_lower:
-                        person_missing_by_var.setdefault(standard_name, []).append(round_num)
-
-            hhold_glob = f"was_{pattern_type}_{round_num}_hhold_eul_*.dta"
-            household_files = list(external_was_path.glob(hhold_glob))
-            if household_files:
-                with StataReader(household_files[0]) as reader:
-                    hh_cols_lower = {c.lower(): c for c in reader.variable_labels().keys()}
-                mapping = get_var_mapping(suffix, household_var_mapping)
-                for stata_name, standard_name in mapping.items():
-                    if stata_name.lower() not in hh_cols_lower:
-                        hh_missing_by_var.setdefault(standard_name, []).append(round_num)
-
-        lines = ["Variables missing in at least one round/wave", "=" * 60]
-        if person_missing_by_var:
-            lines.append("\nPerson (standard name)                    | Rounds missing")
-            lines.append("-" * 60)
-            for name in sorted(person_missing_by_var.keys()):
-                rounds = sorted(person_missing_by_var[name])
-                lines.append(f"  {name[:44]:<44} | {rounds}")
-        else:
-            lines.append("\nPerson: no mapped variables missing in any round.")
-        if hh_missing_by_var:
-            lines.append("\nHousehold (standard name)                 | Rounds missing")
-            lines.append("-" * 60)
-            for name in sorted(hh_missing_by_var.keys()):
-                rounds = sorted(hh_missing_by_var[name])
-                lines.append(f"  {name[:44]:<44} | {rounds}")
-        else:
-            lines.append("\nHousehold: no mapped variables missing in any round.")
-        print("\n".join(lines))
