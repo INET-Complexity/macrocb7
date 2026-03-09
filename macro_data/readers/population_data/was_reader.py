@@ -64,7 +64,6 @@ person_var_mapping = {
     "dvrentamtannual{round}": "DV - Annual rental income (alternate)",  # Fallback when dvrentincamannual missing
     "fincv{round}": "Total income in £ over last 12 months received in dividends, interest or return on investments",
     "fincvb{round}": "Approx interest received, dividends or return on investments",  # Fallback, banded 1-11
-    "wageben1{round}": "Working Age Benefits 1",
     "FSavAb{round}": "Savings in the past two years",  # Categorical 1-11, mapped via FSAVAB_BAND_TO_GBP
 }
 
@@ -190,7 +189,6 @@ var_numerical = [
     "Annual Household Income - Net investment income",  # Net investment income
     "Annual Household Income - Gross occupational or private pension",  # Annual Household Income - Gross occupational or private pension
     "Annual Household Income - Total benefits received",  # Total benefits received
-    "Working Age Benefits 1",
     "Pensioner Benefits 1",
     "Total net regular household annual income (after housing costs)",  # Total net regular household annual income (after housing costs)
     "Savings in the past two years",
