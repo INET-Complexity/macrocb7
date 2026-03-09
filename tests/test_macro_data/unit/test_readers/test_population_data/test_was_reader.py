@@ -494,8 +494,8 @@ class TestWASReader:
                 for stata_name, standard_name in mapping.items():
                     if stata_name.lower() not in hh_cols_lower:
                         hh_missing_by_var.setdefault(standard_name, []).append(round_num)
-        else:
-            files_used.append(f"Round {round_num} household: NO FILE FOUND")
+            else:
+                files_used.append(f"Round {round_num} household: NO FILE FOUND")
 
         # Variable pairs where either main or fallback suffices; only fail if both missing
         person_fallback_pairs = [

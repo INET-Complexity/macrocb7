@@ -604,12 +604,27 @@ class SyntheticWASPopulation(SyntheticPopulation):
         if other_houses_col not in self.household_data.columns:
             self.household_data[other_houses_col] = 0.0
         
-        # Sum up all real assets except main residence
+        biz_col = "Approximate value of share of business after deducting outstanding debts"
+        if biz_col in self.household_data.columns:
+            biz_wealth = self.household_data[biz_col].fillna(0)
+        elif biz_col in self.individual_data.columns:
+            biz_wealth = pd.Series(
+                [
+                    self.individual_data.loc[
+                        self.household_data["Household identifier"][i], biz_col
+                    ].sum()
+                    for i in range(len(self.household_data))
+                ],
+                index=self.household_data.index,
+            ).fillna(0)
+        else:
+            biz_wealth = pd.Series(0.0, index=self.household_data.index)
+
         other_real_assets = (
             self.household_data[other_houses_col].fillna(0) +
             self.household_data.get("Total value of all vehicles", pd.Series(0, index=self.household_data.index)).fillna(0) +
             self.household_data.get("Value of all household goods and collectables", pd.Series(0, index=self.household_data.index)).fillna(0) +
-            self.household_data.get("Approximate value of share of business after deducting outstanding debts", pd.Series(0, index=self.household_data.index)).fillna(0)
+            biz_wealth
         )
         self.household_data["Wealth Other Real Assets"] = other_real_assets
 

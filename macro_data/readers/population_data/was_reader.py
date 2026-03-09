@@ -65,6 +65,16 @@ person_var_mapping = {
     "fincv{round}": "Total income in £ over last 12 months received in dividends, interest or return on investments",
     "fincvb{round}": "Approx interest received, dividends or return on investments",  # Fallback, banded 1-11
     "FSavAb{round}": "Savings in the past two years",  # Categorical 1-11, mapped via FSAVAB_BAND_TO_GBP
+
+    # Property and business (person-level)
+    "uvals{round}": "Value of second homes",
+    "BworthB{round}": "Approximate value of share of business after deducting outstanding debts",
+    "UNumHs{round}": "Number of second homes",
+    "UNumHs{round}_i": "Number of Second Homes Imputed",
+    "UNumHs{round}_iflag": "Second Homes Imputation Flag",
+    "UBuyLet{round}": "number of buy to let properties",
+    "UBuyLet{round}_i": "Buy to Let Properties Imputed",
+    "UBuyLet{round}_iflag": "Buy to Let Imputation Flag",
 }
 
 # Survey missing-value codes for rental income: -7 = not applicable → NaN; -9/-8/-6 = value unknown → nominal
@@ -117,38 +127,30 @@ household_var_mapping = {
     "DVTotInc_AHC{round}": "Total net regular household annual income (after housing costs)",
 
    # Household Assets
-    "hvalue{round}": "Current value of main residence",  # Current value of main residence
-    "DVHValue{round}": "Value of main residence",  # Value of main residence
-    "DVOPrVal{round}": "Total value of other houses",  # Total value of other houses
-    "uvals{round}": "Value of second homes",  # Value of second homes
-    "OthPropVal{round}": "Total value of other property excluding main property",  # Total value of other property excluding main property
-    "DVProperty{round}": "Sum of all property values",  # Sum of all property values
-    "Dvtotvehval{round}": "Total value of all vehicles",  # Total value of all vehicles
-    "Allgd{round}": "Value of all household goods and collectables",  # Value of all household goods and collectables
-    "bworthb{round}": "Approximate value of share of business after deducting outstanding debts",  # Approximate value of share of business
-    "DVSaVal{round}_aggr": "Total value of savings accounts",  # Total value of savings accounts (household file)
-    "DVFFAssets{round}_aggr": "Total value of all formal financial assets",  # Total value of formal financial assets (household file)
-    "DVFInvOtV{round}": "Value of other investments (formal financial assets)",  # Value of other investments
-    "TOTPEN{round}": "Total value of individual pension wealth",  # Total value of individual pension wealth
-    
+    "hvalue{round}": "Current value of main residence",
+    "DVHValue{round}": "Value of main residence",
+    "DVHseVal{round}_sum": "Total value of other houses",
+    "OthPropVal{round}_sum": "Total value of other property excluding main property",
+    "DVProperty{round}": "Sum of all property values",
+    "Dvtotvehval{round}": "Total value of all vehicles",
+    "Allgd{round}": "Value of all household goods and collectables",
+    "DVSaVal{round}_aggr": "Total value of savings accounts",
+    "DVFFAssets{round}_aggr": "Total value of all formal financial assets",
+    "DVFInvOtV{round}_aggr": "Value of other investments (formal financial assets)",
+    "TOTPEN{round}_aggr": "Total value of individual pension wealth",
+
     # Household Liabilities
     "Totmort{round}": "Total mortgage on main residence",  # Total mortgage on main residence
     "DVHseDebt{round}_sum": "Total debt houses not main residence",  # Total debt houses not main residence
     "OthMort{round}_sum": "Total property debt excluding main residence",  # Total property debt excluding main residence
     "TOTCSC{round}_aggr": "Hhold total outstanding credit/store/charge card balance",  # Hhold total outstanding credit/store/charge card balance
-    "dburd{round}": "Burden from non-mortgage debt",  # Burden from non-mortgage debt
+    "DBurdH{round}": "Burden from non-mortgage debt",  # Burden from non-mortgage debt
     
     # Housing Characteristics
     "hhldr{round}": "Whether owns or rents accomodation",  # Whether owns or rents accommodation
-    "ten1{round}": "Tenure Status of the Main Residence",  # Tenure
-    "llord{round}": "Landlord",  # Landlord – category of landlord
-    "dvrentpaid{round}": "How much is usual household rent",  # How much is usual household rent
-    "UNumHS{round}": "Number of second homes",  # Number of second homes
-    "UNumHs{round}_i": "Number of Second Homes Imputed",  # Imputed Number of second homes
-    "UNumHs{round}_iflag": "Second Homes Imputation Flag",  # Imputation flag
-    "UBuyLet{round}": "number of buy to let properties",  # number of buy to let properties
-    "UBuyLet{round}_i": "Buy to Let Properties Imputed",  # Imputed number of buy to let properties
-    "UBuyLet{round}_iflag": "Buy to Let Imputation Flag",  # Imputation flag
+    "ten1{round}": "Tenure Status of the Main Residence",
+    "llord{round}": "Landlord",
+    "dvrentpaid{round}": "How much is usual household rent",
 }
 
 def get_var_mapping(variable_suffix: str, base_mapping: dict[str, str]) -> dict[str, str]:
@@ -500,19 +502,16 @@ class WASReader:
         for expected_var, mapped_name in var_mapping.items():
             if mapped_name in matched_targets:
                 continue
-            if expected_var in df.columns:
-                available_vars.append(expected_var)
-                actual_column_mapping[expected_var] = mapped_name
-                matched_targets.add(mapped_name)
-            elif expected_var.lower() in df_columns_lower:
-                actual_col = df_columns_lower[expected_var.lower()]
+            lookup_key = expected_var.lower()
+            if lookup_key in df_columns_lower:
+                actual_col = df_columns_lower[lookup_key]
                 available_vars.append(actual_col)
                 actual_column_mapping[actual_col] = mapped_name
+                matched_targets.add(mapped_name)
 
         missing_source_vars = [
-            v
-            for v in var_mapping
-            if v not in df.columns and v.lower() not in df_columns_lower
+            v for v in var_mapping
+            if v.lower() not in df_columns_lower
         ]
         if missing_source_vars:
             logging.getLogger(__name__).warning(
