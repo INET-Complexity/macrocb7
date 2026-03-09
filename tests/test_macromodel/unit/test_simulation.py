@@ -699,9 +699,9 @@ def test_prehooks(datawrapper):
     # Track hook calls
     hook_calls = []
 
-    def test_hook(simulation: Simulation, year: int, month: int) -> None:
+    def test_hook(simulation: Simulation, t:int, year: int, month: int) -> None:
         """Simple test hook that records when it's called."""
-        hook_calls.append((year, month))
+        hook_calls.append((t, year, month))
 
     # Create simulation
     configuration = SimulationConfiguration(country_configurations={"FRA": CountryConfiguration()})
@@ -720,7 +720,8 @@ def test_prehooks(datawrapper):
     assert len(hook_calls) == 3, f"Expected 3 hook calls, got {len(hook_calls)}"
 
     # Verify each call had year and month
-    for year, month in hook_calls:
+    for t, year, month in hook_calls:
+        assert isinstance(t, int), "t should be an integer"
         assert isinstance(year, int), "Year should be an integer"
         assert isinstance(month, int), "Month should be an integer"
         assert 1 <= month <= 12, f"Month should be between 1 and 12, got {month}"
