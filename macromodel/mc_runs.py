@@ -14,13 +14,8 @@ from macromodel.utils.save_firm_timeseries_by_industry import extract_from_simul
 from macromodel.simulation import Simulation
 from macromodel.utils.prehooks import create_capital_depreciation_subsidy_hook
 from pathlib import Path
-import sys
 
-# Add parent directory to path to import extract_industry_to_industry_sales
-_script_dir = Path(__file__).parent.parent
-if str(_script_dir) not in sys.path:
-    sys.path.insert(0, str(_script_dir))
-from extract_industry_to_industry_sales import extract_industry_sales
+from macromodel.utils.extract_industry_to_industry_sales import extract_industry_sales
 
 
 def run_simulation(data, configuration, industry_file_id, local_save_path="dev/output/", target_country="GBR",
