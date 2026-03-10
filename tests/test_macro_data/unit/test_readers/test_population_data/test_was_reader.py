@@ -245,7 +245,7 @@ class TestWASReader:
         mock_data = pd.DataFrame({
             "personr7": [1, 2, 3, 4, 5],
             "sexr7": [1, 2, 1, 2, 1],
-            "dvrentincamannualr7": [5000, -7, -9, -8, 2000],
+            "DVGrsRentAmtAnnualr7": [5000, -7, -9, -8, 2000],
         })
         mock_read_stata.return_value = mock_data
 
@@ -477,12 +477,20 @@ class TestWASReader:
                     person_cols_lower = {c.lower(): c for c in reader.variable_labels().keys()}
                 mapping = get_var_mapping(suffix, person_var_mapping)
                 alt_suffix = f"w{suffix[1:]}" if suffix in ("r5", "r6", "r7", "r8") else None
+                # Rental alternate has multiple sources (dvrentamtannual, RentAmt); found if any present
+                rental_alternate = "DV - Annual rental income (alternate)"
                 for stata_name, standard_name in mapping.items():
                     found = stata_name.lower() in person_cols_lower
                     if not found and alt_suffix and suffix.lower() in stata_name.lower():
                         fallback_name = stata_name.replace(suffix, alt_suffix)
                         found = fallback_name.lower() in person_cols_lower
-                    if not found:
+                    if found and standard_name == rental_alternate and rental_alternate in person_missing_by_var:
+                        person_missing_by_var[rental_alternate] = [
+                            r for r in person_missing_by_var[rental_alternate] if r != round_num
+                        ]
+                        if not person_missing_by_var[rental_alternate]:
+                            del person_missing_by_var[rental_alternate]
+                    elif not found:
                         person_missing_by_var.setdefault(standard_name, []).append(round_num)
             else:
                 files_used.append(f"Round {round_num} person: NO FILE FOUND")
@@ -502,18 +510,21 @@ class TestWASReader:
                     hh_cols_lower = {c.lower(): c for c in reader.variable_labels().keys()}
                 mapping = get_var_mapping(suffix, household_var_mapping)
                 alt_suffix = f"w{suffix[1:]}" if suffix in ("r5", "r6", "r7", "r8") else None
-                # TOTPEN/totalpen: same standard name; only missing when both absent
-                pension_wealth_name = "Total value of individual pension wealth"
+                # Same-name fallbacks: only missing when both primary and fallback absent
+                same_name_fallbacks = (
+                    ("Total value of individual pension wealth", "totalpen"),
+                    ("Hhold total outstanding credit/store/charge card balance", "_sum"),
+                )
                 for stata_name, standard_name in mapping.items():
                     found = stata_name.lower() in hh_cols_lower
                     if not found and alt_suffix and suffix.lower() in stata_name.lower():
                         fallback_name = stata_name.replace(suffix, alt_suffix)
                         found = fallback_name.lower() in hh_cols_lower
-                    is_totalpen_fallback = (
-                        standard_name == pension_wealth_name
-                        and "totalpen" in stata_name.lower()
+                    is_fallback = any(
+                        standard_name == name and marker in stata_name.lower()
+                        for name, marker in same_name_fallbacks
                     )
-                    if found and is_totalpen_fallback:
+                    if found and is_fallback:
                         # totalpen found: remove round (TOTPEN may have added it)
                         if standard_name in hh_missing_by_var:
                             hh_missing_by_var[standard_name] = [
@@ -522,7 +533,7 @@ class TestWASReader:
                             ]
                             if not hh_missing_by_var[standard_name]:
                                 del hh_missing_by_var[standard_name]
-                    elif not found and not is_totalpen_fallback:
+                    elif not found and not is_fallback:
                         hh_missing_by_var.setdefault(standard_name, []).append(round_num)
             else:
                 files_used.append(f"Round {round_num} household: NO FILE FOUND")

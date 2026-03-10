@@ -69,8 +69,9 @@ person_var_mapping = {
     # Income
     "DVGIEmp{round}": "Usual gross annual earnings for employees (main and second job)",   
     "DVGISE{round}": "Total Annual Gross self employed income (main and second job)",  
-    "dvrentincamannual{round}": "DV - Annual amount (£) received from rental income",
+    "DVGrsRentAmtAnnual{round}": "DV - Annual amount (£) received from rental income",
     "dvrentamtannual{round}": "DV - Annual rental income (alternate)",  # Fallback when dvrentincamannual missing
+    "RentAmt{round}": "DV - Annual rental income (alternate)",  # Second fallback when dvrentincamannual/dvrentamtannual missing
     "fincv{round}": "Total income in £ over last 12 months received in dividends, interest or return on investments",
     "fincvb{round}": "Approx interest received, dividends or return on investments",  # Fallback, banded 1-11
     "FSavAb{round}": "Savings in the past two years",  # Categorical 1-11, mapped via FSAVAB_BAND_TO_GBP
@@ -156,7 +157,9 @@ household_var_mapping = {
     "Totmort{round}": "Total mortgage on main residence",  # Total mortgage on main residence
     "DVHseDebt{round}_sum": "Total debt houses not main residence",  # Total debt houses not main residence
     "OthMort{round}_sum": "Total property debt excluding main residence",  # Total property debt excluding main residence
-    "TOTCSC{round}_aggr": "Hhold total outstanding credit/store/charge card balance",  # Hhold total outstanding credit/store/charge card balance
+    "TOTCSC{round}_aggr": "Hhold total outstanding credit/store/charge card balance",
+    "TOTCSC{round}_SUM": "Hhold total outstanding credit/store/charge card balance",  # Fallback when _aggr missing
+
     "DBurdH{round}": "Burden from non-mortgage debt",  # Burden from non-mortgage debt
     
     # Housing Characteristics
@@ -589,7 +592,7 @@ def _apply_rental_income_missing_codes(df: pd.DataFrame) -> None:
 
 
 def _apply_rental_income_fallback(df: pd.DataFrame) -> None:
-    """Use dvrentamtannual (alternate) when dvrentincamannual is missing."""
+    """Use dvrentamtannual or RentAmt (alternate) when dvrentincamannual is missing."""
     primary = "DV - Annual amount (£) received from rental income"
     alternate = "DV - Annual rental income (alternate)"
     if alternate in df.columns:
