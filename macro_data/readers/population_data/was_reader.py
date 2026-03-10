@@ -73,7 +73,7 @@ person_var_mapping = {
     "dvrentamtannual{round}": "DV - Annual rental income (alternate)",  # Fallback when dvrentincamannual missing
     "RentAmt{round}": "DV - Annual rental income (alternate)",  # Second fallback when dvrentincamannual/dvrentamtannual missing
     "fincv{round}": "Total income in £ over last 12 months received in dividends, interest or return on investments",
-    "fincvb{round}": "Approx interest received, dividends or return on investments",  # Fallback, banded 1-11
+    "DVNIINV{round}": "Approx interest received, dividends or return on investments",  # Fallback for fincv, banded 1-11
     "FSavAb{round}": "Savings in the past two years",  # Categorical 1-11, mapped via FSAVAB_BAND_TO_GBP
 
     # Property and business (person-level)
@@ -93,9 +93,9 @@ RENTAL_INCOME_NA_CODES = [-7]  # Not applicable (no rental income)
 RENTAL_INCOME_UNKNOWN_CODES = [-9, -8, -6]  # Receives rent but value unknown; impute 1000.01
 RENTAL_INCOME_NOMINAL_IMPUTE = 12000.01  # Annual rental income; nominal for value-unknown codes
 
-# FIncVb: Approx interest/dividends/return – band codes 1–11 to midpoint GBP (annual)
+# DVNIINV: Approx interest/dividends/return – band codes 1–11 to midpoint GBP (annual)
 # -7 = does not apply → NaN; -9/-8/-6 → 100.01
-FINCVB_BAND_TO_GBP = {
+DVNIINV_BAND_TO_GBP = {
     1: 50,        # Less than £100
     2: 174.5,     # £100 to £249
     3: 374.5,     # £250 to £499
@@ -606,7 +606,7 @@ def _apply_rental_income_fallback(df: pd.DataFrame) -> None:
 
 
 def _apply_investment_income_missing_codes(df: pd.DataFrame) -> None:
-    """Set -7 to NaN; -9/-8/-6 to 100.01. For fincvb, map bands 1-11 to GBP midpoints."""
+    """Set -7 to NaN; -9/-8/-6 to 100.01. For DVNIINV, map bands 1-11 to GBP midpoints."""
     primary = "Total income in £ over last 12 months received in dividends, interest or return on investments"
     alternate = "Approx interest received, dividends or return on investments"
     for col in [primary, alternate]:
@@ -618,14 +618,14 @@ def _apply_investment_income_missing_codes(df: pd.DataFrame) -> None:
             .replace(FINCV_UNKNOWN_CODES, FINCV_NOMINAL_IMPUTE)
         )
     if alternate in df.columns:
-        mask = df[alternate].isin(FINCVB_BAND_TO_GBP.keys())
-        mapped = df[alternate].map(FINCVB_BAND_TO_GBP)
+        mask = df[alternate].isin(DVNIINV_BAND_TO_GBP.keys())
+        mapped = df[alternate].map(DVNIINV_BAND_TO_GBP)
         df[alternate] = df[alternate].astype(float)
         df.loc[mask, alternate] = mapped[mask]
 
 
 def _apply_investment_income_fallback(df: pd.DataFrame) -> None:
-    """Use fincvb (alternate) when fincv is missing."""
+    """Use DVNIINV (alternate) when fincv is missing."""
     primary = "Total income in £ over last 12 months received in dividends, interest or return on investments"
     alternate = "Approx interest received, dividends or return on investments"
     if alternate in df.columns:

@@ -320,11 +320,11 @@ class TestWASReader:
 
     @patch("pandas.read_stata")
     def test_investment_income_fallback(self, mock_read_stata):
-        """Test fincvb used when fincv is missing."""
+        """Test DVNIINV used when fincv is missing."""
         mock_data = pd.DataFrame({
             "personr7": [1, 2],
             "sexr7": [1, 2],
-            "fincvbr7": [3, 7],
+            "DVNIINVr7": [3, 7],
         })
         mock_read_stata.return_value = mock_data
 
