@@ -279,7 +279,6 @@ was/
 The system requires the following WAS variables to be present:
 
 **Individual Variables:**
-- `pidno`: Personal identifier
 - `hholdr7`: Household identifier
 - `sexr7`: Gender
 - `dvager7`: Age

@@ -45,8 +45,7 @@ import pandas as pd
 
 # Person-file variables: placeholders {round} are replaced by variable suffix (w1..w5, r6..r8).
 person_var_mapping = {
-    "pidno": "Personal identifier",
-    "person{round}": "Person number R7",
+    "person{round}": "Person number",
     "CASE{round}": "Household identifier",
     "{round}xsperswgt": "R7 XS round-based person weight",
     "sex{round}": "Sex",
@@ -55,7 +54,6 @@ person_var_mapping = {
     "wrking{round}": "Whether working in reference week",
     "siccode{round}": "SICCODE",
     "sic_2digit{round}": "SICCODE 2-digit",
-    "hholdtype{round}": "DV - Type of household",
     
     # Income
     "DVGIEmp{round}": "Usual gross annual earnings for employees (main and second job)",   
@@ -117,6 +115,8 @@ FSAVAB_BAND_TO_GBP = {
 }
 
 household_var_mapping = {
+    "{round}xshhwgt": "Household weight",
+    "hholdtype{round}": "DV - Type of household",
     "DVGrsRentAmtAnnual{round}_aggr": "Annual Household Income - Gross rental income",  
     #"DVNetRentAmtAnnual{round}_aggr": "Annual Household Income - Net rental income",  
     "DVGIINV{round}_aggr": "Annual Household Income - Gross investment income", 
@@ -499,6 +499,11 @@ class WASReader:
         actual_column_mapping = {}
         matched_targets = set()
 
+        # For rounds 5+, also try W{n} fallback when R{n} not found (WAS naming varies)
+        alt_suffix = (
+            f"w{variable_suffix[1:]}" if variable_suffix in ("r5", "r6", "r7", "r8") else None
+        )
+
         for expected_var, mapped_name in var_mapping.items():
             if mapped_name in matched_targets:
                 continue
@@ -508,10 +513,23 @@ class WASReader:
                 available_vars.append(actual_col)
                 actual_column_mapping[actual_col] = mapped_name
                 matched_targets.add(mapped_name)
+            elif alt_suffix and variable_suffix.lower() in expected_var.lower():
+                fallback_var = expected_var.replace(variable_suffix, alt_suffix)
+                fallback_key = fallback_var.lower()
+                if fallback_key in df_columns_lower:
+                    actual_col = df_columns_lower[fallback_key]
+                    available_vars.append(actual_col)
+                    actual_column_mapping[actual_col] = mapped_name
+                    matched_targets.add(mapped_name)
 
         missing_source_vars = [
             v for v in var_mapping
             if v.lower() not in df_columns_lower
+            and not (
+                alt_suffix
+                and variable_suffix.lower() in v.lower()
+                and v.replace(variable_suffix, alt_suffix).lower() in df_columns_lower
+            )
         ]
         if missing_source_vars:
             logging.getLogger(__name__).warning(
@@ -525,8 +543,8 @@ class WASReader:
         df = df[available_vars].copy()
         df.rename(columns=actual_column_mapping, inplace=True)
 
-        if file_type == "person" and "Personal identifier" in df.columns:
-            df.set_index("Personal identifier", inplace=True)
+        if file_type == "person" and "Person number" in df.columns:
+            df.set_index("Person number", inplace=True)
 
         var_numerical_union = [v for v in var_numerical if v in df.columns]
         for col in var_numerical_union:

@@ -26,7 +26,6 @@ def test_with_mock_data():
     n_households = 500
     
     individuals_df = pd.DataFrame({
-        'Personal identifier': range(n_individuals),
         'HID': np.repeat(range(n_households), 2)[:n_individuals],
         'Age': np.random.randint(18, 80, n_individuals),
         'Gender': np.random.choice([1, 2], n_individuals),
@@ -39,7 +38,7 @@ def test_with_mock_data():
         'Income from Unemployment Benefits': np.random.normal(5000, 2000, n_individuals),
         'Income': np.random.normal(35000, 18000, n_individuals),
     })
-    individuals_df.set_index('Personal identifier', inplace=True)
+    individuals_df.set_index('Person number', inplace=True)
     
     # Create sample household data
     households_df = pd.DataFrame({

@@ -30,7 +30,6 @@ class TestWASReader:
     def sample_individuals_data(self):
         """Create sample individual-level data."""
         return pd.DataFrame({
-            'pidno': [1, 2, 3, 4, 5],
             'personr7': [1, 2, 1, 1, 2],
             'CASER7': [1001, 1001, 1002, 1003, 1003],
             'R7xsperswgt': [1.2, 1.1, 0.9, 1.3, 1.0],
@@ -87,7 +86,7 @@ class TestWASReader:
     def test_read_stata_basic_functionality(self, mock_read_stata):
         """Test read_stata with person file uses person_var_mapping."""
         mock_data = pd.DataFrame({
-            "pidno": [1, 2, 3],
+            "personr7": [1, 2, 3],
             "sexr7": [1, 2, 1],
             "DVAge17r7": [25, 30, 45],
             "unmapped_var": [1, 2, 3],
@@ -109,7 +108,7 @@ class TestWASReader:
         assert "Sex" in result.columns
         assert "Grouped age (17 categories)" in result.columns
         assert "unmapped_var" not in result.columns
-        assert result.index.name == "Personal identifier"
+        assert result.index.name == "Person number"
         
     @patch("glob.glob")
     @patch.object(WASReader, "read_stata")
@@ -173,7 +172,7 @@ class TestWASReader:
     @patch("pandas.read_stata")
     def test_read_stata_missing_variables(self, mock_read_stata):
         """Test read_stata with only some mapped variables present."""
-        mock_data = pd.DataFrame({"pidno": [1, 2], "sexr7": [1, 2]})
+        mock_data = pd.DataFrame({"personr7": [1, 2], "sexr7": [1, 2]})
         mock_read_stata.return_value = mock_data
 
         result = WASReader.read_stata(
@@ -187,7 +186,7 @@ class TestWASReader:
 
         assert "Sex" in result.columns
         assert len(result.columns) == 1
-        assert result.index.name == "Personal identifier"
+        assert result.index.name == "Person number"
 
     @patch("pandas.read_stata")
     def test_read_stata_data_type_conversion_errors(self, mock_read_stata):
@@ -214,7 +213,7 @@ class TestWASReader:
     def test_variable_mapping_completeness(self):
         """Test person and household mappings cover expected categories."""
         person_r7 = get_var_mapping("r7", person_var_mapping)
-        person_vars = ["pidno", "personr7", "CASEr7", "sexr7", "DVAge17r7", "DVGIEmpr7", "DVGISEr7"]
+        person_vars = ["personr7", "CASEr7", "sexr7", "DVAge17r7", "DVGIEmpr7", "DVGISEr7"]
         for var in person_vars:
             assert var in person_r7, f"Variable {var} not in person mapping for r7"
 
@@ -224,7 +223,7 @@ class TestWASReader:
             assert var in hh_r7, f"Variable {var} not in household mapping for r7"
 
         person_w1 = get_var_mapping("w1", person_var_mapping)
-        for var in ["pidno", "personw1", "CASEw1", "sexw1", "DVAge17w1", "DVGIEmpw1"]:
+        for var in ["personw1", "CASEw1", "sexw1", "DVAge17w1", "DVGIEmpw1"]:
             assert var in person_w1, f"Variable {var} not in person mapping for w1"
 
     def test_numerical_variables_list(self):
@@ -244,7 +243,7 @@ class TestWASReader:
     def test_rental_income_missing_codes(self, mock_read_stata):
         """Test rental income -7→NaN (not applicable), -9/-8/-6→12000.01 (value unknown)."""
         mock_data = pd.DataFrame({
-            "pidno": [1, 2, 3, 4, 5],
+            "personr7": [1, 2, 3, 4, 5],
             "sexr7": [1, 2, 1, 2, 1],
             "dvrentincamannualr7": [5000, -7, -9, -8, 2000],
         })
@@ -271,7 +270,7 @@ class TestWASReader:
     def test_rental_income_fallback(self, mock_read_stata):
         """Test dvrentamtannual used when dvrentincamannual is missing."""
         mock_data = pd.DataFrame({
-            "pidno": [1, 2],
+            "personr7": [1, 2],
             "sexr7": [1, 2],
             "dvrentamtannualr7": [3000, 6000],
         })
@@ -297,7 +296,7 @@ class TestWASReader:
     def test_investment_income_missing_codes(self, mock_read_stata):
         """Test fincv -7→NaN, -9/-8/-6→100.01."""
         mock_data = pd.DataFrame({
-            "pidno": [1, 2, 3, 4],
+            "personr7": [1, 2, 3, 4],
             "sexr7": [1, 2, 1, 2],
             "fincvr7": [500, -7, -9, 200],
         })
@@ -323,7 +322,7 @@ class TestWASReader:
     def test_investment_income_fallback(self, mock_read_stata):
         """Test fincvb used when fincv is missing."""
         mock_data = pd.DataFrame({
-            "pidno": [1, 2],
+            "personr7": [1, 2],
             "sexr7": [1, 2],
             "fincvbr7": [3, 7],
         })
@@ -434,10 +433,12 @@ class TestWASReader:
         found = [v for v in mapped_individual if v in was_reader.individuals_df.columns]
         assert len(found) > 0, "No mapped variables found in individuals data"
 
-        if "Personal identifier" in was_reader.individuals_df.columns:
-            assert was_reader.individuals_df.index.name == "Personal identifier"
+        # Person number may be index (moved from columns) or absent; Personal identifier used otherwise
+        idx_name = was_reader.individuals_df.index.name
+        if "Person number" in was_reader.individuals_df.columns or idx_name == "Person number":
+            assert idx_name == "Person number"
         else:
-            assert was_reader.individuals_df.index.name is None
+            assert idx_name is None
 
     def _external_was_path(self) -> Path:
         test_file = Path(__file__).resolve()
@@ -471,8 +472,13 @@ class TestWASReader:
                 with StataReader(person_path) as reader:
                     person_cols_lower = {c.lower(): c for c in reader.variable_labels().keys()}
                 mapping = get_var_mapping(suffix, person_var_mapping)
+                alt_suffix = f"w{suffix[1:]}" if suffix in ("r5", "r6", "r7", "r8") else None
                 for stata_name, standard_name in mapping.items():
-                    if stata_name.lower() not in person_cols_lower:
+                    found = stata_name.lower() in person_cols_lower
+                    if not found and alt_suffix and suffix.lower() in stata_name.lower():
+                        fallback_name = stata_name.replace(suffix, alt_suffix)
+                        found = fallback_name.lower() in person_cols_lower
+                    if not found:
                         person_missing_by_var.setdefault(standard_name, []).append(round_num)
             else:
                 files_used.append(f"Round {round_num} person: NO FILE FOUND")
@@ -491,8 +497,13 @@ class TestWASReader:
                 with StataReader(hh_path) as reader:
                     hh_cols_lower = {c.lower(): c for c in reader.variable_labels().keys()}
                 mapping = get_var_mapping(suffix, household_var_mapping)
+                alt_suffix = f"w{suffix[1:]}" if suffix in ("r5", "r6", "r7", "r8") else None
                 for stata_name, standard_name in mapping.items():
-                    if stata_name.lower() not in hh_cols_lower:
+                    found = stata_name.lower() in hh_cols_lower
+                    if not found and alt_suffix and suffix.lower() in stata_name.lower():
+                        fallback_name = stata_name.replace(suffix, alt_suffix)
+                        found = fallback_name.lower() in hh_cols_lower
+                    if not found:
                         hh_missing_by_var.setdefault(standard_name, []).append(round_num)
             else:
                 files_used.append(f"Round {round_num} household: NO FILE FOUND")
