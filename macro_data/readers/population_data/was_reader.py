@@ -150,6 +150,7 @@ household_var_mapping = {
     "DVFFAssets{round}_aggr": "Total value of all formal financial assets",
     "DVFInvOtV{round}_aggr": "Value of other investments (formal financial assets)",
     "TOTPEN{round}_aggr": "Total value of individual pension wealth",
+    "totalpen{round}_aggr": "Total value of individual pension wealth",  # Fallback when TOTPEN missing
 
     # Household Liabilities
     "Totmort{round}": "Total mortgage on main residence",  # Total mortgage on main residence

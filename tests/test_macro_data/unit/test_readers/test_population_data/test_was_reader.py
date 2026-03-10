@@ -433,6 +433,10 @@ class TestWASReader:
         found = [v for v in mapped_individual if v in was_reader.individuals_df.columns]
         assert len(found) > 0, "No mapped variables found in individuals data"
 
+        mapped_household = ["Landlord"]
+        found_hh = [v for v in mapped_household if v in was_reader.households_df.columns]
+        assert len(found_hh) > 0, "No mapped household variables found (e.g. Landlord)"
+
         # Person number may be index (moved from columns) or absent; Personal identifier used otherwise
         idx_name = was_reader.individuals_df.index.name
         if "Person number" in was_reader.individuals_df.columns or idx_name == "Person number":
@@ -498,12 +502,27 @@ class TestWASReader:
                     hh_cols_lower = {c.lower(): c for c in reader.variable_labels().keys()}
                 mapping = get_var_mapping(suffix, household_var_mapping)
                 alt_suffix = f"w{suffix[1:]}" if suffix in ("r5", "r6", "r7", "r8") else None
+                # TOTPEN/totalpen: same standard name; only missing when both absent
+                pension_wealth_name = "Total value of individual pension wealth"
                 for stata_name, standard_name in mapping.items():
                     found = stata_name.lower() in hh_cols_lower
                     if not found and alt_suffix and suffix.lower() in stata_name.lower():
                         fallback_name = stata_name.replace(suffix, alt_suffix)
                         found = fallback_name.lower() in hh_cols_lower
-                    if not found:
+                    is_totalpen_fallback = (
+                        standard_name == pension_wealth_name
+                        and "totalpen" in stata_name.lower()
+                    )
+                    if found and is_totalpen_fallback:
+                        # totalpen found: remove round (TOTPEN may have added it)
+                        if standard_name in hh_missing_by_var:
+                            hh_missing_by_var[standard_name] = [
+                                r for r in hh_missing_by_var[standard_name]
+                                if r != round_num
+                            ]
+                            if not hh_missing_by_var[standard_name]:
+                                del hh_missing_by_var[standard_name]
+                    elif not found and not is_totalpen_fallback:
                         hh_missing_by_var.setdefault(standard_name, []).append(round_num)
             else:
                 files_used.append(f"Round {round_num} household: NO FILE FOUND")
