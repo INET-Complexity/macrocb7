@@ -23,7 +23,7 @@ if str(_script_dir) not in sys.path:
 from extract_industry_to_industry_sales import extract_industry_sales
 
 
-def run_simulation(data, configuration, local_save_path, target_country, industry_file_id, 
+def run_simulation(data, configuration, industry_file_id, local_save_path="dev/output/", target_country="GBR",
                    capex_shock_params=None, output_folder_name="no_subsidy",
                    seller_industry=None, buyer_industry=None) -> None:
     """Run a single simulation and save the outputs to CSV files.
@@ -31,9 +31,9 @@ def run_simulation(data, configuration, local_save_path, target_country, industr
     Args:
         data: DataWrapper instance
         configuration: SimulationConfiguration instance
+        industry_file_id: Identifier for the industry/file naming
         local_save_path: Path where outputs will be saved
         target_country: Country code (e.g., "GBR")
-        industry_file_id: Identifier for the industry/file naming
         capex_shock_params: Optional dict with parameters for capital depreciation subsidy hook.
             If provided, should contain: country_code, industry_code, total_additional_depreciation,
             start_year, start_month, end_year (optional), end_month (optional)
@@ -126,7 +126,7 @@ def run_parallel_simulations(data, configuration, local_save_path, target_countr
         industry_file_id = "baseline"
     
     Parallel(n_jobs=n_runs)(
-        delayed(run_simulation)(data, configuration, local_save_path, target_country, industry_file_id,
+        delayed(run_simulation)(data, configuration, industry_file_id, local_save_path, target_country,
                                 capex_shock_params, output_folder_name, seller_industry, buyer_industry)
         for _ in range(n_runs)
     )
