@@ -43,11 +43,22 @@ import logging
 import numpy as np
 import pandas as pd
 
+# Round-based person weight: variable name differs per round/wave (not a simple {round} template).
+PERSON_WEIGHT_BY_SUFFIX = {
+    "w1": "XS_wgtW1",
+    "w2": "XS_calwgtW2",
+    "w3": "W3xswgt",
+    "w4": "W4xshhwgt",
+    "w5": "W5xshhswgt",
+    "r6": "R6xshhswgt",
+    "r7": "R7xshhwgt",
+    "r8": "R8xshhwgt",
+}
+
 # Person-file variables: placeholders {round} are replaced by variable suffix (w1..w5, r6..r8).
 person_var_mapping = {
     "person{round}": "Person number",
     "CASE{round}": "Household identifier",
-    "{round}xsperswgt": "R7 XS round-based person weight",
     "sex{round}": "Sex",
     "DVAge17{round}": "Grouped age (17 categories)",
     "edlevel{round}": "DV - Education level",
@@ -73,6 +84,7 @@ person_var_mapping = {
     "UBuyLet{round}": "number of buy to let properties",
     "UBuyLet{round}_i": "Buy to Let Properties Imputed",
     "UBuyLet{round}_iflag": "Buy to Let Imputation Flag",
+    "hhldr{round}": "Whether owns or rents accomodation",  # Whether owns or rents accommodation
 }
 
 # Survey missing-value codes for rental income: -7 = not applicable → NaN; -9/-8/-6 = value unknown → nominal
@@ -147,7 +159,6 @@ household_var_mapping = {
     "DBurdH{round}": "Burden from non-mortgage debt",  # Burden from non-mortgage debt
     
     # Housing Characteristics
-    "hhldr{round}": "Whether owns or rents accomodation",  # Whether owns or rents accommodation
     "ten1{round}": "Tenure Status of the Main Residence",
     "llord{round}": "Landlord",
     "dvrentpaid{round}": "How much is usual household rent",
@@ -173,6 +184,8 @@ def get_var_mapping(variable_suffix: str, base_mapping: dict[str, str]) -> dict[
     for was_var, hfcs_var in base_mapping.items():
         mapped_var = was_var.format(round=variable_suffix)
         var_mapping[mapped_var] = hfcs_var
+    if base_mapping is person_var_mapping and variable_suffix in PERSON_WEIGHT_BY_SUFFIX:
+        var_mapping[PERSON_WEIGHT_BY_SUFFIX[variable_suffix]] = "Round-based person weight"
     return var_mapping
 
 # List of variables containing numerical values that need conversion to numeric
@@ -194,7 +207,8 @@ var_numerical = [
     "Pensioner Benefits 1",
     "Total net regular household annual income (after housing costs)",  # Total net regular household annual income (after housing costs)
     "Savings in the past two years",
-    
+    "Round-based person weight",
+
     # Asset variables
     "Current value of main residence",  # Current value of main residence
     "Value of main residence",  # Alternative main residence value

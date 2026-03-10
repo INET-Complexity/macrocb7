@@ -32,7 +32,7 @@ class TestWASReader:
         return pd.DataFrame({
             'personr7': [1, 2, 1, 1, 2],
             'CASER7': [1001, 1001, 1002, 1003, 1003],
-            'R7xsperswgt': [1.2, 1.1, 0.9, 1.3, 1.0],
+            'R7xshhwgt': [1.2, 1.1, 0.9, 1.3, 1.0],
             'sexr7': [1, 2, 1, 2, 1],
             'DVAge17R7': [25, 30, 45, 35, 28],
             'edlevelr7': [3, 4, 2, 5, 3],
@@ -213,12 +213,12 @@ class TestWASReader:
     def test_variable_mapping_completeness(self):
         """Test person and household mappings cover expected categories."""
         person_r7 = get_var_mapping("r7", person_var_mapping)
-        person_vars = ["personr7", "CASEr7", "sexr7", "DVAge17r7", "DVGIEmpr7", "DVGISEr7"]
+        person_vars = ["personr7", "CASEr7", "sexr7", "DVAge17r7", "DVGIEmpr7", "hhldrr7", "DVGISEr7"]
         for var in person_vars:
             assert var in person_r7, f"Variable {var} not in person mapping for r7"
 
         hh_r7 = get_var_mapping("r7", household_var_mapping)
-        hh_vars = ["Dvtotgirr7", "hvaluer7", "DVSaValr7_aggr", "DVFFAssetsr7_aggr", "Totmortr7", "TOTCSCr7_aggr", "hhldrr7", "dvrentpaidr7"]
+        hh_vars = ["Dvtotgirr7", "hvaluer7", "DVSaValr7_aggr", "DVFFAssetsr7_aggr", "Totmortr7", "TOTCSCr7_aggr", "dvrentpaidr7"]
         for var in hh_vars:
             assert var in hh_r7, f"Variable {var} not in household mapping for r7"
 
