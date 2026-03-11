@@ -1,3 +1,8 @@
+"""Household Investment prehook for forcing investment from households.
+
+This module provides a factory function to create a pre-hook that implements a new investment rate for households from a start date, for a set period of time, or the rest of the simulation; with an optional subsidy from government.
+"""
+
 import datetime as dt
 import logging
 from typing import Callable
@@ -16,6 +21,42 @@ def create_hh_investment_prehook(
     shock_length: int = None,
     # TODO: add new investment weights argument
 ) -> Callable[[Simulation, int, int, int], None]:
+    """Create a pre-hook that changes household investment rate for a period of time, with optional subsidy.
+
+    This factory function creates a pre-hook callable that:
+    1. Checks if the current timestep matches the target year and month
+    2. If the shock is temporary, saves the original household investment rate as a temporary household state variable 'default_investment_rate'
+    3. Updates household state variable 'investment_rate'
+    4. If subsidised:
+        a) Adds excess spending (new investment rate - savings rate)*income to household wealth deposits (from goverment transfer),
+        b) Continues to add this transfer every time step the shock is applied,
+        c) Records the subsidy as government expenditure
+    5. If the shock is temporary, returns household investment rate to default at end date (calculated from start date & shock length)
+
+
+    Args:
+        new_investment_rate (float): Exogenous rate of invesment for households
+        subsidy (bool): Boolean for whether goverment subsidises excess spending
+        country_code (str): Country code (e.g., "GBR")
+        target_year (int): Year when hook is first applied
+        target_month (int): Month when hook first applied
+        shock_length (int): Optional argument - How many time steps after start date until hook stops being applied
+
+    Returns:
+        Callable: A pre-hook function with signature (simulation, t, year, month) -> None
+
+    Example:
+        >>> hook = create_hh_investment_prehook(
+        ...     new_investment_rate=0.3,
+        ...     subsidy=True,
+        ...     country_code="GBR",
+        ...     target_year=2014,
+        ...     target_month=7,
+        ...     shock_length=None # Hook is applied from start date until simulation end
+        ... )
+        >>> simulation.prehooks.append(hook)
+        >>> simulation.run()
+    """
 
     applied = [False]
 
