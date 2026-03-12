@@ -9,16 +9,27 @@ Specific functionalities include:
 """
 
 import time
-from joblib import Parallel, delayed
-from macromodel.utils.save_firm_timeseries_by_industry import extract_from_simulation
-from macromodel.simulation import Simulation
 from pathlib import Path
+
+from joblib import Parallel, delayed
+
+from macromodel.simulation import Simulation
 from macromodel.utils.extract_industry_to_industry_sales import extract_industry_sales
+from macromodel.utils.save_firm_timeseries_by_industry import extract_from_simulation
 
 
 # Run the model
-def run_simulation(data, configuration, local_save_path, output_folder_name, industry_file_id,
-                   seller_industry, buyer_industry, target_country="GBR", hook=None) -> None:
+def run_simulation(
+    data,
+    configuration,
+    local_save_path,
+    output_folder_name,
+    industry_file_id,
+    seller_industry,
+    buyer_industry,
+    target_country="GBR",
+    hook=None,
+) -> None:
     """Run a single simulation and save the output to a CSV file."""
     model = Simulation.from_datawrapper(datawrapper=data, simulation_configuration=configuration)
     if hook is not None:
@@ -38,15 +49,22 @@ def run_simulation(data, configuration, local_save_path, output_folder_name, ind
     shallow_output.to_csv(local_save_path / f"{target_country}_shallow_output_{time_string}.csv")
 
     # Save the industry-level aggregated timeseries
-    for i in ["target_long_term_credit", "target_capital_inputs", "deposits", "nominal_amount_spent_in_lcu",
-              "real_amount_bought_as_capital_goods", "demand", "production", "nominal_amount_sold_in_lcu"]:
+    for i in [
+        "target_long_term_credit",
+        "target_capital_inputs",
+        "deposits",
+        "nominal_amount_spent_in_lcu",
+        "real_amount_bought_as_capital_goods",
+        "demand",
+        "production",
+        "nominal_amount_sold_in_lcu",
+    ]:
         output_dir = Path(f"dev/output/{output_folder_name}/mc_{industry_file_id}_{i}")
         output_dir.mkdir(parents=True, exist_ok=True)  # Create an output folder if it does not exist
-        extract_from_simulation(model,
-                                target_country,
-                                i,
-                                output_dir / f"{target_country}_{i}_{industry_file_id}_{time_string}.csv")
-    
+        extract_from_simulation(
+            model, target_country, i, output_dir / f"{target_country}_{i}_{industry_file_id}_{time_string}.csv"
+        )
+
     # Save industry-to-industry sales into a CSV file
     if seller_industry is not None and buyer_industry is not None:
         try:
@@ -59,16 +77,26 @@ def run_simulation(data, configuration, local_save_path, output_folder_name, ind
                 country_name=target_country,
                 seller_industry=seller_industry,
                 buyer_industry=buyer_industry,
-                output_path=output_dir / f"{target_country}_{industry_pair}_sales_{industry_file_id}_{time_string}.csv"
+                output_path=output_dir / f"{target_country}_{industry_pair}_sales_{industry_file_id}_{time_string}.csv",
             )
         except Exception as e:
             print(f"Warning: Could not extract {seller_industry} to {buyer_industry} sales: {e}")
 
 
-def run_parallel_simulations(n_runs, data, configuration, local_save_path, target_country, output_folder_name=None,
-                             industry_file_id=None, seller_industry=None, buyer_industry=None, hook=None) -> None:
+def run_parallel_simulations(
+    n_runs,
+    data,
+    configuration,
+    local_save_path,
+    target_country,
+    output_folder_name=None,
+    industry_file_id=None,
+    seller_industry=None,
+    buyer_industry=None,
+    hook=None,
+) -> None:
     """Run multiple simulations in parallel.
-    
+
     Args:
         data: DataWrapper instance
         configuration: SimulationConfiguration instance
@@ -85,8 +113,18 @@ def run_parallel_simulations(n_runs, data, configuration, local_save_path, targe
     """
     if industry_file_id is None:
         industry_file_id = "baseline"
-    
+
     Parallel(n_jobs=n_runs)(
-        delayed(run_simulation)(data, configuration, local_save_path, output_folder_name, industry_file_id,
-                                seller_industry, buyer_industry, target_country, hook)
-        for _ in range(n_runs))
+        delayed(run_simulation)(
+            data,
+            configuration,
+            local_save_path,
+            output_folder_name,
+            industry_file_id,
+            seller_industry,
+            buyer_industry,
+            target_country,
+            hook,
+        )
+        for _ in range(n_runs)
+    )

@@ -56,30 +56,28 @@ def create_capital_depreciation_subsidy_hook(
     # Handle CSV input for time-varying depreciation
     depreciation_schedule = None
     constant_depreciation = None
-    
+
     if isinstance(total_additional_depreciation, (str, Path)):
         # Read CSV file with time-varying values
         csv_path = Path(total_additional_depreciation)
         if not csv_path.exists():
-            raise FileNotFoundError(
-                f"Capital depreciation subsidy hook: CSV file not found: {csv_path}"
-            )
-        
+            raise FileNotFoundError(f"Capital depreciation subsidy hook: CSV file not found: {csv_path}")
+
         df = pd.read_csv(csv_path)
-        required_columns = ['year', 'month', 'total_additional_depreciation']
+        required_columns = ["year", "month", "total_additional_depreciation"]
         missing_columns = [col for col in required_columns if col not in df.columns]
         if missing_columns:
             raise ValueError(
                 f"Capital depreciation subsidy hook: CSV file missing required columns: {missing_columns}. "
                 f"Found columns: {list(df.columns)}"
             )
-        
+
         # Create a lookup dictionary: (year, month) -> total_additional_depreciation
         depreciation_schedule = {}
         for _, row in df.iterrows():
-            key = (int(row['year']), int(row['month']))
-            depreciation_schedule[key] = float(row['total_additional_depreciation'])
-        
+            key = (int(row["year"]), int(row["month"]))
+            depreciation_schedule[key] = float(row["total_additional_depreciation"])
+
         logging.info(
             f"Capital depreciation subsidy hook: Loaded {len(depreciation_schedule)} time-varying "
             f"depreciation values from {csv_path}"
@@ -87,7 +85,7 @@ def create_capital_depreciation_subsidy_hook(
     else:
         # Constant value
         constant_depreciation = float(total_additional_depreciation)
-    
+
     intervention_active = [False]
 
     def get_current_depreciation(year: int, month: int) -> float:
@@ -167,9 +165,10 @@ def create_capital_depreciation_subsidy_hook(
         if not is_active and intervention_active[0]:
             # Clear additional depreciation values in firms.states
             if "additional_capital_depreciation" in firms.states:
-                firms.states["additional_capital_depreciation"] = \
-                    np.zeros_like(firms.states["additional_capital_depreciation"])
-            
+                firms.states["additional_capital_depreciation"] = np.zeros_like(
+                    firms.states["additional_capital_depreciation"]
+                )
+
             intervention_active[0] = False
             logging.info(
                 f"Capital depreciation subsidy hook: Deactivating intervention for industry '{industry_code}' "
@@ -181,7 +180,7 @@ def create_capital_depreciation_subsidy_hook(
         if is_active:
             # Get current depreciation value for this timestep
             current_total_additional_depreciation = get_current_depreciation(year, month)
-            
+
             # Skip if value is zero or negative
             if current_total_additional_depreciation <= 0:
                 return
@@ -207,7 +206,7 @@ def create_capital_depreciation_subsidy_hook(
             # Filter out capital goods with zero productivity
             non_zero_mask = capital_productivity_rates > 0
             non_zero_productivity = capital_productivity_rates[non_zero_mask]
-            
+
             # Calculate relative shares: normalise productivity rates across non-zero capital goods
             # This gives the proportion of each capital good type needed for production
             total_productivity = non_zero_productivity.sum()
@@ -227,15 +226,15 @@ def create_capital_depreciation_subsidy_hook(
                 n_firms = len(firms.states["Industry"])
                 n_industries = len(firms.industries)
                 firms.states["additional_capital_depreciation"] = np.zeros((n_firms, n_industries))
-            
+
             # Create a full array for all firms (zeros for non-target firms)
             target_firm_indices = np.where(target_firm_mask)[0]
             additional_depreciation_array = np.zeros_like(firms.states["additional_capital_depreciation"])
-            
+
             # Set values for target firms
             for i, firm_idx in enumerate(target_firm_indices):
                 additional_depreciation_array[firm_idx] = additional_depreciation_per_firm_per_capital[i].copy()
-            
+
             # Store in firms.states
             firms.states["additional_capital_depreciation"] = additional_depreciation_array
 
@@ -246,13 +245,13 @@ def create_capital_depreciation_subsidy_hook(
                 unconstrained_target_capital_inputs = firms.compute_unconstrained_demand_for_capital_inputs(
                     good_prices=current_good_prices
                 )
-                
+
                 # Compute unconstrained capital inputs costs
                 unconstrained_target_capital_inputs_costs = np.matmul(
                     unconstrained_target_capital_inputs,
                     current_good_prices,
                 )
-                
+
                 # Compute estimated deposits (needed for target credit calculation)
                 estimated_growth = country.economy.ts.current("estimated_growth")[0]
                 estimated_inflation = country.economy.ts.current("estimated_ppi_inflation")[0]
@@ -269,43 +268,43 @@ def create_capital_depreciation_subsidy_hook(
                     - firms.ts.current("debt_installments")
                 )
                 estimated_deposits = firms.ts.current("deposits") + estimated_change_in_deposits
-                
+
                 # Compute unconstrained intermediate inputs
                 unconstrained_target_intermediate_inputs = firms.compute_unconstrained_demand_for_intermediate_inputs(
                     good_prices=current_good_prices
                 )
-                
+
                 # Compute unconstrained intermediate inputs costs
                 unconstrained_target_intermediate_inputs_costs = np.matmul(
                     unconstrained_target_intermediate_inputs,
                     current_good_prices,
                 )
-                
+
                 # Compute target long-term credit
                 _, target_long_term_credit = firms.functions["target_credit"].compute_target_credit(
                     estimated_deposits=estimated_deposits,
                     unconstrained_target_intermediate_inputs_costs=unconstrained_target_intermediate_inputs_costs,
                     unconstrained_target_capital_inputs_costs=unconstrained_target_capital_inputs_costs,
                 )
-                
+
                 # Provide subsidy to target firms equal to their target long-term credit
                 subsidy_per_firm = np.zeros(len(firm_industries))
                 subsidy_per_firm[target_firm_mask] = target_long_term_credit[target_firm_mask]
-                
+
                 # Add government subsidy to firm deposits
                 current_deposits = firms.ts.current("deposits").copy()
                 current_deposits[target_firm_mask] += subsidy_per_firm[target_firm_mask]
                 firms.ts.override_current("deposits", current_deposits)  # Modify current value
-                
+
                 # Calculate total subsidy amount for logging and government debt
                 total_subsidy = subsidy_per_firm[target_firm_mask].sum()
-                
+
                 logging.info(
                     f"Capital depreciation subsidy hook: Provided credit subsidy of {total_subsidy:,.2f} "
                     f"to {n_target_firms} firm(s) in industry '{industry_code}' "
                     f"of country '{country_code}' at {year}-{month}"
                 )
-                
+
                 # Record subsidy in government time series as debt increase
                 country.central_government.ts.debt[-1] += total_subsidy
 
