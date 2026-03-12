@@ -1098,7 +1098,9 @@ class Firms(Agent):
         Returns:
             np.ndarray: Unconstrained capital input demand for each firm
         """
-        return self.functions["target_capital_inputs"].compute_unconstrained_target_capital_inputs(
+        base_target_capital_inputs = self.functions[
+            "target_capital_inputs"
+        ].compute_unconstrained_target_capital_inputs(
             current_target_production=self.ts.current("target_capital_inputs_production"),
             capital_inputs_depreciation_matrix=self.base_capital_inputs_depreciation_matrix[
                 :, self.states["Industry"]
@@ -1111,6 +1113,15 @@ class Firms(Agent):
             previous_good_prices=good_prices,
             extra_taxes=extra_taxes,
         )
+
+        # Add additional depreciation values if they exist (set by pre-hooks)
+        additional_depreciation = self.states.get("additional_capital_depreciation")
+        if additional_depreciation is not None:
+            # additional_depreciation shape: [n_firms, n_industries]
+            # base_target_capital_inputs shape: [n_firms, n_industries]
+            base_target_capital_inputs += additional_depreciation
+
+        return base_target_capital_inputs
 
     def compute_unconstrained_demand_for_capital_inputs_value(self, current_good_prices: np.ndarray) -> np.ndarray:
         return np.matmul(
@@ -1521,7 +1532,7 @@ class Firms(Agent):
         Returns:
             np.ndarray: Used capital inputs for each firm
         """
-        return self.functions["production"].compute_capital_inputs_used(
+        base_used_capital_inputs = self.functions["production"].compute_capital_inputs_used(
             realised_production=self.ts.current("production"),
             capital_inputs_depreciation_matrix=self.base_capital_inputs_depreciation_matrix[
                 :, self.states["Industry"]
@@ -1530,6 +1541,15 @@ class Firms(Agent):
             goods_criticality_matrix=self.goods_criticality_matrix,
             substitution_bundle_matrix=self.substitution_bundles,
         )
+
+        # Add additional depreciation values if they exist (set by pre-hooks)
+        additional_depreciation = self.states.get("additional_capital_depreciation")
+        if additional_depreciation is not None:
+            # additional_depreciation shape: [n_firms, n_industries]
+            # base_used_capital_inputs shape: [n_firms, n_industries]
+            base_used_capital_inputs += additional_depreciation
+
+        return base_used_capital_inputs
 
     def compute_used_capital_inputs_costs(self, current_good_prices: np.ndarray) -> np.ndarray:
         """Calculate cost of capital inputs used in production.
