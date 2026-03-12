@@ -108,7 +108,7 @@ def create_capital_depreciation_subsidy_hook(
             # Constant value
             return constant_depreciation
 
-    def capital_depreciation_subsidy_hook(simulation: Simulation, year: int, month: int) -> None:
+    def capital_depreciation_subsidy_hook(simulation: Simulation, t: int, year: int, month: int) -> None:
         """Pre-hook that applies additional depreciation and subsidy at the specified timestep."""
         # Check if the country exists in the simulation
         if country_code not in simulation.countries:
