@@ -46,7 +46,7 @@ from macro_data.readers.icio_sea_matching import (
     match_iot_with_sea,
     reconcile_value_added,
 )
-from macro_data.readers.io_tables.icio_reader import ICIOReader, split_gfcf_column
+from macro_data.readers.io_tables.icio_reader import ICIOReader, split_gfcf_column, split_sector_proportionally
 from macro_data.readers.io_tables.industries import AGGREGATED_INDUSTRIES
 from macro_data.readers.io_tables.mappings import ICIO_AGGREGATE, ICIO_ALL
 from macro_data.readers.population_data.compustat_banks_reader import (
@@ -263,6 +263,23 @@ class DataReaders:
             )
             for year in all_years
         }
+
+        # Optional: split sector D (electricity, gas, etc.) into D01 and D02 with given output shares.
+        # Only applied when using detailed industries (aggregate_industries=False). Set shares to
+        # (0, 1) or (1, 0) to disable (single subsector). Resulting IO table stays internally consistent.
+        if not aggregate_industries:
+            D01_share = 0.6  # share of total D output assigned to D01; D02 gets 1 - D01_share
+            D02_share = 1.0 - D01_share
+            sim_reader = icio[simulation_year]
+            sim_reader.iot, sim_reader.industries = split_sector_proportionally(
+                iot=sim_reader.iot,
+                industries=sim_reader.industries,
+                sector_code="D",
+                new_sector_codes=["D01", "D02"],
+                shares=[D01_share, D02_share],
+            )
+            # Use updated industry list (44 sectors: D replaced by D01, D02) for all downstream readers
+            industries = icio[simulation_year].industries
 
         total_output = {}
         for country in country_names:
