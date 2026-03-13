@@ -204,6 +204,7 @@ class DataReaders:
         scale_dict: dict[Country, int],
         industries: list[str],
         aggregate_industries: bool = True,
+        split_D: bool = False,
         imputed_rent_year: int = 2014,
         exog_data_range: Tuple[int, int] = (2010, 2018),
         prune_date: Optional[date] = None,
@@ -265,9 +266,9 @@ class DataReaders:
         }
 
         # Optional: split sector D (electricity, gas, etc.) into D01 and D02 with given output shares.
-        # Only applied when using detailed industries (aggregate_industries=False). Set shares to
-        # (0, 1) or (1, 0) to disable (single subsector). Resulting IO table stays internally consistent.
-        if not aggregate_industries:
+        # Only applied when using detailed industries (aggregate_industries=False) and when split_D is True.
+        # Resulting IO table stays internally consistent.
+        if split_D and not aggregate_industries:
             D01_share = 0.6  # share of total D output assigned to D01; D02 gets 1 - D01_share
             D02_share = 1.0 - D01_share
             sim_reader = icio[simulation_year]

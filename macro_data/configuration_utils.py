@@ -164,6 +164,7 @@ def default_data_configuration(
     proxy_country_dict: Optional[dict[str | Country, Country | str]] = None,
     year: int = 2014,
     aggregate_industries: bool = True,
+    split_D: bool = False,
     single_firm_per_industry: bool = True,
     scale: dict[str | Country, int] | int = 10_000,
     seed: Optional[int] = None,
@@ -190,6 +191,8 @@ def default_data_configuration(
         aggregate_industries (bool): Whether to use aggregated industry categories.
             If True, uses broader industry classifications.
             If False, uses detailed industry breakdowns.
+        split_D (bool): If True and aggregate_industries is False, split ICIO sector D
+            into D01 and D02 during preprocessing.
         single_firm_per_industry (bool): Whether to use one representative firm per
             industry. Simplifies model but reduces heterogeneity.
         scale (dict[str | Country, int] | int): Scale factor for synthetic agents.
@@ -250,6 +253,7 @@ def default_data_configuration(
         year=year,
         country_configs=country_configurations,
         aggregate_industries=aggregate_industries,
+        split_D=split_D,
         single_firm_per_industry=single_firm_per_industry,
         seed=seed,
         can_disaggregation=use_disagg_can_2014_reader,

@@ -202,6 +202,7 @@ class DataConfiguration(BaseModel):
         aggregate_industries (bool): Whether to aggregate industries
         can_disaggregation (bool): Whether to enable Canadian industry disaggregation
         seed (int, optional): Random seed for reproducibility
+        split_D (bool): Whether to split sector D into D01 and D02 during IO preprocessing
         aggregation_structure (dict[Country, list[Country | Region]], optional):
             Maps parent entities to their components (regions/countries)
 
@@ -231,6 +232,7 @@ class DataConfiguration(BaseModel):
     aggregate_industries: bool = False
     can_disaggregation: bool = False
     seed: Optional[int] = None
+    split_D: bool = False
     aggregation_structure: Optional[dict[Country, list[Country | Region]]] = None
 
     def model_post_init(self, __context: Any) -> None:
