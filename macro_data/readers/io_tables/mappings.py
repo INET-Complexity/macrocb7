@@ -196,7 +196,7 @@ ICIO_AGGREGATE = {
         "C30",
         "C31T33",
     ],
-    "D": ["D"],
+    "D": ["D", "D01", "D02"],  # D01/D02 used when sector D is split in preprocessing
     "E": ["E"],
     "F": ["F"],
     "G": ["G"],
@@ -247,6 +247,8 @@ ICIO_ALL = {
     "C30": ["C30"],
     "C31T33": ["C31T33"],
     "D": ["D"],
+    "D01": ["D01"],
+    "D02": ["D02"],
     "E": ["E"],
     "F": ["F"],
     "G": ["G"],
