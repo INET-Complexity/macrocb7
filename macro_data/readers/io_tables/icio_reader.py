@@ -1131,6 +1131,81 @@ def default_no_agg_dict(df: pd.DataFrame) -> dict[str, list[str]]:
     return {c: [c] for c in names}
 
 
+def split_sector_proportionally(
+    iot: pd.DataFrame,
+    industries: list[str],
+    sector_code: str,
+    new_sector_codes: list[str],
+    shares: list[float],
+) -> tuple[pd.DataFrame, list[str]]:
+    """
+    Split a sector (e.g. 'D') into new sectors (e.g. ['D01','D02'])
+    by cloning its row and column and scaling by given shares. The IO table
+    remains internally consistent (row and column sums match outputs/inputs).
+
+    Assumes:
+    - len(new_sector_codes) == len(shares)
+    - sum(shares) == 1
+    - sector_code is present in the industry level of both index and columns.
+
+    Returns:
+    - Updated IOT and industries list with sector_code replaced by new_sector_codes
+      (new codes are inserted in place of sector_code to preserve order).
+    """
+    if sector_code not in industries:
+        return iot.copy(), list(industries)
+
+    if len(new_sector_codes) != len(shares):
+        raise ValueError("new_sector_codes and shares must have same length.")
+    if not np.isclose(sum(shares), 1.0):
+        raise ValueError("Shares must sum to 1.")
+
+    iot = iot.copy()
+    idx = iot.index
+    cols = iot.columns
+
+    # ---- Split rows (outputs of sector_code): (country, sector_code) -> (country, new_code) ----
+    row_mask = idx.get_level_values(1) == sector_code
+    rows_to_split = iot.loc[row_mask]
+    if rows_to_split.empty:
+        return iot, list(industries)
+
+    new_row_tuples = []
+    new_row_dfs = []
+    for new_code, s in zip(new_sector_codes, shares):
+        scaled = rows_to_split * s
+        new_row_dfs.append(scaled)
+        new_row_tuples.extend([(c, new_code) for c, _ in rows_to_split.index])
+
+    new_rows_df = pd.concat(new_row_dfs, axis=0)
+    new_rows_df.index = pd.MultiIndex.from_tuples(new_row_tuples, names=idx.names)
+    iot = pd.concat([iot.loc[~row_mask], new_rows_df]).sort_index()
+
+    # ---- Split columns (inputs of sector_code): (country, sector_code) -> (country, new_code) ----
+    col_mask = cols.get_level_values(1) == sector_code
+    cols_to_split = iot.loc[:, col_mask]
+    new_col_tuples = []
+    new_col_dfs = []
+    for new_code, s in zip(new_sector_codes, shares):
+        scaled = cols_to_split * s
+        new_col_dfs.append(scaled)
+        new_col_tuples.extend([(c, new_code) for c, _ in cols_to_split.columns])
+
+    new_cols_df = pd.concat(new_col_dfs, axis=1)
+    new_cols_df.columns = pd.MultiIndex.from_tuples(new_col_tuples, names=cols.names)
+    iot = pd.concat([iot.loc[:, ~col_mask], new_cols_df], axis=1).sort_index(axis=1)
+
+    # ---- Update industries list: replace sector_code with new_sector_codes in place ----
+    new_industries = []
+    for code in industries:
+        if code == sector_code:
+            new_industries.extend(new_sector_codes)
+        else:
+            new_industries.append(code)
+
+    return iot, new_industries
+
+
 def update_dictionary(industries: list[str], dictionary: dict) -> dict:
     """
     Update industry mapping dictionary to match specified industries.
