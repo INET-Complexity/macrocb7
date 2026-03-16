@@ -47,6 +47,8 @@ Note:
     a category for social renters ('-1').
 """
 
+import logging
+
 import numpy as np
 import pandas as pd
 import scipy as sp
@@ -59,6 +61,8 @@ from macro_data.processing.synthetic_population.synthetic_population import (
 )
 from macro_data.util.clean_data import remove_outliers
 from macro_data.util.imputation import apply_iterative_imputer
+
+logger = logging.getLogger(__name__)
 
 
 def set_housing_df(
@@ -130,9 +134,20 @@ def set_housing_df(
 
     synthetic_population.household_data["Corresponding Additionally Owned Houses ID"] = additionnally_owned_house_ids
 
+    if len(owners_df) == 0 or len(rental_df) == 0:
+        logger.warning(
+            "Housing concatenation: owners_df or rental_df is empty "
+            "(owners_df=%d rows, rental_df=%d rows). Result may have unexpected dtypes.",
+            len(owners_df),
+            len(rental_df),
+        )
     housing_df = pd.concat([owners_df, rental_df], ignore_index=True)
     # Reset index to ensure sequential indexing
     housing_df = housing_df.reset_index(drop=True)
+
+    if len(housing_df) == 0:
+        logger.warning("Housing dataframe is empty; skipping harmonization and returning empty dataframe.")
+        return housing_df
 
     # Only process if there's data
     if len(housing_df) > 0:
@@ -147,16 +162,27 @@ def set_housing_df(
                 # If outlier removal fails, just fill NaNs
                 pass
         
-        # Only apply imputer if there's data and columns exist
+        # Only apply imputer if both columns have at least one non-NaN (sklearn requires it)
         if len(housing_df) > 0 and all(col in housing_df.columns for col in ["Rent", "Value"]):
-            try:
-                housing_df = apply_iterative_imputer(housing_df, ["Rent", "Value"])
-            except (ValueError, IndexError):
-                # If imputation fails, just fill NaNs with 0
-                housing_df[["Rent", "Value"]] = housing_df[["Rent", "Value"]].fillna(0)
+            if not housing_df[["Rent", "Value"]].notna().any().all():
+                logger.warning(
+                    "Housing imputation: Rent or Value has no observed values; "
+                    "skipping imputer and filling with 0."
+                )
+            elif housing_df[["Rent", "Value"]].notna().any().all():
+                try:
+                    housing_df = apply_iterative_imputer(housing_df, ["Rent", "Value"])
+                except (ValueError, IndexError):
+                    pass
+        if len(housing_df) > 0 and all(col in housing_df.columns for col in ["Rent", "Value"]):
+            # Fill any remaining NaNs (astype first to avoid fillna downcast warning)
+            cols = housing_df[["Rent", "Value"]].astype(float)
+            housing_df[["Rent", "Value"]] = cols.fillna(0)
 
-    rent_under_social_housing = housing_df["Rent"] < social_housing_rent
-    housing_df.loc[rent_under_social_housing, "Rent"] = social_housing_rent
+    if len(housing_df) > 0:
+        housing_df["Rent"] = housing_df["Rent"].astype(float)
+        rent_under_social_housing = housing_df["Rent"] < social_housing_rent
+        housing_df.loc[rent_under_social_housing, "Rent"] = float(social_housing_rent)
 
     # Only restate values if there are landlords
     if len(landlord_ids) > 0:
@@ -363,12 +389,15 @@ def housing_info_from_population(rental_income_taxes: float, synthetic_populatio
         set_social_housing_renters(num_other_properties_owned, num_renters, synthetic_population)
     # Rescale total rent received to match rent paid minus taxes
     ind_curr_btl = np.flatnonzero(synthetic_population.household_data["Rental Income from Real Estate"] > 0.0)
-    rescale_variable = (
-        (1 - rental_income_taxes)
-        * synthetic_population.household_data["Rent Paid"].sum()
-        / synthetic_population.household_data.loc[ind_curr_btl, "Rental Income from Real Estate"].sum()
-    )
-    synthetic_population.household_data.loc[ind_curr_btl, "Rental Income from Real Estate"] *= rescale_variable
+    if len(ind_curr_btl) > 0:
+        rent_income_sum = synthetic_population.household_data.loc[ind_curr_btl, "Rental Income from Real Estate"].sum()
+        if rent_income_sum > 0:
+            rescale_variable = (
+                (1 - rental_income_taxes)
+                * synthetic_population.household_data["Rent Paid"].sum()
+                / rent_income_sum
+            )
+            synthetic_population.household_data.loc[ind_curr_btl, "Rental Income from Real Estate"] *= rescale_variable
     # Create all remaining properties
     # First get information on landlords and their properties
     num_additional_properties = synthetic_population.household_data[
@@ -450,7 +479,8 @@ def match_renters_to_properties(
             Defaults to 1000.
     """
     # Ensure Is Owner-Occupied is boolean, then create boolean mask
-    is_owner = pd.Series(housing_market_df["Is Owner-Occupied"].fillna(False), dtype=bool)
+    is_owner_col = housing_market_df["Is Owner-Occupied"]
+    is_owner = is_owner_col.fillna(False).infer_objects(copy=False).astype(bool)
     rented = ~is_owner
     # Use iloc with boolean array to avoid index alignment issues
     if rented.any():
@@ -536,8 +566,13 @@ def match_renters_to_properties(
 
     # Update rent for renting households using housing market data where available
     # This preserves HFCS-processed rent for households not mapped to specific houses
-    # Ensure Is Owner-Occupied is boolean
-    is_owner_renters = pd.Series(mapped_df["Is Owner-Occupied"].fillna(False), dtype=bool)
+    # Ensure Is Owner-Occupied is boolean (avoid fillna downcast)
+    ior_col = mapped_df["Is Owner-Occupied"]
+    is_owner_renters = pd.Series(
+        np.where(ior_col.isna(), False, ior_col.astype(bool)),
+        index=ior_col.index,
+        dtype=bool,
+    )
     renter_mapping = mapped_df.loc[~is_owner_renters].dropna()
     if len(renter_mapping) > 0:
         renter_house_ids = renter_mapping.index

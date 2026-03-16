@@ -3,8 +3,6 @@ import logging
 import numpy as np
 import pandas as pd
 
-from macro_data.configuration.countries import Country
-from macro_data.readers.default_readers import DataReaders
 from macro_data.util.clean_data import remove_outliers
 from macro_data.util.imputation import apply_iterative_imputer
 
@@ -52,6 +50,12 @@ def process_individual_data(
     individual_data = fill_individual_age(individual_data)
     individual_data = fill_individual_education(individual_data)
     individual_data = fill_individual_labour_status(individual_data)
+    # Ensure Income exists for rate-adjustment functions (created later if missing)
+    if "Income" not in individual_data.columns:
+        individual_data["Income"] = (
+            individual_data["Employee Income"].fillna(0.0).values
+            + individual_data["Income from Unemployment Benefits"].fillna(0.0).values
+        )
     individual_data = set_individual_activity_status(
         individual_data=individual_data,
         unemployment_rate=unemployment_rate,
@@ -92,7 +96,7 @@ def process_individual_data(
             "Income",
             "Corresponding Household ID",
         ]
-    ]
+    ].copy()
 
     individual_data.loc[:, "Corresponding Invested Firm"] = np.nan
     individual_data.loc[:, "Corresponding Invested Bank"] = np.nan
@@ -169,35 +173,27 @@ def fill_individual_education(individual_data: pd.DataFrame) -> pd.DataFrame:
 
 def fill_individual_labour_status(individual_data: pd.DataFrame) -> pd.DataFrame:
     individual_data.loc[individual_data["Age"] < 16, "Labour Status"] = 4  # student
-    individual_data.loc[individual_data["Labour Status"].isna()] = 2  # unemployed
+    individual_data.loc[individual_data["Labour Status"].isna(), "Labour Status"] = 2  # unemployed
     return individual_data
+
+
+# Reason for economic inactivity: 1–6 = inactive; -9/-8 = not applicable/refusal → unemployed
+REASON_INACTIVE_CODES = [1, 2, 3, 4, 5, 6]  # Student, caring, sick, retired, other
 
 
 def convert_labour_status_to_activity_status(ls: int | float) -> int:
     """Convert labour status to activity status, handling missing/unknown values."""
-    # Convert to int, handling NaN and float values
     if pd.isna(ls):
         return 2  # Default to unemployed for missing values
     ls_int = int(ls)
-    
-    individual_activity_status_map = {
-        1: 1,  # REGULAR_WORK -> EMPLOYED
-        2: 2,  # ON_LEAVE -> UNEMPLOYED
-        3: 2,  # UNEMPLOYED -> UNEMPLOYED
-        4: 3,  # STUDENT -> NOT_ECONOMICALLY_ACTIVE
-        5: 3,  # RETIREE -> NOT_ECONOMICALLY_ACTIVE
-        6: 3,  # DISABLED -> NOT_ECONOMICALLY_ACTIVE
-        7: 1,  # MILITARY_SOCIAL_SERVICE -> EMPLOYED
-        8: 2,  # DOMESTIC_TASKS -> UNEMPLOYED
-        9: 2,  # OTHER_NOT_FOR_PAY -> UNEMPLOYED
-        # WAS-specific negative values (missing/special categories)
-        -6: 2,  # Missing/Unknown -> UNEMPLOYED
-        -7: 2,  # Missing/Unknown -> UNEMPLOYED
-        -8: 2,  # Missing/Unknown -> UNEMPLOYED  
-        -9: 2,  # Missing/Unknown -> UNEMPLOYED
+    activity_status_map = {
+        1: 1,  # Working → EMPLOYED
+        2: 2,  # Not working → UNEMPLOYED (split by reason in set_individual_activity_status)
+        4: 3,  # Student → NOT_ECONOMICALLY_ACTIVE
+        -8: 2,
+        -9: 2,
     }
-    # Use .get() with default value for unmapped codes
-    return individual_activity_status_map.get(ls_int, 2)  # Default to unemployed for unknown codes
+    return activity_status_map.get(ls_int, 2)
 
 
 def set_individual_activity_status(
@@ -221,6 +217,12 @@ def set_individual_activity_status(
     individual_data["Activity Status"] = individual_data["Labour Status"].map(
         convert_labour_status_to_activity_status,
     )
+    # For labour status 2 (not working): use Reason for economic inactivity to split
+    # UNEMPLOYED (2) vs NOT_ECONOMICALLY_ACTIVE (3). Reason 1–6 = inactive.
+    if "Reason for economic inactivity" in individual_data.columns:
+        ls2 = individual_data["Labour Status"].isin([2, 2.0])
+        reason = pd.to_numeric(individual_data["Reason for economic inactivity"], errors="coerce")
+        individual_data.loc[ls2 & reason.isin(REASON_INACTIVE_CODES), "Activity Status"] = 3
 
     # Adjust according to the participation rate
     current_participation_rate = np.sum(
@@ -264,23 +266,13 @@ def decrease_unemployment_rate(
         None
     """
     n_additional_employed = int(n_unemployed - unemployment_rate * (n_employed + n_unemployed))
-    rnd_ind = np.random.choice(
-        np.flatnonzero(
-            individual_data["Activity Status"] == 2,
-        ),
-        n_additional_employed,
-        replace=False,
-    )
-    individual_data.loc[rnd_ind, "Activity Status"] = 1
-    individual_data.loc[
-        rnd_ind,
-        [
-            "Employment Industry",
-            "Employee Income",
-            "Income from Unemployment Benefits",
-            "Income",
-        ],
-    ] = np.nan
+    unemployed_pos = np.flatnonzero(individual_data["Activity Status"] == 2)
+    n_select = min(max(0, n_additional_employed), len(unemployed_pos))
+    if n_select > 0:
+        rnd_pos = np.random.choice(unemployed_pos, n_select, replace=False)
+        individual_data.iloc[rnd_pos, individual_data.columns.get_loc("Activity Status")] = 1
+        for col in ["Employment Industry", "Employee Income", "Income from Unemployment Benefits", "Income"]:
+            individual_data.iloc[rnd_pos, individual_data.columns.get_loc(col)] = np.nan
 
 
 def increase_unemployment_rate(
@@ -299,21 +291,13 @@ def increase_unemployment_rate(
         None
     """
     n_additional_unemployed = int(unemployment_rate * (n_employed + n_unemployed) - n_unemployed)
-    rnd_ind = np.random.choice(
-        np.flatnonzero(individual_data["Activity Status"] == 1),
-        n_additional_unemployed,
-        replace=False,
-    )
-    individual_data.loc[rnd_ind, "Activity Status"] = 2
-    individual_data.loc[
-        rnd_ind,
-        [
-            "Employment Industry",
-            "Employee Income",
-            "Income from Unemployment Benefits",
-            "Income",
-        ],
-    ] = np.nan
+    employed_pos = np.flatnonzero(individual_data["Activity Status"] == 1)
+    n_select = min(max(0, n_additional_unemployed), len(employed_pos))
+    if n_select > 0:
+        rnd_pos = np.random.choice(employed_pos, n_select, replace=False)
+        individual_data.iloc[rnd_pos, individual_data.columns.get_loc("Activity Status")] = 2
+        for col in ["Employment Industry", "Employee Income", "Income from Unemployment Benefits", "Income"]:
+            individual_data.iloc[rnd_pos, individual_data.columns.get_loc(col)] = np.nan
 
 
 def decrease_participation_rate(individual_data: pd.DataFrame, participation_rate: float) -> None:
@@ -338,21 +322,12 @@ def decrease_participation_rate(individual_data: pd.DataFrame, participation_rat
         individual_data["Age"] >= 16,
     )
 
-    rnd_ind = np.random.choice(
-        np.flatnonzero(unemployed),
-        min(n_additional_nea, np.count_nonzero(unemployed)),
-        replace=False,
-    )
-    individual_data.loc[rnd_ind, "Activity Status"] = 3
-    individual_data.loc[
-        rnd_ind,
-        [
-            "Employment Industry",
-            "Employee Income",
-            "Income from Unemployment Benefits",
-            "Income",
-        ],
-    ] = np.nan
+    unemployed_pos = np.flatnonzero(unemployed)
+    n_select = min(max(0, n_additional_nea), len(unemployed_pos))
+    rnd_pos = np.random.choice(unemployed_pos, n_select, replace=False)
+    individual_data.iloc[rnd_pos, individual_data.columns.get_loc("Activity Status")] = 3
+    for col in ["Employment Industry", "Employee Income", "Income from Unemployment Benefits", "Income"]:
+        individual_data.iloc[rnd_pos, individual_data.columns.get_loc(col)] = np.nan
 
 
 def increase_participation_rate(individual_data: pd.DataFrame, participation_rate: float) -> None:
@@ -375,21 +350,13 @@ def increase_participation_rate(individual_data: pd.DataFrame, participation_rat
         individual_data["Activity Status"] == 3,
         individual_data["Age"] >= 16,
     )
-    rnd_ind = np.random.choice(
-        np.flatnonzero(not_economically_active),
-        np.min([n_additional_unemployed, np.count_nonzero(not_economically_active)]),
-        replace=False,
-    )
-    individual_data.loc[rnd_ind, "Activity Status"] = 2
-    individual_data.loc[
-        rnd_ind,
-        [
-            "Employment Industry",
-            "Employee Income",
-            "Income from Unemployment Benefits",
-            "Income",
-        ],
-    ] = np.nan
+    nea_pos = np.flatnonzero(not_economically_active)
+    n_select = min(max(0, n_additional_unemployed), len(nea_pos))
+    if n_select > 0:
+        rnd_pos = np.random.choice(nea_pos, n_select, replace=False)
+        individual_data.iloc[rnd_pos, individual_data.columns.get_loc("Activity Status")] = 2
+        for col in ["Employment Industry", "Employee Income", "Income from Unemployment Benefits", "Income"]:
+            individual_data.iloc[rnd_pos, individual_data.columns.get_loc(col)] = np.nan
 
 
 def fill_individual_nace(
@@ -420,6 +387,7 @@ def fill_individual_nace(
     
     # For WAS data, we'll assign industries randomly based on the available industries
     # since we don't have a direct mapping from SIC codes to the model's industry categories
+    individual_data["Employment Industry"] = individual_data["Employment Industry"].astype(object)
     individual_data.loc[
         individual_data["Employment Industry"].isin(["R", "S"]),
         "Employment Industry",
@@ -443,9 +411,9 @@ def fill_individual_nace(
     individual_data.loc[individual_data["Activity Status"] == 3, "Employment Industry"] = np.nan
 
     # Count employees by sector - ensure we get a Series, not a DataFrame
-    n_employees_by_sector_series = individual_data.groupby("Employment Industry")["Activity Status"].apply(
-        lambda x: (x == 1).sum()
-    )
+    n_employees_by_sector_series = individual_data.groupby(
+        "Employment Industry", group_keys=False
+    )["Activity Status"].apply(lambda x: (x == 1).sum())
     # Use the actual number of industries, not the default n_industries
     actual_n_industries = len(industries)
     n_employees_by_sector_series = n_employees_by_sector_series.reindex(range(actual_n_industries)).fillna(0).astype("int")
@@ -473,17 +441,20 @@ def fill_individual_nace(
     # ).astype(float)
     # frequencies /= np.sum(frequencies)
     frequencies = (
-        individual_data.groupby("Employment Industry").apply(lambda x: (x["Activity Status"] < 3).sum()).values
+        individual_data.groupby("Employment Industry", group_keys=False)
+        .apply(lambda x: (x["Activity Status"] < 3).sum(), include_groups=False)
+        .values
     )
-    frequencies = frequencies / np.sum(frequencies)
+    freq_sum = np.sum(frequencies)
+    frequencies = frequencies / freq_sum if freq_sum > 0 else frequencies
 
-    # fill in missing sector of unemployed people
+    # fill in missing sector of unemployed people (use iloc: flatnonzero returns positions)
     mask = np.logical_and(individual_data["Activity Status"] < 3, pd.isnull(individual_data["Employment Industry"]))
-    individuals_without_industry = np.flatnonzero(mask)
+    individuals_without_industry_pos = np.flatnonzero(mask)
 
-    new_industries = np.random.choice(range(len(industries)), len(individuals_without_industry), replace=True)
+    new_industries = np.random.choice(range(len(industries)), len(individuals_without_industry_pos), replace=True)
 
-    individual_data.loc[individuals_without_industry, "Employment Industry"] = new_industries
+    individual_data.iloc[individuals_without_industry_pos, individual_data.columns.get_loc("Employment Industry")] = new_industries
 
     # # Fill-in missing sectors
     # sectors_missing = np.where(frequencies == 0)[0]

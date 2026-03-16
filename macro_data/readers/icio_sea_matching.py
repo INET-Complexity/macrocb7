@@ -150,11 +150,10 @@ def _match_country_iot_with_sea(
         "Labour Compensation",
         get_sea(country_name, "Value Added", sea_reader) - get_sea(country_name, "Capital Compensation", sea_reader),
     )
-    # sea_reader.df.loc[
-    #     sea_reader.df.index.get_level_values(0) == country_name,
-    #     "Capital Stock",
-    # ] *= va_factor
-    sea_reader.df.loc[country_name].loc[sea_reader.industries, "Capital Stock"] *= va_factor
+    idx = (country_name, sea_reader.industries)
+    sea_reader.df.loc[idx, "Capital Stock"] = (
+        sea_reader.df.loc[idx, "Capital Stock"].values * va_factor
+    )
 
     sea_reader.df.loc[sea_reader.df["Value Added"] == 0] = 0
 
@@ -190,11 +189,10 @@ def _reconcile_value_added(
 
     sea_reader.df.loc[country_name, "Value Added"] = new_va.loc[old_va.index].values
 
-    sea_reader.df.loc[country_name].loc[sea_reader.industries, "Labour Compensation"] *= va_factor
-
-    sea_reader.df.loc[country_name].loc[sea_reader.industries, "Capital Compensation"] *= va_factor
-
-    sea_reader.df.loc[country_name].loc[sea_reader.industries, "Capital Stock"] *= va_factor * va_factor
+    idx = (country_name, sea_reader.industries)
+    sea_reader.df.loc[idx, "Labour Compensation"] = sea_reader.df.loc[idx, "Labour Compensation"].values * va_factor
+    sea_reader.df.loc[idx, "Capital Compensation"] = sea_reader.df.loc[idx, "Capital Compensation"].values * va_factor
+    sea_reader.df.loc[idx, "Capital Stock"] = sea_reader.df.loc[idx, "Capital Stock"].values * va_factor * va_factor
 
 
 def _match_country_iot_with_sea2(

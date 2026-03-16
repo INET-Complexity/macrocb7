@@ -63,6 +63,8 @@ person_var_mapping = {
     "DVAge17{round}": "Grouped age (17 categories)",
     "edlevel{round}": "DV - Education level",
     "wrking{round}": "Whether working in reference week",
+    "YInAc{round}": "Reason for economic inactivity",
+    "YInAct{round}": "Reason for economic inactivity",  # Fallback when YInAc not found (WAS naming varies)
     "siccode{round}": "SICCODE",
     "sic_2digit{round}": "SICCODE 2-digit",
     

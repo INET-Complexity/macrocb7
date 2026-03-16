@@ -213,38 +213,71 @@ class SyntheticWASPopulation(SyntheticPopulation):
         households_df = was_reader.households_df.copy()
         individuals_df = was_reader.individuals_df.copy()
         
-        # Debug: Check raw WAS data values
-        print(f"\nDEBUG WAS: Raw household data shape: {households_df.shape}")
-        print(f"DEBUG WAS: ALL raw household columns: {list(households_df.columns)}")
-        key_cols_check = [
+        # Debug: Check raw WAS data values - all variables needed to run the script
+        def _check_cols(df: pd.DataFrame, cols: list[str], label: str) -> None:
+            print(f"\nDEBUG WAS: {label} shape: {df.shape}")
+            for col in cols:
+                if col in df.columns:
+                    non_zero = (df[col] != 0).sum()
+                    non_na = df[col].notna().sum()
+                    mean_val = df[col].mean() if non_na > 0 else 0
+                    print(f"DEBUG WAS:   {col}: {non_na} non-NA, {non_zero} non-zero, mean={mean_val:,.0f}")
+                else:
+                    print(f"DEBUG WAS:   {col}: COLUMN NOT FOUND")
+
+        key_cols_household = [
+            # Identity / linking
+            "Household identifier",
+            # Wealth – assets
             "Value of main residence",
-            "Total value of savings accounts", 
+            "Total value of other houses",
+            "Total value of savings accounts",
             "Total value of all formal financial assets",
-            "Total debt houses not main residence",
+            "Other Assets",
+            "Total value of individual pension wealth",
+            # Wealth – liabilities
             "Total mortgage on main residence",
-            "Total gross regular household annual income"
+            "Total debt houses not main residence",
+            "Total property debt excluding main residence",
+            "Hhold total outstanding credit/store/charge card balance",
+            "Outstanding Balance of other Non-Mortgage Loans",
+            # Income
+            "Total gross regular household annual income",
+            "Total net regular household annual income (after housing costs)",
+            "Annual Household Income - Gross rental income",
+            "Annual Household Income - Gross investment income",
+            "Annual Household Income - Total benefits received",
+            # Housing
+            "Tenure Status of the Main Residence",
+            "How much is usual household rent",
         ]
-        for col in key_cols_check:
-            if col in households_df.columns:
-                non_zero = (households_df[col] != 0).sum()
-                non_na = households_df[col].notna().sum()
-                mean_val = households_df[col].mean() if non_na > 0 else 0
-                print(f"DEBUG WAS: {col}: {non_na} non-NA, {non_zero} non-zero, mean={mean_val:,.0f}")
-            else:
-                print(f"DEBUG WAS: {col}: COLUMN NOT FOUND")
-        
-        # Debug: Check for savings-related columns (case-insensitive)
-        all_cols_lower = [c.lower() for c in households_df.columns]
-        savings_cols = [c for c in households_df.columns if any(term in c.lower() for term in ['sav', 'deposit', 'saval', 'bank', 'cash', 'liquid'])]
-        if savings_cols:
-            print(f"DEBUG WAS: Found savings-related columns: {savings_cols}")
-            for col in savings_cols:
-                non_zero = (households_df[col] != 0).sum()
-                non_na = households_df[col].notna().sum()
-                mean_val = households_df[col].mean() if non_na > 0 else 0
-                print(f"DEBUG WAS:   {col}: {non_na} non-NA, {non_zero} non-zero, mean={mean_val:,.0f}")
-        else:
-            print(f"DEBUG WAS: No savings-related columns found. Searched for: sav, deposit, saval, bank, cash, liquid")
+        key_cols_individual = [
+            # Identity / linking
+            "Person number",
+            "Household identifier",
+            # Demographics
+            "Sex",
+            "Grouped age (17 categories)",
+            "Age",
+            "DV - Education level",
+            # Employment
+            "Whether working in reference week",
+            "Reason for economic inactivity",
+            "SICCODE",
+            "SICCODE 2-digit",
+            "Employment Industry",
+            # Income
+            "Usual gross annual earnings for employees (main and second job)",
+            "Total Annual Gross self employed income (main and second job)",
+            # Property / savings (for aggregation)
+            "Number of second homes",
+            "number of buy to let properties",
+            "Savings in the past two years",
+        ]
+        print(f"\nDEBUG WAS: ALL raw household columns: {list(households_df.columns)}")
+        _check_cols(households_df, key_cols_household, "Household data")
+        print(f"\nDEBUG WAS: ALL raw individual columns: {list(individuals_df.columns)}")
+        _check_cols(individuals_df, key_cols_individual, "Individual data")
 
         # Get unemployment and participation rates from labour stats
         unemployment_rate = exogenous_data.labour_stats.loc[f"{year}-Q{quarter}", "Unemployment Rate (Value)"].iloc[0]
@@ -354,6 +387,7 @@ class SyntheticWASPopulation(SyntheticPopulation):
             "Employment Industry": np.nan,
             "Activity Status": np.nan,  # Will be set during processing
             "Income from Unemployment Benefits": 0.0,  # Will be set during processing
+            "Income": 0.0,  # Needed by rate-adjustment functions; recomputed later
         }
         
         for col, default_val in required_columns.items():
@@ -361,7 +395,10 @@ class SyntheticWASPopulation(SyntheticPopulation):
                 individuals_df[col] = default_val
         
         # Ensure numeric columns are numeric type
-        numeric_cols = ["Age", "Education", "Labour Status", "Employee Income", "Self-Employment Income Total", "Activity Status"]
+        numeric_cols = [
+            "Age", "Education", "Labour Status", "Employee Income", "Self-Employment Income Total",
+            "Activity Status", "Income", "Income from Unemployment Benefits", "Reason for economic inactivity",
+        ]
         for col in numeric_cols:
             if col in individuals_df.columns:
                 individuals_df[col] = pd.to_numeric(individuals_df[col], errors="coerce")
@@ -385,6 +422,9 @@ class SyntheticWASPopulation(SyntheticPopulation):
             prop_total_by_hid = _agg[_sh].fillna(0) + _agg[_btl].fillna(0)
         else:
             prop_total_by_hid = None
+
+        # Reset index to 0, 1, 2, ... so positional indices from np.flatnonzero match .iloc/.loc
+        individuals_df = individuals_df.reset_index(drop=True)
 
         # Process individual data with WAS-specific tools
         individuals_df = process_individual_data(
@@ -487,7 +527,7 @@ class SyntheticWASPopulation(SyntheticPopulation):
             "Employee Income", "Regular Social Transfers", "Income from Financial Assets",
             "Wealth in Deposits", "Outstanding Balance of HMR Mortgages",
             "Outstanding Balance of Mortgages on other Properties", "Income",
-            "Two-Year Savings",
+            "Income after housing", "Two-Year Savings",
         ]
 
         for col in household_numeric_cols:
@@ -753,11 +793,25 @@ class SyntheticWASPopulation(SyntheticPopulation):
 
     def set_household_employee_income(self) -> None:
         """Set household employee income from WAS data."""
-        # Sum employee income across all individuals in household
-        self.household_data["Employee Income"] = [
-            self.individual_data.loc[self.household_data["Household identifier"][i], "Income"].sum()
-            for i in range(len(self.household_data))
-        ]
+        if "Corresponding Individuals ID" in self.household_data.columns:
+            self.household_data["Employee Income"] = [
+                self.individual_data.loc[
+                    self.household_data["Corresponding Individuals ID"].iloc[i], "Income"
+                ].sum()
+                if isinstance(
+                    self.household_data["Corresponding Individuals ID"].iloc[i],
+                    (list, np.ndarray),
+                )
+                else 0.0
+                for i in range(len(self.household_data))
+            ]
+        else:
+            hid_col = "HID" if "HID" in self.household_data.columns else "Household identifier"
+            ind_hid = "HID" if "HID" in self.individual_data.columns else "Corresponding Household ID"
+            income_by_hid = self.individual_data.groupby(ind_hid)["Income"].sum()
+            self.household_data["Employee Income"] = (
+                self.household_data[hid_col].map(income_by_hid).fillna(0).values
+            )
 
     def set_household_social_transfers(
         self, total_social_transfers: float, independents: Optional[list[str]] = None
@@ -829,7 +883,8 @@ class SyntheticWASPopulation(SyntheticPopulation):
     def set_household_saving_rates(self, independents: Optional[list[str]] = None) -> None:
         """Set household saving rates as ratio of two-year savings (GBP, converted to annual) to income."""
         if "Two-Year Savings" not in self.household_data.columns:
-            self.household_data["Two-Year Savings"] = 0.0
+            logging.warning("WAS saving rates: Two-Year Savings column not found; setting to 0.05")
+            self.household_data["Two-Year Savings"] = 0.05
 
         two_year_savings = self.household_data["Two-Year Savings"].fillna(0).values
         # Convert two-year savings to annual for saving rate (divide by 2)
@@ -940,7 +995,17 @@ class SyntheticWASPopulation(SyntheticPopulation):
             diff = iot_hh_consumption.sum() - current_hh_consumption.sum()
             inc_sr = (1.0 / (1 + vat) * np.outer(cons_weights, sr * income).T).sum()
             if not np.isfinite(inc_sr) or inc_sr == 0:
-                logging.warning("WAS consumption normalization: income-weighted savings sum is non-finite or zero; skipping rescale.")
+                # Debug: verify which condition causes the warning
+                all_income_zero = np.all(income == 0) or np.all(income <= 0)
+                all_sr_zero = np.all(sr == 0)
+                income_has_nan_inf = not np.all(np.isfinite(income))
+                sr_has_nan_inf = not np.all(np.isfinite(sr))
+                small_sample = len(income) < 10
+                logging.warning(
+                    "WAS consumption normalization: income-weighted savings sum is non-finite or zero; skipping rescale. "
+                    "DEBUG: all_income_zero=%s, all_sr_zero=%s, income_has_nan_inf=%s, sr_has_nan_inf=%s, small_sample=%s (n=%d)",
+                    all_income_zero, all_sr_zero, income_has_nan_inf, sr_has_nan_inf, small_sample, len(income),
+                )
                 factor = 1.0
             else:
                 factor = 1.0 - diff / inc_sr
