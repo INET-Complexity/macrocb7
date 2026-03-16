@@ -250,6 +250,10 @@ class DataReaders:
 
         eu_only = list(set(eu_only).union(set(proxy_eu)))
 
+        microdata_only = [country for country in country_names if country.has_microdata]
+        proxy_microdata = list(proxy_country_dict.values())
+        microdata_only = list(set(microdata_only).union(set(proxy_microdata)))
+
         def get_investment_year(year: int, country_names_: Optional[list[Country | Region]] = None):
             if country_names_ is None:
                 country_names_ = country_names
@@ -263,7 +267,7 @@ class DataReaders:
                 industries=industries,
                 year=year,
                 exchange_rates=exchange_rates,
-                imputed_rent_fraction=eurostat.get_imputed_rent_fraction(eu_only, imputed_rent_year),
+                imputed_rent_fraction=eurostat.get_imputed_rent_fraction(microdata_only, imputed_rent_year),
                 investment_fractions=get_investment_year(year),
                 proxy_country_dict=proxy_country_dict,
                 aggregation_type="Aggregate" if aggregate_industries else "All",

@@ -228,7 +228,7 @@ class ICIOReader:
             aggregation = None
         agg_df = cls.aggregate_io(considered_countries, df, aggregation)
 
-        # Isolate-out imputed rents
+        # Isolate-out imputed rents - note this depends on Eurostat, check there if having issues
 
         avg_imputed_rent_fraction = sum(imputed_rent_fraction.values()) / len(imputed_rent_fraction)
 

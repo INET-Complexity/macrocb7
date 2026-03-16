@@ -377,6 +377,15 @@ class SyntheticWASPopulation(SyntheticPopulation):
                 # Map WAS format: 1 -> 1 (employed), 2 -> 2 (unemployed)
                 individuals_df["Labour Status"] = individuals_df["Labour Status"].replace({1: 1, 2: 2})
 
+        # Aggregate Number of Properties from individuals before process_individual_data drops these columns
+        _hid = "HID" if "HID" in individuals_df.columns else "Corresponding Household ID"
+        _sh, _btl = "Number of second homes", "number of buy to let properties"
+        if _sh in individuals_df.columns and _btl in individuals_df.columns:
+            _agg = individuals_df.groupby(_hid)[[_sh, _btl]].sum()
+            prop_total_by_hid = _agg[_sh].fillna(0) + _agg[_btl].fillna(0)
+        else:
+            prop_total_by_hid = None
+
         # Process individual data with WAS-specific tools
         individuals_df = process_individual_data(
             individual_data=individuals_df,
@@ -461,6 +470,14 @@ class SyntheticWASPopulation(SyntheticPopulation):
         for col, default_val in required_household_columns.items():
             if col not in households_df.columns:
                 households_df[col] = default_val
+
+        # Overwrite Number of Properties with aggregated individual data (used by set_household_housing_data)
+        if prop_total_by_hid is not None:
+            hhid = "HID" if "HID" in households_df.columns else "Household identifier"
+            if hhid in households_df.columns:
+                households_df["Number of Properties other than Household Main Residence"] = (
+                    households_df[hhid].map(prop_total_by_hid).fillna(0).astype(int)
+                )
         
         # Ensure numeric columns are numeric
         household_numeric_cols = [
@@ -545,7 +562,7 @@ class SyntheticWASPopulation(SyntheticPopulation):
         """
         # Set real assets wealth
         self.set_household_other_real_assets_wealth()
-        #self.set_household_other_properties()
+        self.set_household_other_properties()
         self.set_household_total_real_assets()
 
         # Set financial assets wealth
@@ -590,12 +607,19 @@ class SyntheticWASPopulation(SyntheticPopulation):
 
     def set_household_other_properties(self) -> None:
         """Set household other properties from WAS data."""
-        # Sum other properties across all individuals in household
-        self.household_data["Number of Properties other than Household Main Residence"] = [
-            self.individual_data.loc[self.household_data["Household identifier"][i], "Number of second homes"].sum() 
-            + self.individual_data.loc[self.household_data["Household identifier"][i], "Number of buy to let properties"].sum()
-            for i in range(len(self.household_data))
-        ].fillna(0).astype(int)
+        # Sum other properties across all individuals in household (group by HID)
+        hid_col = "HID" if "HID" in self.individual_data.columns else "Corresponding Household ID"
+        hhid_col = "HID" if "HID" in self.household_data.columns else "Household identifier"
+        second_homes = "Number of second homes"
+        btl = "number of buy to let properties"  # was_reader uses lowercase
+        if second_homes in self.individual_data.columns and btl in self.individual_data.columns:
+            agg = self.individual_data.groupby(hid_col)[[second_homes, btl]].sum()
+            total = agg[second_homes].fillna(0) + agg[btl].fillna(0)
+        else:
+            total = pd.Series(0.0, index=self.household_data[hhid_col].unique())
+        self.household_data["Number of Properties other than Household Main Residence"] = (
+            self.household_data[hhid_col].map(total).fillna(0).astype(int)
+        )
 
     def set_household_other_real_assets_wealth(self) -> None:
         """Set other real assets wealth from WAS data."""
@@ -608,15 +632,10 @@ class SyntheticWASPopulation(SyntheticPopulation):
         if biz_col in self.household_data.columns:
             biz_wealth = self.household_data[biz_col].fillna(0)
         elif biz_col in self.individual_data.columns:
-            biz_wealth = pd.Series(
-                [
-                    self.individual_data.loc[
-                        self.household_data["Household identifier"][i], biz_col
-                    ].sum()
-                    for i in range(len(self.household_data))
-                ],
-                index=self.household_data.index,
-            ).fillna(0)
+            hid_col = "HID" if "HID" in self.individual_data.columns else "Corresponding Household ID"
+            hhid_col = "HID" if "HID" in self.household_data.columns else "Household identifier"
+            hh_biz = self.individual_data.groupby(hid_col)[biz_col].sum()
+            biz_wealth = self.household_data[hhid_col].map(hh_biz).fillna(0)
         else:
             biz_wealth = pd.Series(0.0, index=self.household_data.index)
 
@@ -761,10 +780,14 @@ class SyntheticWASPopulation(SyntheticPopulation):
 
     def set_household_income_from_financial_assets(self) -> None:
         """Set income from financial assets from WAS data."""
-        if "Total income in £ over last 12 months received in dividends, interest or return on investments" in self.household_data.columns:
-            self.household_data["Income from Financial Assets"] = self.household_data["Total income in £ over last 12 months received in dividends, interest or return on investments"].fillna(0)
+        # Prefer household-level (DVGIINV_aggr); fallback to person-level if aggregated
+        hh_col = "Annual Household Income - Gross investment income"
+        person_col = "Total income in £ over last 12 months received in dividends, interest or return on investments"
+        if hh_col in self.household_data.columns:
+            self.household_data["Income from Financial Assets"] = self.household_data[hh_col].fillna(0)
+        elif person_col in self.household_data.columns:
+            self.household_data["Income from Financial Assets"] = self.household_data[person_col].fillna(0)
         else:
-            # Calculate based on financial assets and coefficient
             self.household_data["Income from Financial Assets"] = (
                 self.household_data["Wealth in Financial Assets"] * self.coefficient_fa_income
             )
