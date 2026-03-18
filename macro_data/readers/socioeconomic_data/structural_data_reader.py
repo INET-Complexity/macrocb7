@@ -17,6 +17,9 @@ from macro_data.readers.util.prune_util import prune_index
 
 
 def _country_label(country: str | Country | Region) -> str:
+    if isinstance(country, Country):
+        # Use ISO3 code as the canonical key to match exchange rates and table indices.
+        return country.value
     return str(country)
 
 
@@ -148,6 +151,17 @@ class StructuralDataReader:
             for value in values:
                 agg_dict_full[value] = key
 
+        value_added_by_label = {_country_label(key): value for key, value in value_added_dict.items()}
+
+        def get_value_added(country_key: str | Country | Region) -> pd.Series:
+            label = _country_label(country_key)
+            if label not in value_added_by_label:
+                available = ", ".join(sorted(value_added_by_label.keys()))
+                raise KeyError(
+                    f"Missing value-added data for '{label}'. Available keys: {available}"
+                )
+            return value_added_by_label[label]
+
         working = raw_df.copy()
         working["Value"] = np.maximum(1.0, working["Value"])
         working["Value"] /= working["country"].map(exchange_rates.exchange_rates_dict(year))
@@ -169,7 +183,7 @@ class StructuralDataReader:
                 continue
             sub_industries = [industry for industry in industries if industry.startswith(sea_industry[0])]
             for country in [_country_label(country) for country in country_names]:
-                va_factors = value_added_dict[country].loc[sub_industries].values.copy()
+                va_factors = get_value_added(country).loc[sub_industries].values.copy()
                 va_total = va_factors.sum()
                 if va_total > 0:
                     va_factors /= va_total
@@ -204,7 +218,7 @@ class StructuralDataReader:
         )
 
         for country in [_country_label(country) for country in country_names]:
-            scale = value_added_dict[country] / sea.loc[country, "Value Added"]
+            scale = get_value_added(country) / sea.loc[country, "Value Added"]
             scale = np.copy(scale.values)
             for field in ["Value Added", "Labour Compensation", "Capital Compensation", "Capital Stock"]:
                 if field in sea.columns:
@@ -214,10 +228,11 @@ class StructuralDataReader:
             for country, regions in regions_dict.items():
                 country_label = _country_label(country)
                 for region in regions:
-                    ratios = (value_added_dict[region] / value_added_dict[country]).values
-                    region._va_ratio = value_added_dict[region].sum() / value_added_dict[country].sum()
+                    region_label = _country_label(region)
+                    ratios = (get_value_added(region_label) / get_value_added(country_label)).values
+                    region._va_ratio = get_value_added(region_label).sum() / get_value_added(country_label).sum()
                     new = (sea.loc[country_label].copy().T * ratios).T
-                    new = pd.concat([new], keys=[_country_label(region)])
+                    new = pd.concat([new], keys=[region_label])
                     new.index.names = sea.index.names
                     new.columns.names = sea.columns.names
                     new = new.fillna(0)

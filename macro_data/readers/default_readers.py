@@ -394,7 +394,6 @@ class DataReaders:
                 value_added_dict[key] = sum([value_added_dict[region] for region in value])
 
         structural_data = StructuralDataReader.from_downloaded_tables(
-            path=datapaths.eurostat_path,
             year=simulation_year,
             industries=industries,
             exchange_rates=exchange_rates,
