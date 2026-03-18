@@ -8,12 +8,14 @@ from macro_data.configuration.countries import Country
 from macro_data.configuration.region import Region
 from macro_data.readers.economic_data.eurostat_reader import EuroStatReader
 from macro_data.readers.io_tables.icio_reader import ICIOReader
-from macro_data.readers.socioeconomic_data.wiod_sea_data import WIODSEAReader
+from macro_data.readers.socioeconomic_data.historical_structural_data import (
+    HistoricalStructuralDataReader,
+)
 
 
 def match_iot_with_sea(
     icio_reader: ICIOReader,
-    sea_reader: WIODSEAReader,
+    sea_reader: HistoricalStructuralDataReader,
     country_names: list[str | Country | Region],
     yearly_factor: float = 4.0,
     regions_dict: Optional[dict[Country, list[Region]]] = None,
@@ -31,7 +33,7 @@ def match_iot_with_sea(
 
 def add_investment_matrix_to_icio(
     icio_reader: ICIOReader,
-    sea_reader: WIODSEAReader,
+    sea_reader: HistoricalStructuralDataReader,
     country_names: list[str | Country],
     yearly_factor: float = 4.0,
     regions_dict: Optional[dict[Country, list[Region]]] = None,
@@ -49,7 +51,10 @@ def add_investment_matrix_to_icio(
 
 
 def _add_country_investment(
-    country_name: Country | Region, icio_reader: ICIOReader, sea_reader: WIODSEAReader, yearly_factor: float = 4.0
+    country_name: Country | Region,
+    icio_reader: ICIOReader,
+    sea_reader: HistoricalStructuralDataReader,
+    yearly_factor: float = 4.0,
 ):
     gfcf = icio_reader.column_allc(country_name, "Firm Fixed Capital Formation") / icio_reader.yearly_factor
     cap_factors = sea_reader.get_values_in_usd(country_name, "Capital Compensation") / gfcf
@@ -112,7 +117,7 @@ def _add_country_investment(
 def get_sea(
     country_name: str,
     field: str,
-    sea_reader: WIODSEAReader,
+    sea_reader: HistoricalStructuralDataReader,
 ) -> np.ndarray:
     return sea_reader.df.loc[
         sea_reader.df.index.get_level_values(0) == country_name,
@@ -121,7 +126,10 @@ def get_sea(
 
 
 def _match_country_iot_with_sea(
-    country_name: Country | Region, icio_reader: ICIOReader, sea_reader: WIODSEAReader, yearly_factor: float = 4.0
+    country_name: Country | Region,
+    icio_reader: ICIOReader,
+    sea_reader: HistoricalStructuralDataReader,
+    yearly_factor: float = 4.0,
 ):
     # sea_reader.df.loc[
     #     sea_reader.df.index.get_level_values(0) == country_name,
@@ -161,7 +169,7 @@ def _match_country_iot_with_sea(
 
 def reconcile_value_added(
     icio_reader: ICIOReader,
-    sea_reader: WIODSEAReader,
+    sea_reader: HistoricalStructuralDataReader,
     country_names: list[str | Country | Region],
     yearly_factor: float = 4.0,
     regions_dict: Optional[dict[Country, list[Region]]] = None,
@@ -178,7 +186,10 @@ def reconcile_value_added(
 
 
 def _reconcile_value_added(
-    country_name: Country | Region, icio_reader: ICIOReader, sea_reader: WIODSEAReader, yearly_factor: float = 4.0
+    country_name: Country | Region,
+    icio_reader: ICIOReader,
+    sea_reader: HistoricalStructuralDataReader,
+    yearly_factor: float = 4.0,
 ):
     new_va = yearly_factor * icio_reader.get_value_added_series(country_name)
     old_va = sea_reader.df.loc[country_name, "Value Added"]
@@ -198,7 +209,10 @@ def _reconcile_value_added(
 
 
 def _match_country_iot_with_sea2(
-    country_name: Country | Region, icio_reader: ICIOReader, sea_reader: WIODSEAReader, yearly_factor: float = 4.0
+    country_name: Country | Region,
+    icio_reader: ICIOReader,
+    sea_reader: HistoricalStructuralDataReader,
+    yearly_factor: float = 4.0,
 ):
     sea_reader.df.loc[
         sea_reader.df.index.get_level_values(0) == country_name,
