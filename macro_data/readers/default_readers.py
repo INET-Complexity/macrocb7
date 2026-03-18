@@ -56,8 +56,8 @@ from macro_data.readers.population_data.compustat_firms_reader import (
     CompustatFirmsReader,
 )
 from macro_data.readers.population_data.hfcs_reader import HFCSReader
-from macro_data.readers.socioeconomic_data.historical_structural_data import (
-    HistoricalStructuralDataReader,
+from macro_data.readers.socioeconomic_data.structural_data_reader import (
+    StructuralDataReader,
 )
 from macro_data.readers.util.prune_util import DataFilterWarning
 
@@ -160,7 +160,7 @@ class DataReaders:
 
     Attributes:
         icio (dict[int, ICIOReader]): ICIO table readers by year
-        structural_data (HistoricalStructuralDataReader): Historical structural-data reader
+        structural_data (StructuralDataReader): Historical structural-data reader
         oecd_econ (OECDEconData): OECD economic data reader
         world_bank (WorldBankReader): World Bank data reader
         hfcs (dict[str, HFCSReader]): Household Finance and Consumption Survey readers
@@ -178,7 +178,7 @@ class DataReaders:
     """
 
     icio: dict[int, ICIOReader]
-    structural_data: HistoricalStructuralDataReader
+    structural_data: StructuralDataReader
     oecd_econ: OECDEconData
     world_bank: WorldBankReader
     hfcs: dict[str, HFCSReader]
@@ -393,7 +393,7 @@ class DataReaders:
             for key, value in regions_dict.items():
                 value_added_dict[key] = sum([value_added_dict[region] for region in value])
 
-        structural_data = HistoricalStructuralDataReader.from_downloaded_tables(
+        structural_data = StructuralDataReader.from_downloaded_tables(
             path=datapaths.eurostat_path,
             year=simulation_year,
             industries=industries,
@@ -735,7 +735,7 @@ class DataReaders:
         return weights_by_income
 
     @property
-    def wiod_sea(self) -> HistoricalStructuralDataReader:
+    def wiod_sea(self) -> StructuralDataReader:
         """Backward-compatible alias for the structural-data reader."""
         return self.structural_data
 

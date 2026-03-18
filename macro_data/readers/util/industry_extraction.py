@@ -8,7 +8,7 @@ from macro_data.readers.economic_data.exchange_rates import ExchangeRatesReader
 from macro_data.readers.economic_data.oecd_economic_data import OECDEconData
 from macro_data.readers.io_tables.icio_reader import ICIOReader
 from macro_data.readers.socioeconomic_data.structural_data_reader import (
-    HistoricalStructuralDataReader,
+    StructuralDataReader,
 )
 
 
@@ -83,7 +83,7 @@ def get_industry_vectors(
     country_name: Country,
     current_icio_reader: ICIOReader,
     exchange_rate: float,
-    sea_reader: HistoricalStructuralDataReader,
+    sea_reader: StructuralDataReader,
     econ_reader: OECDEconData,
     single_firm_per_industry: bool,
     trade_partners: list[str],
@@ -247,7 +247,7 @@ def get_country_industry_data(
     exchange_rates: ExchangeRatesReader,
     icio_readers: dict[int, ICIOReader],
     year: int,
-    sea_reader: HistoricalStructuralDataReader,
+    sea_reader: StructuralDataReader,
 ) -> pd.DataFrame:
     current_icio_reader = icio_readers[year]
     # Exchange rates
