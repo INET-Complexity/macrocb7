@@ -56,7 +56,9 @@ from macro_data.readers.population_data.compustat_firms_reader import (
     CompustatFirmsReader,
 )
 from macro_data.readers.population_data.hfcs_reader import HFCSReader
-from macro_data.readers.socioeconomic_data.wiod_sea_data import WIODSEAReader
+from macro_data.readers.socioeconomic_data.historical_structural_data import (
+    HistoricalStructuralDataReader,
+)
 from macro_data.readers.util.prune_util import DataFilterWarning
 
 
@@ -75,7 +77,6 @@ class DataPaths:
         hfcs_path (Path): Path to Household Finance and Consumption Survey data
         icio_paths (dict[int, Path]): Paths to ICIO tables by year
         icio_pivot_paths (dict[int, Path]): Paths to pivoted ICIO data by year
-        wiod_sea_path (Path): Path to WIOD SEA data
         oecd_econ_path (Path): Path to OECD economic data
         oecd_econ_mapping_path (Path): Path to OECD economic data mappings
         policy_rates_path (Path): Path to policy rates data
@@ -96,7 +97,6 @@ class DataPaths:
     hfcs_path: Path
     icio_paths: dict[int, Path]
     icio_pivot_paths: dict[int, Path]
-    wiod_sea_path: Path
     oecd_econ_path: Path
     oecd_econ_mapping_path: Path
     policy_rates_path: Path
@@ -128,7 +128,6 @@ class DataPaths:
             hfcs_path=raw_data_path / "hfcs",
             icio_paths={year: raw_data_path / "icio" / f"{year}_SML.csv" for year in icio_years},
             icio_pivot_paths={year: raw_data_path / "icio" / f"{year}_SML_P.csv" for year in icio_years},
-            wiod_sea_path=raw_data_path / "wiod_sea" / "wiod_sea.csv",
             oecd_econ_path=raw_data_path / "oecd_econ",
             oecd_econ_mapping_path=raw_data_path / "oecd_econ" / "mappings.json",
             policy_rates_path=raw_data_path / "policy_rates" / "bis_cb_policy_rates.csv",
@@ -161,7 +160,7 @@ class DataReaders:
 
     Attributes:
         icio (dict[int, ICIOReader]): ICIO table readers by year
-        wiod_sea (WIODSEAReader): WIOD SEA data reader
+        structural_data (HistoricalStructuralDataReader): Historical structural-data reader
         oecd_econ (OECDEconData): OECD economic data reader
         world_bank (WorldBankReader): World Bank data reader
         hfcs (dict[str, HFCSReader]): Household Finance and Consumption Survey readers
@@ -179,7 +178,7 @@ class DataReaders:
     """
 
     icio: dict[int, ICIOReader]
-    wiod_sea: WIODSEAReader
+    structural_data: HistoricalStructuralDataReader
     oecd_econ: OECDEconData
     world_bank: WorldBankReader
     hfcs: dict[str, HFCSReader]
@@ -236,7 +235,10 @@ class DataReaders:
         goods_criticality = GoodsCriticalityReader.from_csv(path=datapaths.goods_criticality_path)
         exchange_rates = ExchangeRatesReader.from_csv(path=datapaths.exchange_rates_path)
 
-        eurostat = EuroStatReader(path=datapaths.eurostat_path, country_code_path=datapaths.country_codes_path)
+        eurostat = EuroStatReader(
+            path=datapaths.eurostat_path,
+            country_code_path=datapaths.country_codes_path
+        )
 
         eu_only = [country for country in country_names if country.is_eu_country]
         proxy_eu = list(proxy_country_dict.values())
@@ -269,7 +271,9 @@ class DataReaders:
             total_output[country] = icio[simulation_year].get_total_output(country).sum()
 
         eurostat = EuroStatReader(
-            path=datapaths.eurostat_path, country_code_path=datapaths.country_codes_path, total_output=total_output
+            path=datapaths.eurostat_path,
+            country_code_path=datapaths.country_codes_path,
+            total_output=total_output
         )
 
         proxified = [country if country.is_eu_country else proxy_country_dict[country] for country in country_names]
@@ -370,6 +374,10 @@ class DataReaders:
         else:
             countries_and_regions = None
 
+        ons_reader = ONSReader(
+            path=datapaths.ons_path
+        )
+
         if countries_and_regions is None:
             value_added_dict = {
                 country_name: icio[simulation_year].get_value_added_series(country_name)
@@ -385,34 +393,37 @@ class DataReaders:
             for key, value in regions_dict.items():
                 value_added_dict[key] = sum([value_added_dict[region] for region in value])
 
-        wiod_sea = WIODSEAReader.agg_from_csv(
-            path=datapaths.wiod_sea_path,
+        structural_data = HistoricalStructuralDataReader.from_downloaded_tables(
+            path=datapaths.eurostat_path,
             year=simulation_year,
             industries=industries,
             exchange_rates=exchange_rates,
             country_names=country_names,
             value_added_dict=value_added_dict,
             aggregation_type="Aggregate" if aggregate_industries else "All",
+            proxy_country_dict=proxy_country_dict,
             regions_dict=regions_dict,
+            eurostat_reader=eurostat,
+            ons_reader=ons_reader,
         )
 
         reconcile_value_added(
             icio_reader=icio[simulation_year],
-            sea_reader=wiod_sea,
+            sea_reader=structural_data,
             country_names=country_names,
             regions_dict=regions_dict,
         )
 
         add_investment_matrix_to_icio(
             icio_reader=icio[simulation_year],
-            sea_reader=wiod_sea,
+            sea_reader=structural_data,
             country_names=country_names,
             regions_dict=regions_dict,
         )
 
         match_iot_with_sea(
             icio_reader=icio[simulation_year],
-            sea_reader=wiod_sea,
+            sea_reader=structural_data,
             country_names=country_names,
             regions_dict=regions_dict,
         )
@@ -427,8 +438,6 @@ class DataReaders:
         )
 
         imf_reader = IMFReader.from_data(data_path=datapaths.imf_path, scale_dict=scale_dict)
-
-        ons_reader = ONSReader(path=datapaths.ons_path)
 
         world_bank = WorldBankReader(path=datapaths.world_bank_path)
 
@@ -452,7 +461,7 @@ class DataReaders:
             exchange_rates.prune(prune_date)
             eurostat.prune(prune_date)
             icio = prune_icio_dict(icio, prune_date)
-            wiod_sea.prune(prune_date)
+            structural_data.prune(prune_date)
             oecd_econ.prune(prune_date)
             policy_rates.prune(prune_date)
             imf_reader.prune(prune_date)
@@ -462,7 +471,7 @@ class DataReaders:
 
         return cls(
             icio=icio,
-            wiod_sea=wiod_sea,
+            structural_data=structural_data,
             oecd_econ=oecd_econ,
             world_bank=world_bank,
             hfcs=hfcs,
@@ -724,6 +733,11 @@ class DataReaders:
         weights_by_income_all.index = range(weights_by_income_all.shape[0])
         weights_by_income = weights_by_income_all
         return weights_by_income
+
+    @property
+    def wiod_sea(self) -> HistoricalStructuralDataReader:
+        """Backward-compatible alias for the structural-data reader."""
+        return self.structural_data
 
 
 def prune_icio_dict(icio_dict: dict[int, Any], prune_date: date):
