@@ -164,8 +164,7 @@ def default_data_configuration(
     proxy_country_dict: Optional[dict[str | Country, Country | str]] = None,
     year: int = 2014,
     aggregate_industries: bool = True,
-    single_firm_per_industry: bool = True,
-    scale: dict[str | Country, int] | int = 10_000,
+        scale: dict[str | Country, int] | int = 10_000,
     seed: Optional[int] = None,
     use_disagg_can_2014_reader: bool = False,
 ) -> DataConfiguration:
@@ -190,8 +189,6 @@ def default_data_configuration(
         aggregate_industries (bool): Whether to use aggregated industry categories.
             If True, uses broader industry classifications.
             If False, uses detailed industry breakdowns.
-        single_firm_per_industry (bool): Whether to use one representative firm per
-            industry. Simplifies model but reduces heterogeneity.
         scale (dict[str | Country, int] | int): Scale factor for synthetic agents.
             If an integer, applies the same scale to all countries.
             If a dictionary, specifies country-specific scales.
@@ -248,9 +245,9 @@ def default_data_configuration(
     country_configurations = create_country_configurations(countries, scale, proxy_country_dict)
     return DataConfiguration(
         year=year,
+        time_unit=1,
         country_configs=country_configurations,
         aggregate_industries=aggregate_industries,
-        single_firm_per_industry=single_firm_per_industry,
         seed=seed,
         can_disaggregation=use_disagg_can_2014_reader,
     )
