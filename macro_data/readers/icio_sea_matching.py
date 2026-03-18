@@ -8,7 +8,7 @@ from macro_data.configuration.countries import Country
 from macro_data.configuration.region import Region
 from macro_data.readers.economic_data.eurostat_reader import EuroStatReader
 from macro_data.readers.io_tables.icio_reader import ICIOReader
-from macro_data.readers.socioeconomic_data.historical_structural_data import (
+from macro_data.readers.socioeconomic_data.structural_data_reader import (
     HistoricalStructuralDataReader,
 )
 

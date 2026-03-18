@@ -1,5 +1,3 @@
-from typing import Optional
-
 import numpy as np
 import pandas as pd
 
@@ -9,7 +7,9 @@ from macro_data.readers.default_readers import DataReaders
 from macro_data.readers.economic_data.exchange_rates import ExchangeRatesReader
 from macro_data.readers.economic_data.oecd_economic_data import OECDEconData
 from macro_data.readers.io_tables.icio_reader import ICIOReader
-from macro_data.readers.socioeconomic_data.wiod_sea_data import WIODSEAReader
+from macro_data.readers.socioeconomic_data.structural_data_reader import (
+    HistoricalStructuralDataReader,
+)
 
 
 def compile_industry_data(
@@ -21,7 +21,7 @@ def compile_industry_data(
 ) -> dict[str, dict[str, pd.DataFrame]]:
     industry_data = {}
     current_icio_reader = readers.icio[year]
-    sea_reader = readers.wiod_sea
+    sea_reader = readers.structural_data
     exchange_rates = readers.exchange_rates
     econ_reader = readers.oecd_econ
 
@@ -83,7 +83,7 @@ def get_industry_vectors(
     country_name: Country,
     current_icio_reader: ICIOReader,
     exchange_rate: float,
-    sea_reader: WIODSEAReader,
+    sea_reader: HistoricalStructuralDataReader,
     econ_reader: OECDEconData,
     single_firm_per_industry: bool,
     trade_partners: list[str],
@@ -182,7 +182,7 @@ def compile_exogenous_industry_data(
 ) -> dict[str, pd.DataFrame]:
     icio_readers = readers.icio
     exchange_rates = readers.exchange_rates
-    sea_reader = readers.wiod_sea
+    sea_reader = readers.structural_data
 
     # Handle regular countries
     exogenous_industry_data = {
@@ -247,7 +247,7 @@ def get_country_industry_data(
     exchange_rates: ExchangeRatesReader,
     icio_readers: dict[int, ICIOReader],
     year: int,
-    sea_reader: WIODSEAReader,
+    sea_reader: HistoricalStructuralDataReader,
 ) -> pd.DataFrame:
     current_icio_reader = icio_readers[year]
     # Exchange rates
