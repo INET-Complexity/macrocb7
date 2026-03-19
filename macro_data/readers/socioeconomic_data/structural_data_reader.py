@@ -15,6 +15,8 @@ from macro_data.readers.economic_data.ons_reader import ONSReader
 from macro_data.readers.io_tables.mappings import WIOD_AGGREGATE, WIOD_ALL
 from macro_data.readers.util.prune_util import prune_index
 
+IDX = pd.IndexSlice
+
 
 def _country_label(country: str | Country | Region) -> str:
     if isinstance(country, Country):
@@ -247,10 +249,12 @@ class StructuralDataReader:
         self.df.loc[:, "Capital Compensation"] = np.maximum(0.0, self.df.loc[:, "Capital Compensation"])
 
     def get_values_in_usd(self, country: str | Country | Region, field: str) -> np.ndarray:
-        return self.df.loc[_country_label(country)].loc[self.industries, field].values
+        country_label = _country_label(country)
+        return self.df.loc[IDX[country_label, self.industries], field].to_numpy()
 
     def set_values_in_usd(self, country: str | Country | Region, field: str, values: np.ndarray) -> None:
-        self.df.loc[_country_label(country)].loc[self.industries, field] = values
+        country_label = _country_label(country)
+        self.df.loc[IDX[country_label, self.industries], field] = values
 
     def prune(self, prune_date: date):
         mask = prune_index(self.exchange_rates.df.columns, prune_date)

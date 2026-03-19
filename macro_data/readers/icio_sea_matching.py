@@ -12,6 +12,14 @@ from macro_data.readers.socioeconomic_data.structural_data_reader import (
     StructuralDataReader,
 )
 
+IDX = pd.IndexSlice
+
+
+def _country_label(country_name: str | Country | Region) -> str:
+    if isinstance(country_name, Country):
+        return country_name.value
+    return str(country_name)
+
 
 def match_iot_with_sea(
     icio_reader: ICIOReader,
@@ -93,6 +101,8 @@ def _add_country_investment(
         where=value_added != 0,
     )
 
+    # assert np.all(capital_ratios <= 1.0), f"Capital ratios for {country_name} exceed 1.0: {capital_ratios}"
+
     # investment_matrix *= 1 / np.sum(cap_factors)  # match GFCF exactly
     investment_matrix = (
         pd.DataFrame(
@@ -113,14 +123,12 @@ def _add_country_investment(
 
 
 def get_sea(
-    country_name: str,
+    country_name: str | Country | Region,
     field: str,
     sea_reader: StructuralDataReader,
 ) -> np.ndarray:
-    return sea_reader.df.loc[
-        sea_reader.df.index.get_level_values(0) == country_name,
-        field,
-    ].values
+    country_label = _country_label(country_name)
+    return sea_reader.df.loc[IDX[country_label, :], field].to_numpy()
 
 
 def _match_country_iot_with_sea(
@@ -160,7 +168,7 @@ def _match_country_iot_with_sea(
     #     sea_reader.df.index.get_level_values(0) == country_name,
     #     "Capital Stock",
     # ] *= va_factor
-    sea_reader.df.loc[country_name].loc[sea_reader.industries, "Capital Stock"] *= va_factor
+    sea_reader.df.loc[IDX[_country_label(country_name), sea_reader.industries], "Capital Stock"] *= va_factor
 
     sea_reader.df.loc[sea_reader.df["Value Added"] == 0] = 0
 
@@ -190,20 +198,22 @@ def _reconcile_value_added(
     yearly_factor: float = 4.0,
 ):
     new_va = yearly_factor * icio_reader.get_value_added_series(country_name)
-    old_va = sea_reader.df.loc[country_name, "Value Added"]
+    country_label = _country_label(country_name)
+    old_va = sea_reader.df.loc[IDX[country_label, :], "Value Added"]
+    industry_index = old_va.index.get_level_values("Industry")
+    new_va_aligned = new_va.reindex(industry_index).to_numpy()
 
-    va_factor = new_va.loc[old_va.index] / old_va
+    va_factor = new_va_aligned / old_va.to_numpy()
 
-    va_factor = va_factor.values
     va_factor = np.where(np.isnan(va_factor), 0, va_factor)
 
-    sea_reader.df.loc[country_name, "Value Added"] = new_va.loc[old_va.index].values
+    sea_reader.df.loc[IDX[country_label, industry_index], "Value Added"] = new_va_aligned
 
-    sea_reader.df.loc[country_name].loc[sea_reader.industries, "Labour Compensation"] *= va_factor
+    sea_reader.df.loc[IDX[country_label, sea_reader.industries], "Labour Compensation"] *= va_factor
 
-    sea_reader.df.loc[country_name].loc[sea_reader.industries, "Capital Compensation"] *= va_factor
+    sea_reader.df.loc[IDX[country_label, sea_reader.industries], "Capital Compensation"] *= va_factor
 
-    sea_reader.df.loc[country_name].loc[sea_reader.industries, "Capital Stock"] *= va_factor * va_factor
+    sea_reader.df.loc[IDX[country_label, sea_reader.industries], "Capital Stock"] *= va_factor * va_factor
 
 
 def _match_country_iot_with_sea2(
