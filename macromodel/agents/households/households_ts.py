@@ -84,6 +84,22 @@ def create_households_timeseries(
         TimeSeries: Initialized time series for household variables
     """
     n_industries = len(initial_consumption_by_industry)
+
+    def _col(name: str, default: float = 0.0) -> np.ndarray:
+        """Return numeric column values, or a default-filled array when missing."""
+        if name in data.columns:
+            return pd.to_numeric(data[name], errors="coerce").fillna(default).values
+        return np.full(len(data), default, dtype=float)
+
+    income_vals = data["Income"].values.astype(float)
+    rent_vals = data["Rent Paid"].values.astype(float)
+    # Avoid inf/NaN from divide-by-zero income when building histograms.
+    rent_div_income = np.divide(
+        rent_vals,
+        income_vals,
+        out=np.full_like(rent_vals, np.nan, dtype=float),
+        where=(income_vals > 0),
+    )
     return TimeSeries(
         n_households=len(data),
         #
@@ -122,7 +138,7 @@ def create_households_timeseries(
         rent_imputed=data["Rent Imputed"].values,
         max_price_willing_to_pay=np.full(len(data), np.nan),
         max_rent_willing_to_pay=np.full(len(data), np.nan),
-        rent_div_income_histogram=get_histogram(data["Rent Paid"].values / data["Income"].values, None),
+        rent_div_income_histogram=get_histogram(rent_div_income, None),
         #
         wealth=data["Wealth"].values,
         wealth_histogram=get_histogram(data["Wealth"].values, scale),
@@ -139,12 +155,12 @@ def create_households_timeseries(
         total_wealth_other_financial_assets=[np.sum(data["Wealth in Other Financial Assets"].values)],
         wealth_financial_assets=data["Wealth in Financial Assets"].values,
         #
-        mortgage_debt=data["Outstanding Balance of HMR Mortgages"].values
-        + data["Outstanding Balance of Mortgages on other Properties"].values,
+        mortgage_debt=_col("Outstanding Balance of HMR Mortgages")
+        + _col("Outstanding Balance of Mortgages on other Properties"),
         total_mortgage_debt=[
             np.sum(
-                data["Outstanding Balance of HMR Mortgages"].values
-                + data["Outstanding Balance of Mortgages on other Properties"].values
+                _col("Outstanding Balance of HMR Mortgages")
+                + _col("Outstanding Balance of Mortgages on other Properties")
             )
         ],
         consumption_loan_debt=data["Outstanding Balance of other Non-Mortgage Loans"].values,

@@ -249,6 +249,7 @@ class SyntheticWASPopulation(SyntheticPopulation):
             "Annual Household Income - Total benefits received",
             # Housing
             "Tenure Status of the Main Residence",
+            "Landlord",
             "How much is usual household rent",
         ]
         key_cols_individual = [
@@ -418,6 +419,9 @@ class SyntheticWASPopulation(SyntheticPopulation):
         _hid = "HID" if "HID" in individuals_df.columns else "Corresponding Household ID"
         _sh, _btl = "Number of second homes", "number of buy to let properties"
         if _sh in individuals_df.columns and _btl in individuals_df.columns:
+            # WAS uses negative special codes for missing/not-applicable; do not treat them as true counts.
+            individuals_df[_sh] = pd.to_numeric(individuals_df[_sh], errors="coerce").fillna(0).clip(lower=0)
+            individuals_df[_btl] = pd.to_numeric(individuals_df[_btl], errors="coerce").fillna(0).clip(lower=0)
             _agg = individuals_df.groupby(_hid)[[_sh, _btl]].sum()
             prop_total_by_hid = _agg[_sh].fillna(0) + _agg[_btl].fillna(0)
         else:
@@ -470,6 +474,9 @@ class SyntheticWASPopulation(SyntheticPopulation):
         households_df = set_household_types(households_df, individuals_df)
 
         # Map WAS household column names to expected names and initialize missing columns
+        # WAS tenure: 1=own outright, 2=buying with mortgage, 3=shared ownership, 4=rent, 5=rent-free, 6=squatting
+        # WAS landlord (for renters): 1=local authority, 2=housing association (social); 3–7=private/other
+        has_rent_data = "How much is usual household rent" in households_df.columns
         household_column_mapping = {
             "Tenure Status of the Main Residence": "Tenure",
             "How much is usual household rent": "Rent Paid",
@@ -498,13 +505,14 @@ class SyntheticWASPopulation(SyntheticPopulation):
         
         # Initialize required household columns with defaults if missing
         required_household_columns = {
-            "Tenure": 1,  # Default to owning (1=own, 2=part own, 3=rent, 4=free use)
+            "Tenure": 1,  # WAS: 1=own outright, 2=mortgage, 3=shared ownership, 4=rent, 5=rent-free, 6=squatting
             "Rent Paid": 0.0,
             "Value of the Main Residence": 0.0,
             "Number of Properties other than Household Main Residence": 0,
             "Value of other Properties": 0.0,
             "Rental Income from Real Estate": 0.0,
             "Income": 0.0,
+            "Outstanding Balance of Mortgages on other Properties": 0.0,
         }
         
         for col, default_val in required_household_columns.items():
@@ -518,10 +526,15 @@ class SyntheticWASPopulation(SyntheticPopulation):
                 households_df["Number of Properties other than Household Main Residence"] = (
                     households_df[hhid].map(prop_total_by_hid).fillna(0).astype(int)
                 )
+            else:
+                logging.warning(
+                    "WAS housing: household identifier column is missing in household data; "
+                    "cannot map individual property counts to households."
+                )
         
         # Ensure numeric columns are numeric
         household_numeric_cols = [
-            "Tenure", "Tenure Status of the Main Residence", "Rent Paid", "Value of the Main Residence",
+            "Tenure", "Tenure Status of the Main Residence", "Landlord", "Rent Paid", "Value of the Main Residence",
             "Number of Properties other than Household Main Residence",
             "Value of other Properties", "Rental Income from Real Estate",
             "Employee Income", "Regular Social Transfers", "Income from Financial Assets",
@@ -536,13 +549,89 @@ class SyntheticWASPopulation(SyntheticPopulation):
                 if col == "Number of Properties other than Household Main Residence":
                     households_df[col] = households_df[col].fillna(0).astype(int)
 
+        # Detect renter tenure code from landlord responses if available.
+        # Landlord 1-7 indicates a renter relationship in WAS.
+        detected_renter_codes = (4,)
+        if "Tenure" in households_df.columns and "Landlord" in households_df.columns:
+            landlord = pd.to_numeric(households_df["Landlord"], errors="coerce")
+            tenure = pd.to_numeric(households_df["Tenure"], errors="coerce")
+            landlord_renter_mask = landlord.isin([1, 2, 3, 4, 5, 6, 7])
+            candidate_codes = (
+                tenure.loc[landlord_renter_mask].dropna().astype(int).value_counts().index.tolist()
+            )
+            if candidate_codes:
+                detected_renter_codes = tuple(sorted(set(candidate_codes)))
+                logging.warning(
+                    "WAS tenure detection: inferred renter tenure codes from Landlord values: %s",
+                    detected_renter_codes,
+                )
+            else:
+                logging.warning(
+                    "WAS tenure detection: no valid Landlord 1-7 rows found; using default renter code (4)."
+                )
+
+        # Fallback rent paid when no rent column in source data
+        if not has_rent_data:
+            tenure = pd.to_numeric(households_df["Tenure"], errors="coerce").fillna(1)
+            income = households_df["Income"].fillna(0)
+            social_housing_rent = (
+                total_unemployment_benefits / scale * rent_as_fraction_of_unemployment_rate
+            )
+            # Renters: social (landlord 1-2) use social_housing_rent; private use 0.3 * income
+            is_renter = tenure.isin(detected_renter_codes)
+            if "Landlord" in households_df.columns:
+                landlord = pd.to_numeric(households_df["Landlord"], errors="coerce")
+                is_social_renter = is_renter & landlord.isin([1, 2])
+            else:
+                is_social_renter = pd.Series(False, index=households_df.index)
+            is_private_renter = is_renter & ~is_social_renter
+            households_df.loc[:, "Rent Paid"] = 0.0
+            households_df.loc[is_social_renter, "Rent Paid"] = social_housing_rent
+            households_df.loc[is_private_renter, "Rent Paid"] = (0.3 * income).loc[is_private_renter]
+            logging.info(
+                "WAS: no rent column; applied fallback with renter codes=%s: social renters=%d, private renters=%d, owners/other=0",
+                detected_renter_codes,
+                int(is_social_renter.sum()),
+                int(is_private_renter.sum()),
+            )
+            if int((households_df["Rent Paid"] > 0).sum()) == 0:
+                logging.warning(
+                    "WAS fallback rent: all Rent Paid values are zero after fallback. "
+                    "Check tenure coding and landlord coding for this wave."
+                )
+
         # Set housing data using WAS-specific tools
         households_df = set_household_housing_data(
             household_data=households_df,
             scale=scale,
             rent_as_fraction_of_unemployment_rate=rent_as_fraction_of_unemployment_rate,
             unemployment_benefits_by_capita=total_unemployment_benefits / scale,
+            skip_rent_floor=not has_rent_data,
+            renter_codes=detected_renter_codes,
         )
+
+        # Convert WAS tenure to HFCS codes for downstream compatibility
+        # HFCS: 1=own, 2=part own, 3=private rent, 4=free use, -1=social rent
+        _t = pd.to_numeric(households_df["Tenure"], errors="coerce").fillna(1)
+        was_to_hfcs = {1: 1, 2: 2, 3: 2, 4: 3, 5: 4, 6: 4}
+        hfcs_tenure = _t.map(lambda x: was_to_hfcs.get(int(x), 1))
+        # Enforce landlord-based social/private split when available:
+        # llord 1-2 => social (-1), llord 3-7 => private renter (3)
+        if "Landlord" in households_df.columns:
+            _ll = pd.to_numeric(households_df["Landlord"], errors="coerce")
+            social_mask = _ll.isin([1, 2])
+            private_mask = _ll.isin([3, 4, 5, 6, 7])
+            hfcs_tenure = hfcs_tenure.astype(float)
+            hfcs_tenure.loc[social_mask] = -1
+            hfcs_tenure.loc[private_mask] = 3
+            logging.info(
+                "WAS tenure mapping from Landlord: social=%d (llord 1-2), private=%d (llord 3-7).",
+                int(social_mask.sum()),
+                int(private_mask.sum()),
+            )
+        households_df["Tenure"] = hfcs_tenure
+        if "Tenure Status of the Main Residence" in households_df.columns:
+            households_df["Tenure Status of the Main Residence"] = hfcs_tenure
 
         # Sample households and individuals
         households_df, individuals_df = sample_households(
@@ -562,11 +651,9 @@ class SyntheticWASPopulation(SyntheticPopulation):
         investment_weights = industry_data["industry_vectors"]["Household Capital Inputs in LCU"].values
         investment_weights = investment_weights / investment_weights.sum()
 
-        # Calculate social housing rent
-        # Use Rent Paid if available, otherwise fall back to original column name
+        # Calculate social housing rent (for class; fallback case already set Rent Paid above)
         rent_col = "Rent Paid" if "Rent Paid" in households_df.columns else "How much is usual household rent"
-        if rent_col not in households_df.columns:
-            # If neither exists, use a default value
+        if not has_rent_data or rent_col not in households_df.columns:
             social_housing_rent = total_unemployment_benefits / scale * rent_as_fraction_of_unemployment_rate
         else:
             social_housing_rent = households_df[rent_col].mean() * rent_as_fraction_of_unemployment_rate
@@ -883,8 +970,27 @@ class SyntheticWASPopulation(SyntheticPopulation):
     def set_household_saving_rates(self, independents: Optional[list[str]] = None) -> None:
         """Set household saving rates as ratio of two-year savings (GBP, converted to annual) to income."""
         if "Two-Year Savings" not in self.household_data.columns:
-            logging.warning("WAS saving rates: Two-Year Savings column not found; setting to 0.05")
-            self.household_data["Two-Year Savings"] = 0.05
+            # If the amount column is missing entirely, use a direct saving-rate fallback (5%),
+            # not a nominal two-year amount of 0.05 GBP.
+            logging.warning("WAS saving rates: Two-Year Savings column not found; using Saving Rate fallback of 0.05.")
+            income = self.household_data["Income"].fillna(0)
+            self.household_data["Saving Rate"] = 0.05
+            self.household_data["Saving"] = 0.05 * income
+            self.household_data["Two-Year Savings"] = 2.0 * self.household_data["Saving"]
+            sr = self.household_data["Saving Rate"].fillna(0).values
+            logging.warning(
+                "WAS saving rates (initial fallback-rate): income[min/mean/max]=[%.6g, %.6g, %.6g], "
+                "saving_rate[min/mean/max]=[%.6g, %.6g, %.6g], >0=%d/%d",
+                float(np.nanmin(income.values)) if len(income.values) else float("nan"),
+                float(np.nanmean(income.values)) if len(income.values) else float("nan"),
+                float(np.nanmax(income.values)) if len(income.values) else float("nan"),
+                float(np.nanmin(sr)) if len(sr) else float("nan"),
+                float(np.nanmean(sr)) if len(sr) else float("nan"),
+                float(np.nanmax(sr)) if len(sr) else float("nan"),
+                int(np.sum(sr > 0)),
+                int(len(sr)),
+            )
+            return
 
         two_year_savings = self.household_data["Two-Year Savings"].fillna(0).values
         # Convert two-year savings to annual for saving rate (divide by 2)
@@ -894,6 +1000,22 @@ class SyntheticWASPopulation(SyntheticPopulation):
         safe_income = income.replace(0, np.nan)
         saving_rate = (self.household_data["Saving"] / safe_income).fillna(0)
         self.household_data["Saving Rate"] = saving_rate.clip(lower=0, upper=1 - 1e-6)
+        sr = self.household_data["Saving Rate"].fillna(0).values
+        logging.warning(
+            "WAS saving rates (initial): two_year_savings[min/mean/max]=[%.6g, %.6g, %.6g], "
+            "income[min/mean/max]=[%.6g, %.6g, %.6g], saving_rate[min/mean/max]=[%.6g, %.6g, %.6g], >0=%d/%d",
+            float(np.nanmin(two_year_savings)) if len(two_year_savings) else float("nan"),
+            float(np.nanmean(two_year_savings)) if len(two_year_savings) else float("nan"),
+            float(np.nanmax(two_year_savings)) if len(two_year_savings) else float("nan"),
+            float(np.nanmin(income.values)) if len(income.values) else float("nan"),
+            float(np.nanmean(income.values)) if len(income.values) else float("nan"),
+            float(np.nanmax(income.values)) if len(income.values) else float("nan"),
+            float(np.nanmin(sr)) if len(sr) else float("nan"),
+            float(np.nanmean(sr)) if len(sr) else float("nan"),
+            float(np.nanmax(sr)) if len(sr) else float("nan"),
+            int(np.sum(sr > 0)),
+            int(len(sr)),
+        )
 
     def set_household_investment_rates(
         self,
@@ -968,6 +1090,7 @@ class SyntheticWASPopulation(SyntheticPopulation):
         cons_weights = self.consumption_weights
         income = self.household_data["Income"].values
         sr = self.household_data["Saving Rate"].values
+        sr_before = np.array(sr, copy=True)
         current_hh_consumption = default_desired_consumption(
             income_=income,
             consumption_weights_=cons_weights,
@@ -982,9 +1105,28 @@ class SyntheticWASPopulation(SyntheticPopulation):
             factor = 1.0
         else:
             factor = iot_hh_consumption.sum() / current_total
+        logging.warning(
+            "WAS consumption normalization (step1): current_total=%.6g, iot_total=%.6g, factor=%.6g, "
+            "sr_before[min/mean/max]=[%.6g, %.6g, %.6g]",
+            float(current_total),
+            float(iot_hh_consumption.sum()),
+            float(factor),
+            float(np.nanmin(sr_before)) if len(sr_before) else float("nan"),
+            float(np.nanmean(sr_before)) if len(sr_before) else float("nan"),
+            float(np.nanmax(sr_before)) if len(sr_before) else float("nan"),
+        )
         self.household_data["Saving Rate"] = 1 - (1 - self.household_data["Saving Rate"]) * factor
+        # Guard: if step1 drives all households non-positive, keep pre-step1 saving rates.
+        sr_after_step1 = self.household_data["Saving Rate"].values
+        if len(sr_after_step1) > 0 and np.all(sr_after_step1 <= 0):
+            logging.warning(
+                "WAS consumption normalization (guard): step1 produced non-positive Saving Rate for all households; "
+                "reverting to pre-step1 Saving Rate values."
+            )
+            self.household_data["Saving Rate"] = sr_before
         if positive_saving_rates_only:
             sr = self.household_data["Saving Rate"].values
+            n_neg_before_clip = int(np.sum(sr < 0))
             sr[sr < 0] = 0.0
             current_hh_consumption = default_desired_consumption(
                 income_=income,
@@ -1010,7 +1152,30 @@ class SyntheticWASPopulation(SyntheticPopulation):
             else:
                 factor = 1.0 - diff / inc_sr
             sr = np.nan_to_num(sr, nan=0.0, posinf=0.0, neginf=0.0)
-            self.household_data["Saving Rate"] = np.clip(factor * sr, 0.0, 1 - 1e-6)
+            if (not np.isfinite(factor)) or (factor <= 0):
+                logging.warning(
+                    "WAS consumption normalization (guard step2): factor2 is non-finite/non-positive (%.6g); "
+                    "keeping current Saving Rate unchanged before step2 scaling.",
+                    float(factor),
+                )
+                sr_after = sr
+            else:
+                sr_after = np.clip(factor * sr, 0.0, 1 - 1e-6)
+            self.household_data["Saving Rate"] = sr_after
+            sr_after = self.household_data["Saving Rate"].values
+            logging.warning(
+                "WAS consumption normalization (step2): diff=%.6g, inc_sr=%.6g, factor2=%.6g, "
+                "neg_before_clip=%d, sr_after[min/mean/max]=[%.6g, %.6g, %.6g], >0=%d/%d",
+                float(diff),
+                float(inc_sr),
+                float(factor),
+                n_neg_before_clip,
+                float(np.nanmin(sr_after)) if len(sr_after) else float("nan"),
+                float(np.nanmean(sr_after)) if len(sr_after) else float("nan"),
+                float(np.nanmax(sr_after)) if len(sr_after) else float("nan"),
+                int(np.sum(sr_after > 0)),
+                int(len(sr_after)),
+            )
 
         safe_income = self.household_data["Income"].fillna(0)
         safe_sr = self.household_data["Saving Rate"].fillna(0)
@@ -1236,12 +1401,30 @@ def sample_households(
             was_individuals_data["HID"] = range(len(was_individuals_data))
         individual_id_col = "HID"
     
-    sampled_individuals = was_individuals_data[was_individuals_data[individual_id_col].isin(household_ids)]
-    
-    # Reset indices to ensure sequential indexing (0, 1, 2, ...) for compatibility with np.flatnonzero
-    sampled_households = sampled_households.reset_index(drop=True)
+    sampled_individuals = was_individuals_data[was_individuals_data[individual_id_col].isin(household_ids)].copy()
+
+    # Remap household IDs to contiguous [0..n_households-1] so downstream bincount shapes match.
+    sampled_households = sampled_households.reset_index(drop=True).copy()
+    old_household_ids = sampled_households[household_id_col].values
+    hid_map = {old_id: new_id for new_id, old_id in enumerate(old_household_ids)}
+
+    sampled_households["HID"] = np.arange(len(sampled_households), dtype=int)
+    if "Household identifier" in sampled_households.columns:
+        sampled_households["Household identifier"] = sampled_households["HID"]
+
+    sampled_individuals[individual_id_col] = sampled_individuals[individual_id_col].map(hid_map)
+    sampled_individuals = sampled_individuals[sampled_individuals[individual_id_col].notna()].copy()
+    sampled_individuals[individual_id_col] = sampled_individuals[individual_id_col].astype(int)
+    sampled_individuals["HID"] = sampled_individuals[individual_id_col]
+    sampled_individuals["Corresponding Household ID"] = sampled_individuals[individual_id_col]
     sampled_individuals = sampled_individuals.reset_index(drop=True)
-    
+
+    # Rebuild Corresponding Individuals ID with sampled individual positional indices.
+    hh_to_inds = sampled_individuals.reset_index().groupby("HID")["index"].apply(list)
+    sampled_households["Corresponding Individuals ID"] = sampled_households["HID"].map(hh_to_inds).apply(
+        lambda x: x if isinstance(x, list) else []
+    )
+
     return sampled_households, sampled_individuals
 
 

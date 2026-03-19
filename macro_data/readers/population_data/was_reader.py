@@ -130,6 +130,7 @@ FSAVAB_BAND_TO_GBP = {
 }
 
 household_var_mapping = {
+    "CASE{round}": "Household identifier",
     "{round}xshhwgt": "Household weight",
     "hholdtype{round}": "DV - Type of household",
     "DVGrsRentAmtAnnual{round}_aggr": "Annual Household Income - Gross rental income",  

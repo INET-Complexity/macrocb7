@@ -385,7 +385,13 @@ def housing_info_from_population(rental_income_taxes: float, synthetic_populatio
     num_other_properties_owned = int(
         np.sum(synthetic_population.household_data["Number of Properties other than Household Main Residence"])
     )
-    if num_renters > num_other_properties_owned:
+    # If survey landlord data exists, keep social/private split from data:
+    # llord 1-2 => social, llord 3-7 => private. Do not reclassify via overflow heuristic.
+    has_landlord_codes = (
+        "Landlord" in synthetic_population.household_data.columns
+        and pd.to_numeric(synthetic_population.household_data["Landlord"], errors="coerce").isin([1, 2, 3, 4, 5, 6, 7]).any()
+    )
+    if num_renters > num_other_properties_owned and not has_landlord_codes:
         set_social_housing_renters(num_other_properties_owned, num_renters, synthetic_population)
     # Rescale total rent received to match rent paid minus taxes
     ind_curr_btl = np.flatnonzero(synthetic_population.household_data["Rental Income from Real Estate"] > 0.0)
@@ -440,6 +446,12 @@ def set_social_housing_renters(
         # Initialize Income with 0 if not computed yet
         synthetic_population.household_data["Income"] = 0.0
     
+    # Never force landlord-coded private renters (llord 3-7) into social housing.
+    if "Landlord" in synthetic_population.household_data.columns:
+        landlord = pd.to_numeric(synthetic_population.household_data["Landlord"], errors="coerce")
+        private_landlord_mask = landlord.isin([3, 4, 5, 6, 7]).values
+        ind_curr_renting = ind_curr_renting[~private_landlord_mask[ind_curr_renting]]
+
     if len(ind_curr_renting) > 0:
         renters_now_in_sh_rel = np.argsort(synthetic_population.household_data["Income"].values[ind_curr_renting])[
             0 : num_renters - num_other_properties_owned

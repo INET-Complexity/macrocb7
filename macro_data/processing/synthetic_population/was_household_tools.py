@@ -88,6 +88,8 @@ def set_household_housing_data(
     scale: int,
     rent_as_fraction_of_unemployment_rate: float,
     unemployment_benefits_by_capita: float,
+    skip_rent_floor: bool = False,
+    renter_codes: tuple[int, ...] = (4,),
 ) -> pd.DataFrame:
     """
     Sets the housing data for each household in the given DataFrame.
@@ -108,14 +110,16 @@ def set_household_housing_data(
     Returns:
         pd.DataFrame: The updated DataFrame with the housing data set for each household.
     """
-    # Whether the household owns or rents
-    # This maintains codes used in HFCS. 1, 2 and 4 are owning, part owning or free use. 3 is renting.
-    households_renting = household_data["Tenure"] == 3
-    households_owning = household_data["Tenure"].isin([1, 2, 4])
+    # Determine renters using configured tenure codes (WAS coding can vary by wave/export).
+    households_renting = household_data["Tenure"].isin(renter_codes)
+    households_owning = ~households_renting
 
     # Rent paid and value of the household main residence
     social_housing_rent = rent_as_fraction_of_unemployment_rate * unemployment_benefits_by_capita
-    household_data = fill_rent(household_data, households_owning, households_renting, scale, social_housing_rent)
+    household_data = fill_rent(
+        household_data, households_owning, households_renting, scale, social_housing_rent,
+        skip_rent_floor=skip_rent_floor,
+    )
 
     # Number of additional properties
     # DO NOT scale "Value of other Properties" - it's already in correct monetary units
@@ -197,6 +201,7 @@ def fill_rent(
     households_renting: pd.Series,
     scale: int,
     social_housing_rent: float,
+    skip_rent_floor: bool = False,
 ) -> pd.DataFrame:
     """
     Fill in missing values for rent paid and value of the main residence in the household data.
@@ -208,6 +213,7 @@ def fill_rent(
         households_renting (pd.Series): Series indicating households that rent their main residence.
         scale (int): Scaling factor for rent paid and value of the main residence.
         social_housing_rent (float): Minimum rent for households in social housing.
+        skip_rent_floor (bool): If True, do not apply social_housing_rent floor (for fallback rent).
 
     Returns:
         pd.DataFrame: Updated household data with filled-in values for rent paid and value of the main residence.
@@ -228,7 +234,8 @@ def fill_rent(
             "Value of the Main Residence",
         ],
     )
-    household_data.loc[household_data["Rent Paid"] < social_housing_rent, "Rent Paid"] = social_housing_rent
+    if not skip_rent_floor:
+        household_data.loc[household_data["Rent Paid"] < social_housing_rent, "Rent Paid"] = social_housing_rent
     household_data.loc[
         households_owning,
         "Rent Paid",
