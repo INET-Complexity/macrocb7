@@ -235,10 +235,7 @@ class DataReaders:
         goods_criticality = GoodsCriticalityReader.from_csv(path=datapaths.goods_criticality_path)
         exchange_rates = ExchangeRatesReader.from_csv(path=datapaths.exchange_rates_path)
 
-        eurostat = EuroStatReader(
-            path=datapaths.eurostat_path,
-            country_code_path=datapaths.country_codes_path
-        )
+        eurostat = EuroStatReader(path=datapaths.eurostat_path, country_code_path=datapaths.country_codes_path)
 
         eu_only = [country for country in country_names if country.is_eu_country]
         proxy_eu = list(proxy_country_dict.values())
@@ -271,9 +268,7 @@ class DataReaders:
             total_output[country] = icio[simulation_year].get_total_output(country).sum()
 
         eurostat = EuroStatReader(
-            path=datapaths.eurostat_path,
-            country_code_path=datapaths.country_codes_path,
-            total_output=total_output
+            path=datapaths.eurostat_path, country_code_path=datapaths.country_codes_path, total_output=total_output
         )
 
         proxified = [country if country.is_eu_country else proxy_country_dict[country] for country in country_names]
@@ -374,9 +369,7 @@ class DataReaders:
         else:
             countries_and_regions = None
 
-        ons_reader = ONSReader(
-            path=datapaths.ons_path
-        )
+        ons_reader = ONSReader(path=datapaths.ons_path)
 
         if countries_and_regions is None:
             value_added_dict = {

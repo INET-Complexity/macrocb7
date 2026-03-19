@@ -130,8 +130,7 @@ class StructuralDataReader:
             return country
         if country not in proxy_country_dict:
             raise ValueError(
-                f"{country} requires a proxy country for historical structural data, "
-                "but none was provided."
+                f"{country} requires a proxy country for historical structural data, " "but none was provided."
             )
         return proxy_country_dict[country]
 
@@ -159,9 +158,7 @@ class StructuralDataReader:
             label = _country_label(country_key)
             if label not in value_added_by_label:
                 available = ", ".join(sorted(value_added_by_label.keys()))
-                raise KeyError(
-                    f"Missing value-added data for '{label}'. Available keys: {available}"
-                )
+                raise KeyError(f"Missing value-added data for '{label}'. Available keys: {available}")
             return value_added_by_label[label]
 
         working = raw_df.copy()

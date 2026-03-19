@@ -107,15 +107,17 @@ def match_firms_with_banks_optimal(
 
     firm_balances = firms.firm_data["Deposits"].values + firms.firm_data["Debt"].values
     firm_balances = np.nan_to_num(firm_balances.astype(float), nan=0.0, posinf=0.0, neginf=0.0)
-    firms.firm_data["Deposits"] = np.nan_to_num(firms.firm_data["Deposits"].values.astype(float), nan=0.0, posinf=0.0, neginf=0.0)
-    firms.firm_data["Debt"] = np.nan_to_num(firms.firm_data["Debt"].values.astype(float), nan=0.0, posinf=0.0, neginf=0.0)
+    firms.firm_data["Deposits"] = np.nan_to_num(
+        firms.firm_data["Deposits"].values.astype(float), nan=0.0, posinf=0.0, neginf=0.0
+    )
+    firms.firm_data["Debt"] = np.nan_to_num(
+        firms.firm_data["Debt"].values.astype(float), nan=0.0, posinf=0.0, neginf=0.0
+    )
 
     bank_deposits = np.nan_to_num(
         banks.bank_data["Deposits from Firms"].values.astype(float), nan=0.0, posinf=0.0, neginf=0.0
     )
-    bank_loans = np.nan_to_num(
-        banks.bank_data["Loans to Firms"].values.astype(float), nan=0.0, posinf=0.0, neginf=0.0
-    )
+    bank_loans = np.nan_to_num(banks.bank_data["Loans to Firms"].values.astype(float), nan=0.0, posinf=0.0, neginf=0.0)
     banks.bank_data["Deposits from Firms"] = bank_deposits
     banks.bank_data["Loans to Firms"] = bank_loans
     loans_and_deposits = bank_deposits + bank_loans

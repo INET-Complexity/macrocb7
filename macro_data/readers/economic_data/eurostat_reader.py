@@ -117,7 +117,7 @@ class EuroStatReader:
         path: Path | str,
         country_code_path: Path | str,
         total_output: Optional[dict[str, float]] = None,
-        proxy_country: str = "GBR"
+        proxy_country: str = "GBR",
     ):
         self.path = Path(path)
         # Handle country codes
@@ -144,15 +144,14 @@ class EuroStatReader:
             if "geo" in self.data[key].columns:
                 self.data[key]["geo"] = self.country_code_switch(self.data[key]["geo"])
 
-
     def load_structural_frames(self) -> tuple[pd.DataFrame, pd.DataFrame]:
         if self._structural_gva_df is None or self._structural_capital_df is None:
             structural_dir = self.path
             self._structural_gva_df = pd.read_csv(structural_dir / "eurostat_gva_income_by_industry.csv")
             self._structural_capital_df = pd.read_csv(structural_dir / "eurostat_capital_stock_by_industry.csv")
-            self._structural_gva_df["time"] = pd.to_numeric(
-                self._structural_gva_df["time"], errors="coerce"
-            ).astype("Int64")
+            self._structural_gva_df["time"] = pd.to_numeric(self._structural_gva_df["time"], errors="coerce").astype(
+                "Int64"
+            )
             self._structural_capital_df["time"] = pd.to_numeric(
                 self._structural_capital_df["time"], errors="coerce"
             ).astype("Int64")
@@ -180,7 +179,9 @@ class EuroStatReader:
             raise ValueError(f"No Eurostat capital-stock data found for {country}.")
 
         gva_year = select_latest_year(gva_country["time"], requested_year, f"Eurostat income for {country}")
-        capital_year = select_latest_year(capital_country["time"], requested_year, f"Eurostat capital stock for {country}")
+        capital_year = select_latest_year(
+            capital_country["time"], requested_year, f"Eurostat capital stock for {country}"
+        )
 
         gva_country = gva_country.loc[gva_country["time"] == gva_year].copy()
         capital_country = capital_country.loc[capital_country["time"] == capital_year].copy()

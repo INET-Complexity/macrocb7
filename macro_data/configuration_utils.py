@@ -164,7 +164,7 @@ def default_data_configuration(
     proxy_country_dict: Optional[dict[str | Country, Country | str]] = None,
     year: int = 2014,
     aggregate_industries: bool = True,
-        scale: dict[str | Country, int] | int = 10_000,
+    scale: dict[str | Country, int] | int = 10_000,
     seed: Optional[int] = None,
     use_disagg_can_2014_reader: bool = False,
 ) -> DataConfiguration:

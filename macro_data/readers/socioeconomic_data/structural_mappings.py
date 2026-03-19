@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import pandas as pd
 
-
 ISO3_TO_EUROSTAT_GEO = {
     "AUT": "AT",
     "BEL": "BE",
