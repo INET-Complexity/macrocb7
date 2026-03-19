@@ -47,22 +47,27 @@ def create_firm_capex_shock_hook(
             f"Found: {list(df.columns)}"
         )
 
-    # Keep only positive shocks and aggregate duplicate (industry, year) rows.
+    # Keep only positive shocks. Duplicate (industry, year) rows are not allowed.
     df = df[["industry_code", "extra_capex_pounds", "year"]].copy()
     df["industry_code"] = df["industry_code"].astype(str)
     df["year"] = df["year"].astype(int)
     df["extra_capex_pounds"] = pd.to_numeric(df["extra_capex_pounds"], errors="coerce").fillna(0.0).astype(float)
     df = df[df["extra_capex_pounds"] > 0.0]
-    grouped = (
-        df.groupby(["year", "industry_code"], as_index=False)["extra_capex_pounds"]
-        .sum()
-        .sort_values(["year", "industry_code"])
-    )
+
+    duplicate_mask = df.duplicated(subset=["year", "industry_code"], keep=False)
+    if duplicate_mask.any():
+        duplicate_rows = df.loc[duplicate_mask, ["year", "industry_code"]].drop_duplicates()
+        duplicate_pairs = [f"({int(r.year)}, {r.industry_code})" for r in duplicate_rows.itertuples(index=False)]
+        raise ValueError(
+            "Firm capex shock hook: duplicate (year, industry_code) rows found in CSV: "
+            + ", ".join(duplicate_pairs)
+        )
+    df = df.sort_values(["year", "industry_code"])
 
     # Lookup map: (year, industry_code) -> annual amount
     annual_schedule = {
         (int(row.year), str(row.industry_code)): float(row.extra_capex_pounds)
-        for row in grouped.itertuples(index=False)
+        for row in df.itertuples(index=False)
     }
     quarter_start_months = {1, 4, 7, 10}
 
