@@ -26,7 +26,7 @@ jobs:
         run: uv python install ${{ matrix.python-version }}
 
       - name: Install h5py dependencies
-        run: sudo apt-get install -y --fix-missing libhdf5-dev
+        run: sudo apt-get install -y --fix-missing libcurl4-openssl-dev libhdf5-dev
 
       - name: Install calibration dependencies
         run: |
