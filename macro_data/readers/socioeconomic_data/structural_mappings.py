@@ -36,7 +36,7 @@ ISO3_TO_EUROSTAT_GEO = {
 EUROSTAT_VARIABLE_MAP = {
     "B1G": "VA",
     "D1": "COMP",
-#    "B2G_B3G": "CAP",
+    #    "B2G_B3G": "CAP",
 }
 
 EUROSTAT_CODE_GROUPS: list[tuple[str, list[list[str]]]] = [
