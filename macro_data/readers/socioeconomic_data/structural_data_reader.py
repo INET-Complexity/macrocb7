@@ -216,6 +216,19 @@ class StructuralDataReader:
             inplace=True,
         )
 
+        # Eurostat GVA files may omit na_item B2G_B3G (CAP). Approximate gross operating
+        # surplus as residual GVA at basic prices vs compensation; rescaling below then
+        # aligns industry totals with OECD ICIO value added like other SEA fields.
+        if (
+            "Capital Compensation" not in sea.columns
+            and "Value Added" in sea.columns
+            and "Labour Compensation" in sea.columns
+        ):
+            sea["Capital Compensation"] = np.maximum(
+                0.0,
+                sea["Value Added"] - sea["Labour Compensation"],
+            )
+
         for country in [_country_label(country) for country in country_names]:
             scale = get_value_added(country) / sea.loc[country, "Value Added"]
             scale = np.copy(scale.values)
@@ -243,7 +256,8 @@ class StructuralDataReader:
         return sea
 
     def clean_data(self) -> None:
-        self.df.loc[:, "Capital Compensation"] = np.maximum(0.0, self.df.loc[:, "Capital Compensation"])
+        if "Capital Compensation" in self.df.columns:
+            self.df.loc[:, "Capital Compensation"] = np.maximum(0.0, self.df.loc[:, "Capital Compensation"])
 
     def get_values_in_usd(self, country: str | Country | Region, field: str) -> np.ndarray:
         country_label = _country_label(country)
