@@ -94,9 +94,15 @@ def preprocess(
             num_employees,
         )
 
+    # Replace invalid wage entries before any rescaling. Pandas sums ignore NaNs,
+    # which can otherwise leak into the assignment cost matrix.
+    employee_income = synthetic_population.individual_data.loc[ind_employees, "Employee Income"].to_numpy(dtype=float)
+    employee_income = np.nan_to_num(employee_income, nan=0.0, posinf=0.0, neginf=0.0)
+    synthetic_population.individual_data.loc[ind_employees, "Employee Income"] = employee_income
+
     # Rescale income
     firm_ids = np.flatnonzero(synthetic_firms.firm_data["Industry"] == industry_index)
-    total_employee_income = synthetic_population.individual_data.loc[ind_employees, "Employee Income"].sum()
+    total_employee_income = float(employee_income.sum())
     labour_taxrate = 1 - employee_social_contribution_taxes - income_taxes * (1 - employee_social_contribution_taxes)
     if total_employee_income == 0.0:
         synthetic_population.individual_data.loc[ind_employees, "Employee Income"] = 0.0
@@ -114,21 +120,26 @@ def preprocess(
 
     # Create positions
     if len(firm_ids) > 0:
-        wages_offered = np.concatenate(
-            [
-                [
-                    labour_taxrate
-                    * synthetic_firms.firm_data.at[firm_id, "Total Wages"]
-                    / synthetic_firms.firm_data.at[firm_id, "Number of Employees"]
-                ]
-                * synthetic_firms.firm_data.at[firm_id, "Number of Employees"]
-                for firm_id in firm_ids
-            ]
-        )
+        wages_offered_list = []
+        pos_corr_firm_list = []
+        for firm_id in firm_ids:
+            num_positions = int(synthetic_firms.firm_data.at[firm_id, "Number of Employees"])
+            if num_positions < 0:
+                raise ValueError(f"Negative employee count for firm {firm_id} in industry {industry_index}.")
+            if num_positions == 0:
+                continue
 
-        pos_corr_firm = np.concatenate(
-            [[firm_id] * synthetic_firms.firm_data.at[firm_id, "Number of Employees"] for firm_id in firm_ids]
-        )
+            total_wages = synthetic_firms.firm_data.at[firm_id, "Total Wages"]
+            total_wages = float(total_wages) if np.isfinite(total_wages) else 0.0
+            wage_offer = labour_taxrate * total_wages / num_positions
+            if not np.isfinite(wage_offer):
+                wage_offer = 0.0
+
+            wages_offered_list.extend([wage_offer] * num_positions)
+            pos_corr_firm_list.extend([firm_id] * num_positions)
+
+        wages_offered = np.asarray(wages_offered_list, dtype=float)
+        pos_corr_firm = np.asarray(pos_corr_firm_list, dtype=int)
 
         return wages_offered, pos_corr_firm
     else:
@@ -174,8 +185,19 @@ def find_optimal_matching(
     in_industry = synthetic_population.individual_data["Employment Industry"] == industry_index
     employed = synthetic_population.individual_data["Activity Status"] == 1
     employed_ind = np.flatnonzero(in_industry & employed)
-    employed_wages = synthetic_population.individual_data["Employee Income"].values[employed_ind]
-    cost = sp.spatial.distance_matrix(employed_wages[:, None], wages_offered[:, None])
+    if employed_ind.size == 0 or wages_offered.size == 0:
+        return
+
+    employed_wages = synthetic_population.individual_data["Employee Income"].values[employed_ind].astype(float)
+    employed_wages = np.nan_to_num(employed_wages, nan=0.0, posinf=0.0, neginf=0.0)
+    wages_offered = np.nan_to_num(wages_offered.astype(float), nan=0.0, posinf=0.0, neginf=0.0)
+    cost = sp.spatial.distance_matrix(employed_wages[:, None], wages_offered[:, None]).astype(float)
+    if not np.isfinite(cost).all():
+        raise ValueError(
+            f"Non-finite assignment cost matrix for industry {industry_index}: "
+            f"employee_wages finite={np.isfinite(employed_wages).all()}, "
+            f"wages_offered finite={np.isfinite(wages_offered).all()}"
+        )
 
     # Find the optimal configuration
     corr_individuals_rel, corr_positions = lsa(cost)
@@ -190,12 +212,13 @@ def find_optimal_matching(
         synthetic_firms.firm_data.at[firm_id, "Employees ID"] = list(corr_ind)
 
         if normalise_employee_income:
-            synthetic_population.individual_data.loc[corr_ind, "Employee Income"] *= (
-                1 - employee_social_contribution_taxes - income_taxes * (1 - employee_social_contribution_taxes)
-            ) * (
-                synthetic_firms.firm_data.at[firm_id, "Total Wages"]
-                / synthetic_population.individual_data.loc[corr_ind, "Employee Income"].sum()
-            )
+            matched_income = synthetic_population.individual_data.loc[corr_ind, "Employee Income"].sum()
+            if matched_income > 0:
+                synthetic_population.individual_data.loc[corr_ind, "Employee Income"] *= (
+                    1 - employee_social_contribution_taxes - income_taxes * (1 - employee_social_contribution_taxes)
+                ) * (synthetic_firms.firm_data.at[firm_id, "Total Wages"] / matched_income)
+            else:
+                synthetic_population.individual_data.loc[corr_ind, "Employee Income"] = 0.0
         else:
             synthetic_firms.firm_data.at[firm_id, "Total Wages"] = (
                 1.0

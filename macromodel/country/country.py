@@ -480,6 +480,9 @@ class Country:
         # Firms set production targets
         self.firms.set_targets(
             bank_overdraft_rate_on_firm_deposits=self.banks.ts.current("overdraft_rate_on_firm_deposits"),
+            estimated_growth=self.economy.ts.current("estimated_growth")[0],
+            estimated_inflation=self.economy.ts.current("estimated_ppi_inflation")[0],
+            current_good_prices=self.economy.ts.current("good_prices"),
         )
 
         # Changes in labour productivity
@@ -622,6 +625,12 @@ class Country:
         self.individuals.ts.employee_income_histogram.append(
             get_histogram(self.individuals.ts.current("employee_income"), self.scale)
         )
+
+        # Update TFP before production (only if TFP growth is configured)
+        if not self.assume_zero_growth:
+            self.firms.update_tfp()
+            # Update technical coefficient multipliers
+            self.firms.update_technical_coefficients()
 
         # Firm production
         if self.assume_zero_growth:
@@ -1069,6 +1078,9 @@ class Country:
             current_good_prices=self.economy.ts.current("good_prices"),
         )
 
+        # Execute and record productivity investment after capital purchases are known
+        self.firms.execute_productivity_investment()
+
         self.firms.ts.demand.append(self.firms.compute_demand())
 
         self.firms.ts.production_nominal.append(
@@ -1431,6 +1443,15 @@ class Country:
                 (GDP, inflation, unemployment, etc.)
         """
         data_dict = {
+            "GDP": self.economy.gdp_output(),
+            "Employment Rate": self.economy.employment_rate(),
+            "Unemployment Rate": self.economy.unemployment_rate(),
+            "Inequality (Gini)": self.economy.gini_coefficient(self.households.ts.current("income")),
+            "Imports": self.economy.total_imports(),
+            "Exports": self.economy.total_exports(),
+            "PPI": self.economy.total_ppi_inflation(),
+            "CPI": self.economy.total_cpi_inflation(),
+            "CFPI": self.economy.total_cfpi_inflation(),
             "Sales": self.firms.total_sales(),
             "Production": self.firms.total_production(),
             "Taxes Paid on Production": self.firms.total_taxes_paid_on_production(),
@@ -1444,13 +1465,7 @@ class Country:
             "Household Consumption": self.households.total_consumption(),
             "Government Consumption": self.government_entities.total_consumption(),
             "Taxes on Products": self.central_government.total_taxes(),
-            "Imports": self.economy.total_imports(),
-            "Exports": self.economy.total_exports(),
-            "PPI": self.economy.total_ppi_inflation(),
-            "CPI": self.economy.total_cpi_inflation(),
-            "CFPI": self.economy.total_cfpi_inflation(),
             "Gross Output": self.firms.total_sales() + self.firms.total_taxes_paid_on_production(),
-            "Unemployment Rate": self.economy.unemployment_rate(),
             "Consumption Expansion Loan Debt": self.households.consumption_loan_debt(),
             "Mortgage Debt": self.households.mortgage_debt(),
             "Central Bank Policy Rate": self.central_bank.ts.get_aggregate("policy_rate"),
@@ -1482,16 +1497,59 @@ class Country:
 
         return pd.DataFrame(data_dict)
 
-    def headlines(self) -> pd.DataFrame:
-        """Create a DataFrame of headlines for the country."""
+    def gdp_debug_output(self) -> pd.DataFrame:
+        """Create detailed DataFrame of GDP components for debugging.
+
+        This method creates a comprehensive DataFrame containing all three GDP measures
+        (output, expenditure, and income approaches) along with their constituent components.
+        This is useful for debugging when the three measures don't match.
+
+        Returns:
+            pd.DataFrame: DataFrame containing GDP measures and their components
+        """
         data_dict = {
-            "GDP": self.economy.ts.get_aggregate("gdp_output"),
-            "CPI": self.economy.total_cpi_inflation(),
-            "Unemployment Rate": self.economy.unemployment_rate(),
-            # net trade
-            # government debt to GDP ratio
-            # wage share
-            # gini?
+            # GDP Output Approach Components
+            "GDP_Output": self.economy.ts.get_aggregate("gdp_output"),
+            "+Total_Output": self.economy.ts.get_aggregate("total_output"),
+            "-Total_Intermediate_Consumption": self.economy.ts.get_aggregate("total_intermediate_consumption"),
+            "+Taxes_on_Products": self.central_government.ts.get_aggregate("taxes_on_products"),
+            "-Taxes_on_Production": self.central_government.ts.get_aggregate("taxes_production"),
+            "+Total_Real_Rent_Paid": self.economy.ts.get_aggregate("total_real_rent_paid"),
+            "+Total_Imputed_Rent_Paid": self.economy.ts.get_aggregate("total_imp_rent_paid"),
+            # GDP Expenditure Approach Components
+            "GDP_Expenditure": self.economy.ts.get_aggregate("gdp_expenditure"),
+            "+Household_Consumption": self.households.ts.get_aggregate("total_consumption"),
+            "+Government_Consumption": self.government_entities.ts.get_aggregate("total_consumption"),
+            "+Changes_in_Inventories": self.firms.ts.get_aggregate("total_inventory_change"),
+            "+Gross_Fixed_Capital_Formation": self.economy.ts.get_aggregate("total_gross_fixed_capital_formation"),
+            "+Exports": self.economy.ts.get_aggregate("total_exports"),
+            "-Imports": self.economy.ts.get_aggregate("total_imports"),
+            "+Rent_Paid": self.economy.ts.get_aggregate("total_real_rent_paid"),
+            "+Rent_Imputed": self.economy.ts.get_aggregate("total_imp_rent_paid"),
+            # GDP Income Approach Components
+            "GDP_Income": self.economy.ts.get_aggregate("gdp_income"),
+            "+Operating_Surplus": self.firms.ts.get_aggregate("gross_operating_surplus_mixed_income"),
+            "+Wages": self.firms.ts.get_aggregate("total_wage"),
+            "+Rent_Received": self.economy.ts.get_aggregate("total_real_rent_rec"),
+            "+Central_Government_Rent_Received": self.central_government.ts.get_aggregate("total_rent_received"),
+            "+Central_Government_Rental_Taxes": self.central_government.ts.get_aggregate("taxes_rental_income"),
+            "+Central_Government_Product_Taxes": self.central_government.ts.get_aggregate("taxes_on_products"),
+            # Additional Value Added Components
+            "Total_Gross_Value_Added": self.economy.ts.get_aggregate("total_gross_value_added"),
+            "Total_Gross_Value_Added_A": self.economy.ts.get_aggregate("total_gross_value_added_a"),
+            "Total_Gross_Value_Added_BCDE": self.economy.ts.get_aggregate("total_gross_value_added_bcde"),
+            "Total_Gross_Value_Added_C": self.economy.ts.get_aggregate("total_gross_value_added_c"),
+            "Total_Gross_Value_Added_F": self.economy.ts.get_aggregate("total_gross_value_added_f"),
+            "Total_Gross_Value_Added_GHIJKLMNOPQRSTU": self.economy.ts.get_aggregate(
+                "total_gross_value_added_ghijklmnopqrstu"
+            ),
+            "Total_Gross_Value_Added_GHI": self.economy.ts.get_aggregate("total_gross_value_added_ghi"),
+            "Total_Gross_Value_Added_J": self.economy.ts.get_aggregate("total_gross_value_added_j"),
+            "Total_Gross_Value_Added_K": self.economy.ts.get_aggregate("total_gross_value_added_k"),
+            "Total_Gross_Value_Added_L": self.economy.ts.get_aggregate("total_gross_value_added_l"),
+            "Total_Gross_Value_Added_MN": self.economy.ts.get_aggregate("total_gross_value_added_mn"),
+            "Total_Gross_Value_Added_OPQ": self.economy.ts.get_aggregate("total_gross_value_added_opq"),
+            "Total_Gross_Value_Added_RSTU": self.economy.ts.get_aggregate("total_gross_value_added_rstu"),
         }
 
         return pd.DataFrame(data_dict)

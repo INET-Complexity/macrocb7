@@ -77,6 +77,7 @@ target/
 
 # Jupyter Notebook
 .ipynb_checkpoints
+*.ipynb
 
 # IPython
 profile_default/
@@ -123,8 +124,6 @@ venv.bak/
 
 #MacOS
 **/.DS_Store
-
-
 
 # mypy
 .mypy_cache/

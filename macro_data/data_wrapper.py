@@ -106,7 +106,7 @@ class DataWrapper:
     emission_factors: dict[str, float]
     emissions_energy_factors: Optional[EmissionsEnergyFactors] = None
     aggregation_structure: Optional[dict[Country, list[Country | Region]]] = None
-    time_unit: int = 4.0
+    time_unit: int = 3.0
 
     @property
     def all_country_names(self) -> list[str]:
@@ -351,7 +351,7 @@ class DataWrapper:
                     year_range=year_range,
                     goods_criticality_matrix=readers.goods_criticality.criticality_matrix,
                     quarter=quarter,
-                    proxy_inflation_data=proxy_inflation.get(country, None),
+                    proxy_inflation_data=proxy_inflation[country],
                     emission_factors=(
                         EmissionsData.from_readers(
                             emission_factors, exchange_rate=readers.exchange_rates.from_usd_to_lcu(country, year)

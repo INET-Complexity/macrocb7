@@ -2,7 +2,7 @@ name: Build and test calibration package
 
 on:
   pull_request:
-    branches: [ main ]
+    # Run on PRs to any branch
   push:
     branches: [ main ]
 
@@ -25,8 +25,12 @@ jobs:
       - name: Set up Python ${{ matrix.python-version }}
         run: uv python install ${{ matrix.python-version }}
 
+      - name: Apt-get update
+        run: sudo apt-get update
+
       - name: Install h5py dependencies
-        run: sudo apt-get install libhdf5-dev
+        run: |
+          sudo apt-get install -y --fix-missing libhdf5-dev
 
       - name: Install calibration dependencies
         run: |

@@ -12,7 +12,6 @@ The module supports:
 
 Key features:
 - Support for both EU countries and non-EU countries (via proxy mechanism)
-- UK-specific method using WAS (Wealth and Assets Survey) data
 - Integration of various economic markets and agents
 - Handling of financial flows and relationships between agents
 - Calculation of key economic indicators (GDP by different methods)
@@ -32,20 +31,6 @@ Example:
         industries=industries,
         readers=data_readers,
         exogenous_country_data=france_data,
-        country_industry_data=industry_data,
-        year_range=1,
-        goods_criticality_matrix=criticality_matrix
-    )
-
-    # Create a synthetic UK country (uses WAS data)
-    uk = SyntheticCountry.uk_synthetic_country(
-        country=Country.UNITED_KINGDOM,
-        year=2023,
-        quarter=1,
-        country_configuration=country_config,
-        industries=industries,
-        readers=data_readers,
-        exogenous_country_data=uk_data,
         country_industry_data=industry_data,
         year_range=1,
         goods_criticality_matrix=criticality_matrix
@@ -118,9 +103,6 @@ from macro_data.processing.synthetic_matching.matching_individuals_with_firms im
 )
 from macro_data.processing.synthetic_population.hfcs_synthetic_population import (
     SyntheticHFCSPopulation,
-)
-from macro_data.processing.synthetic_population.was_synthetic_population import (
-    SyntheticWASPopulation,
 )
 from macro_data.processing.synthetic_population.synthetic_population import (
     SyntheticPopulation,
@@ -230,9 +212,8 @@ class SyntheticCountry:
             SyntheticCountry: Initialized synthetic country instance
 
         Note:
-            This method should only be used for EU member countries. For the UK,
-            use uk_synthetic_country instead. For other non-EU countries,
-            use proxied_synthetic_country instead.
+            This method should only be used for EU member countries. For non-EU
+            countries, use proxied_synthetic_country instead.
         """
         central_government = DefaultSyntheticCGovernment.from_readers(readers, country, year, year_range=year_range)
 
@@ -626,9 +607,6 @@ class SyntheticCountry:
 
         Returns:
             SyntheticCountry: Initialized synthetic country instance
-
-        Note:
-            This method should not be used for the UK. For the UK, use uk_synthetic_country instead.
         """
         central_government = DefaultSyntheticCGovernment.from_readers(readers, country, year, year_range=year_range)
 

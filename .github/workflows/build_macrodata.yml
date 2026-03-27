@@ -2,8 +2,7 @@ name: Build and test data package
 
 on:
   pull_request:
-    branches:
-      - main
+    # Run on PRs to any branch
   push:
     branches:
       - main
@@ -28,6 +27,9 @@ jobs:
       - name: Set up Python ${{ matrix.python-version }}
         run: uv python install ${{ matrix.python-version }}
 
+      - name: Apt-get update
+        run: sudo apt-get update
+        
       - name: Install h5py dependencies
         run: |
           sudo apt-get install libhdf5-dev

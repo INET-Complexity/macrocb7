@@ -142,8 +142,6 @@ def set_housing_df(
             len(rental_df),
         )
     housing_df = pd.concat([owners_df, rental_df], ignore_index=True)
-    # Reset index to ensure sequential indexing
-    housing_df = housing_df.reset_index(drop=True)
 
     if len(housing_df) == 0:
         logger.warning("Housing dataframe is empty; skipping harmonization and returning empty dataframe.")
@@ -184,21 +182,16 @@ def set_housing_df(
         rent_under_social_housing = housing_df["Rent"] < social_housing_rent
         housing_df.loc[rent_under_social_housing, "Rent"] = float(social_housing_rent)
 
-    # Only restate values if there are landlords
-    if len(landlord_ids) > 0:
-        restate_values = np.concatenate(
-            [
-                [property_values[landlord_id] / num_additional_properties[landlord_id]]
-                * num_additional_properties[landlord_id]
-                for landlord_id in landlord_ids
-            ]
-        )
-    else:
-        restate_values = np.array([])
+    restate_values = np.concatenate(
+        [
+            [property_values[landlord_id] / num_additional_properties[landlord_id]]
+            * num_additional_properties[landlord_id]
+            for landlord_id in landlord_ids
+        ]
+    )
     # rented house values stay the same, but I am not sure why this is needed
     # TODO check with Sam
-    if len(restate_values) > 0 and owners_df.shape[0] < len(housing_df):
-        housing_df.loc[owners_df.shape[0] :, "Value"] = restate_values
+    housing_df.loc[owners_df.shape[0] :, "Value"] = restate_values
 
     # owner occupied homes have imputed rents that match the total imputed rent
     owned_houses = housing_df["Is Owner-Occupied"]
@@ -207,11 +200,7 @@ def set_housing_df(
     housing_df.loc[owned_houses, "Rent"] *= rescale_factor
 
     # List of households that own ('1'), part own ('2') or have free use of their home ('4')
-    tenure_col = "Tenure" if "Tenure" in synthetic_population.household_data.columns else "Tenure Status of the Main Residence"
-    if tenure_col not in synthetic_population.household_data.columns:
-        owner_indices = np.ones(len(synthetic_population.household_data), dtype=bool)
-    else:
-        owner_indices = np.isin(synthetic_population.household_data[tenure_col], [1, 2, 4])
+    owner_indices = np.isin(synthetic_population.household_data["Tenure Status of the Main Residence"], [1, 2, 4])
     synthetic_population.household_data.loc[owner_indices, "Rent Imputed"] = housing_df.loc[owned_houses, "Rent"].values
 
     match_renters_to_properties(
@@ -247,13 +236,7 @@ def create_owners_df(synthetic_population: SyntheticPopulation) -> pd.DataFrame:
             - Rent: NaN (filled later with imputed rent)
     """
     # List of households that own ('1'), part own ('2') or have free use of their home ('4')
-    # Use Tenure column if available, otherwise fall back to original column name
-    tenure_col = "Tenure" if "Tenure" in synthetic_population.household_data.columns else "Tenure Status of the Main Residence"
-    if tenure_col not in synthetic_population.household_data.columns:
-        # Default to owning if column doesn't exist
-        households_owning = np.ones(len(synthetic_population.household_data), dtype=bool)
-    else:
-        households_owning = np.isin(synthetic_population.household_data[tenure_col], [1, 2, 4])
+    households_owning = np.isin(synthetic_population.household_data["Tenure Status of the Main Residence"], [1, 2, 4])
     owners_df = pd.DataFrame(index=range(households_owning.sum()))
     owners_df["House ID"] = owners_df.index
 
@@ -319,10 +302,6 @@ def create_rental_df(
     rental_df = pd.DataFrame(index=range(number_available_properties))
     rental_df["House ID"] = rental_df.index + id_start
     rental_df["Is Owner-Occupied"] = False
-    if len(landlord_ids) == 0:
-        # No landlords, return empty DataFrame
-        return pd.DataFrame(columns=["House ID", "Is Owner-Occupied", "Value", "Rent", "Corresponding Owner Household ID"])
-    
     ownership_array = np.concatenate(
         [[landlord_id] * num_additional_properties[landlord_id] for landlord_id in landlord_ids]
     )
@@ -377,11 +356,7 @@ def housing_info_from_population(rental_income_taxes: float, synthetic_populatio
             - landlord_ids (np.ndarray): Unique landlord identifiers
             - num_additional_properties (np.ndarray): Properties per landlord
     """
-    tenure_col = "Tenure" if "Tenure" in synthetic_population.household_data.columns else "Tenure Status of the Main Residence"
-    if tenure_col not in synthetic_population.household_data.columns:
-        num_renters = 0
-    else:
-        num_renters = int(np.sum(synthetic_population.household_data[tenure_col] == 3))
+    num_renters = int(np.sum(synthetic_population.household_data["Tenure Status of the Main Residence"] == 3))
     num_other_properties_owned = int(
         np.sum(synthetic_population.household_data["Number of Properties other than Household Main Residence"])
     )
@@ -459,10 +434,7 @@ def set_social_housing_renters(
     else:
         renters_now_in_sh_rel = np.array([], dtype=int)
     renters_now_in_sh = ind_curr_renting[renters_now_in_sh_rel]
-    tenure_col = "Tenure" if "Tenure" in synthetic_population.household_data.columns else "Tenure Status of the Main Residence"
-    if tenure_col not in synthetic_population.household_data.columns:
-        synthetic_population.household_data[tenure_col] = 1  # Default to owning
-    synthetic_population.household_data.loc[renters_now_in_sh, tenure_col] = -1
+    synthetic_population.household_data.loc[renters_now_in_sh, "Tenure Status of the Main Residence"] = -1
     synthetic_population.household_data.loc[renters_now_in_sh, "Rent Paid"] = synthetic_population.social_housing_rent
 
 
@@ -569,11 +541,7 @@ def match_renters_to_properties(
 
     # Only reset rent for households that own ('1'), part own ('2') or have free use of their home ('4')
     # Preserve the processed HFCS rent data for renters
-    tenure_col = "Tenure" if "Tenure" in synthetic_population.household_data.columns else "Tenure Status of the Main Residence"
-    if tenure_col not in synthetic_population.household_data.columns:
-        owners = pd.Series(True, index=synthetic_population.household_data.index)
-    else:
-        owners = synthetic_population.household_data[tenure_col].isin([1, 2, 4])
+    owners = synthetic_population.household_data["Tenure Status of the Main Residence"].isin([1, 2, 4])
     synthetic_population.household_data.loc[owners, "Rent Paid"] = 0
 
     # Update rent for renting households using housing market data where available

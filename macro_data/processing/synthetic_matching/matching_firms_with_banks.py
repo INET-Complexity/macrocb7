@@ -102,7 +102,25 @@ def match_firms_with_banks_optimal(
 
     # create cost matrix
     # sum of loans and deposits to firms
-    loans_and_deposits = banks.bank_data["Deposits from Firms"].values + banks.bank_data["Loans to Firms"].values
+    if firms.number_of_firms == 0 or banks.number_of_banks == 0:
+        return
+
+    firm_balances = firms.firm_data["Deposits"].values + firms.firm_data["Debt"].values
+    firm_balances = np.nan_to_num(firm_balances.astype(float), nan=0.0, posinf=0.0, neginf=0.0)
+    firms.firm_data["Deposits"] = np.nan_to_num(
+        firms.firm_data["Deposits"].values.astype(float), nan=0.0, posinf=0.0, neginf=0.0
+    )
+    firms.firm_data["Debt"] = np.nan_to_num(
+        firms.firm_data["Debt"].values.astype(float), nan=0.0, posinf=0.0, neginf=0.0
+    )
+
+    bank_deposits = np.nan_to_num(
+        banks.bank_data["Deposits from Firms"].values.astype(float), nan=0.0, posinf=0.0, neginf=0.0
+    )
+    bank_loans = np.nan_to_num(banks.bank_data["Loans to Firms"].values.astype(float), nan=0.0, posinf=0.0, neginf=0.0)
+    banks.bank_data["Deposits from Firms"] = bank_deposits
+    banks.bank_data["Loans to Firms"] = bank_loans
+    loans_and_deposits = bank_deposits + bank_loans
     # number of firms by bank
     number_of_firms_by_bank = (
         firms.number_of_firms * loans_and_deposits / loans_and_deposits.sum()
@@ -129,22 +147,26 @@ def match_firms_with_banks_optimal(
 
     bank_accounts = []
     for bank_id, number_of_firms in enumerate(number_of_firms_by_bank):
-        book_value = (
-            banks.bank_data["Deposits from Firms"].values[bank_id] + banks.bank_data["Loans to Firms"].values[bank_id]
-        )
+        book_value = bank_deposits[bank_id] + bank_loans[bank_id]
         extension = np.full(number_of_firms, book_value / number_of_firms) if number_of_firms > 0 else []
         bank_accounts.extend(extension)
 
-    bank_accounts = np.array(bank_accounts)
+    bank_accounts = np.nan_to_num(np.array(bank_accounts, dtype=float), nan=0.0, posinf=0.0, neginf=0.0)
 
     bank_by_account = np.concatenate(
         [np.full(number_of_firms_by_bank[bank_id], bank_id) for bank_id in range(banks.number_of_banks)]
     ).astype(int)
 
-    cost = sp.spatial.distance_matrix(
-        (firms.firm_data["Deposits"].values + firms.firm_data["Debt"].values)[:, None],
-        bank_accounts[:, None],
-    )
+    if bank_accounts.size == 0 or bank_by_account.size == 0:
+        raise ValueError("Firm-bank matching produced no bank accounts to assign.")
+
+    cost = sp.spatial.distance_matrix(firm_balances[:, None], bank_accounts[:, None]).astype(float)
+    if not np.isfinite(cost).all():
+        raise ValueError(
+            "Non-finite firm-bank assignment cost matrix: "
+            f"firm_balances finite={np.isfinite(firm_balances).all()}, "
+            f"bank_accounts finite={np.isfinite(bank_accounts).all()}"
+        )
 
     # Record the optimal configuration
     _, corr_bank_accounts = lsa(cost)
@@ -178,12 +200,15 @@ def rescale(firms: SyntheticFirms, firms_field: str, banks: SyntheticBanks, bank
         banks (SyntheticBanks): Bank balance sheet data
         banks_field (str): Field in bank data to match
     """
-    if banks.bank_data[banks_field].values.sum() == 0:
+    firm_values = np.nan_to_num(firms.firm_data[firms_field].values.astype(float), nan=0.0, posinf=0.0, neginf=0.0)
+    bank_values = np.nan_to_num(banks.bank_data[banks_field].values.astype(float), nan=0.0, posinf=0.0, neginf=0.0)
+    firms.firm_data[firms_field] = firm_values
+    banks.bank_data[banks_field] = bank_values
+
+    if bank_values.sum() == 0:
         banks.bank_data[banks_field] = np.full(
             banks.bank_data.shape[0],
-            1.0 / banks.bank_data.shape[0] * firms.firm_data[firms_field].values.sum(),
+            1.0 / banks.bank_data.shape[0] * firm_values.sum(),
         )
     else:
-        banks.bank_data[banks_field] *= (
-            firms.firm_data[firms_field].values.sum() / banks.bank_data[banks_field].values.sum()
-        )
+        banks.bank_data[banks_field] *= firm_values.sum() / bank_values.sum()
