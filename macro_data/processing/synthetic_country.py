@@ -104,6 +104,9 @@ from macro_data.processing.synthetic_matching.matching_individuals_with_firms im
 from macro_data.processing.synthetic_population.hfcs_synthetic_population import (
     SyntheticHFCSPopulation,
 )
+from macro_data.processing.synthetic_population.was_synthetic_population import (
+    SyntheticWASPopulation,
+)
 from macro_data.processing.synthetic_population.synthetic_population import (
     SyntheticPopulation,
 )

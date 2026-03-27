@@ -167,6 +167,7 @@ class DataReaders:
         oecd_econ (OECDEconData): OECD economic data reader
         world_bank (WorldBankReader): World Bank data reader
         hfcs (dict[str, HFCSReader]): Household Finance and Consumption Survey readers
+        was (dict[str, WASReader]): Wealth and Assets Survey readers
         eurostat (EuroStatReader): Eurostat data reader
         ons (ONSReader): ONS data reader
         policy_rates (PolicyRatesReader): Policy rates reader
@@ -185,6 +186,7 @@ class DataReaders:
     oecd_econ: OECDEconData
     world_bank: WorldBankReader
     hfcs: dict[str, HFCSReader]
+    was: dict[str, WASReader]
     eurostat: EuroStatReader
     ons: ONSReader
     policy_rates: PolicyRatesReader
@@ -491,6 +493,7 @@ class DataReaders:
             oecd_econ=oecd_econ,
             world_bank=world_bank,
             hfcs=hfcs,
+            was=was,
             eurostat=eurostat,
             ons=ons_reader,
             policy_rates=policy_rates,
