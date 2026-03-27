@@ -32,15 +32,13 @@ VARIABLE_DISPLAY_NAMES = {
 
 
 @st.cache_data
-def _discover_industry_codes_from_outputs(base_dir: str | Path, scenario_name: str, variable: str) -> list[str]:
-    """Infer available industry codes from the first industry timeseries CSV found."""
-    scenario_path = Path(base_dir) / scenario_name
-    industry_dir = scenario_path / f"mc_{scenario_name}_{variable}"
-    if not industry_dir.exists():
+def _discover_industry_codes_from_outputs(base_dir: str | Path, scenario_id: str, variable: str) -> list[str]:
+    """Infer available industry codes from the first matching industry timeseries CSV."""
+    output_dir = Path(base_dir)
+    if not output_dir.exists():
         return []
 
-    # Prefer the first CSV; all runs should share the same columns.
-    csvs = sorted(industry_dir.glob(f"GBR_{variable}_{scenario_name}_*.csv"))
+    csvs = sorted(output_dir.glob(f"GBR_{variable}_{scenario_id}_*.csv"))
     if not csvs:
         return []
 
@@ -55,53 +53,60 @@ def _discover_industry_codes_from_outputs(base_dir: str | Path, scenario_name: s
 
 
 @st.cache_data
-def _discover_sales_pairs_from_outputs(base_dir: str | Path, scenario_name: str) -> list[tuple[str, str]]:
+def _discover_sales_pairs_from_outputs(base_dir: str | Path, scenario_id: str) -> list[tuple[str, str]]:
     """
-    Infer available (seller, buyer) industry pairs from directory names:
-      mc_{scenario}_{seller}_to_{buyer}_sales
+    Infer available (seller, buyer) industry pairs from filenames:
+      GBR_{seller}_to_{buyer}_sales_{scenario_id}_{timestamp}.csv
     """
-    scenario_path = Path(base_dir) / scenario_name
-    if not scenario_path.exists():
+    output_dir = Path(base_dir)
+    if not output_dir.exists():
         return []
 
     pairs: set[tuple[str, str]] = set()
-    prefix = f"mc_{scenario_name}_"
-    suffix = "_sales"
-    for subdir in scenario_path.iterdir():
-        if not subdir.is_dir():
+    suffix = f"_sales_{scenario_id}_"
+    for file in output_dir.glob("GBR_*_sales_*.csv"):
+        stem = file.stem  # without .csv
+        if suffix not in stem:
             continue
-        name = subdir.name
-        if not (name.startswith(prefix) and name.endswith(suffix)):
+        # Example stem: GBR_c28_to_a01_sales_baseline_1774439464074
+        body = stem[4:] if stem.startswith("GBR_") else stem
+        sales_split = body.split(f"_sales_{scenario_id}_", 1)[0]
+        if "_to_" not in sales_split:
             continue
-
-        middle = name[len(prefix) : -len(suffix)]  # e.g. "c28_to_a01"
-        if "_to_" not in middle:
-            continue
-        seller, buyer = middle.split("_to_", 1)
-        if not seller or not buyer:
-            continue
-        pairs.add((seller.upper(), buyer.upper()))
+        seller, buyer = sales_split.split("_to_", 1)
+        if seller and buyer:
+            pairs.add((seller.upper(), buyer.upper()))
 
     return sorted(pairs)
 
 
 @st.cache_data
-def load_shallow_output(scenario_dir):
-    """Load all shallow output CSV files for a scenario"""
-    scenario_path = Path(scenario_dir)
-    shallow_dir = scenario_path / "shallow_output"
-
-    if not shallow_dir.exists():
+def load_shallow_output(base_dir, scenario_id):
+    """Load shallow output CSV files for a scenario ID from a single output folder."""
+    output_dir = Path(base_dir)
+    if not output_dir.exists():
         return None
 
     all_runs = []
-    for file in sorted(shallow_dir.glob("GBR_shallow_output_*.csv")):
+    # Preferred convention: GBR_shallow_output_{scenario_id}_{timestamp}.csv
+    for file in sorted(output_dir.glob(f"GBR_shallow_output_{scenario_id}_*.csv")):
         try:
             run_data = pd.read_csv(file, index_col=0)
             all_runs.append(run_data)
         except Exception as e:
             st.warning(f"Error loading {file}: {str(e)}")
             continue
+
+    # Backward-compatible fallback for older naming (no scenario ID in filename).
+    # In that format we cannot reliably split scenarios if all outputs share one folder.
+    if not all_runs and scenario_id == "baseline":
+        for file in sorted(output_dir.glob("GBR_shallow_output_*.csv")):
+            try:
+                run_data = pd.read_csv(file, index_col=0)
+                all_runs.append(run_data)
+            except Exception as e:
+                st.warning(f"Error loading {file}: {str(e)}")
+                continue
 
     if not all_runs:
         return None
@@ -111,25 +116,14 @@ def load_shallow_output(scenario_dir):
 
 
 @st.cache_data
-def load_industry_timeseries(scenario_dir, variable="production"):
-    """Load all industry time series CSV files for a scenario"""
-    scenario_path = Path(scenario_dir)
-    scenario_name = scenario_path.name
-
-    # Find the directory matching the pattern mc_{scenario}_{variable}
-    pattern = f"mc_{scenario_name}_{variable}"
-    industry_dir = None
-
-    for subdir in scenario_path.iterdir():
-        if subdir.is_dir() and subdir.name == pattern:
-            industry_dir = subdir
-            break
-
-    if industry_dir is None:
+def load_industry_timeseries(base_dir, scenario_id, variable="production"):
+    """Load industry time series CSV files for a scenario ID from a single output folder."""
+    output_dir = Path(base_dir)
+    if not output_dir.exists():
         return None
 
     all_runs = []
-    for file in sorted(industry_dir.glob(f"GBR_{variable}_{scenario_name}_*.csv")):
+    for file in sorted(output_dir.glob(f"GBR_{variable}_{scenario_id}_*.csv")):
         try:
             # Read CSV with Time as index (first column)
             run_data = pd.read_csv(file, index_col=0)
@@ -148,29 +142,17 @@ def load_industry_timeseries(scenario_dir, variable="production"):
 
 
 @st.cache_data
-def load_industry_sales(scenario_dir, seller_industry="C28", buyer_industry="A01"):
-    """Load all industry-to-industry sales CSV files for a scenario"""
-    scenario_path = Path(scenario_dir)
-    scenario_name = scenario_path.name
-
-    # Find the directory matching the pattern mc_{scenario}_{seller}_to_{buyer}_sales
-    pattern = f"mc_{scenario_name}_{seller_industry.lower()}_to_{buyer_industry.lower()}_sales"
-    sales_dir = None
-
-    for subdir in scenario_path.iterdir():
-        if subdir.is_dir() and subdir.name == pattern:
-            sales_dir = subdir
-            break
-
-    if sales_dir is None:
+def load_industry_sales(base_dir, scenario_id, seller_industry="C28", buyer_industry="A01"):
+    """Load industry-to-industry sales CSV files for a scenario ID from a single output folder."""
+    output_dir = Path(base_dir)
+    if not output_dir.exists():
         return None
 
     all_runs = []
     col_name = f"{seller_industry}_to_{buyer_industry}_sales_LCU"
 
-    for file in sorted(
-        sales_dir.glob(f"GBR_{seller_industry.lower()}_to_{buyer_industry.lower()}_sales_{scenario_name}_*.csv")
-    ):
+    pattern = f"GBR_{seller_industry.lower()}_to_{buyer_industry.lower()}_sales_{scenario_id}_*.csv"
+    for file in sorted(output_dir.glob(pattern)):
         try:
             run_data = pd.read_csv(file, index_col=0)
 
@@ -440,10 +422,35 @@ def main():
 
     st.title("Scenario Comparison Dashboard")
 
+    # Allow setting defaults via URL, e.g.:
+    #   http://localhost:8501/?base_dir=dev/output/run_2026_03_25
+    # Streamlit's query param API differs across versions, so support both.
+    query_params: dict[str, list[str] | str] = {}
+    try:
+        query_params = dict(st.query_params)  # type: ignore[attr-defined]
+    except Exception:
+        try:
+            query_params = st.experimental_get_query_params()  # type: ignore[assignment]
+        except Exception:
+            query_params = {}
+
+    def _get_query_param(name: str) -> str | None:
+        val = query_params.get(name)
+        if val is None:
+            return None
+        if isinstance(val, list):
+            return val[0] if val else None
+        return str(val)
+
     with st.sidebar:
         st.header("Configuration")
 
-        base_dir = st.text_input("Base Output Directory", value="dev/output")
+        base_dir_default = _get_query_param("base_dir") or "dev/output"
+        base_dir = st.text_input("Base Output Directory", value=base_dir_default)
+        scenario_ids_csv = st.text_input("Scenario File IDs", value="baseline,shocked,subsidised")
+        scenario_ids = [s.strip() for s in scenario_ids_csv.split(",") if s.strip()]
+        if not scenario_ids:
+            scenario_ids = ["baseline", "shocked", "subsidised"]
 
         st.markdown("---")
         st.subheader("Display Options")
@@ -513,7 +520,8 @@ def main():
         selected_display = st.selectbox("Select industry variable:", industry_variable_display, index=0)
         # Get the actual variable name from the display name
         industry_variable = industry_variable_options[industry_variable_display.index(selected_display)]
-        discovered_industries = _discover_industry_codes_from_outputs(base_dir, "baseline", industry_variable)
+        reference_scenario = scenario_ids[0]
+        discovered_industries = _discover_industry_codes_from_outputs(base_dir, reference_scenario, industry_variable)
         if discovered_industries:
             default_inds = [c for c in ["C28", "A01"] if c in discovered_industries]
             if not default_inds:
@@ -532,7 +540,7 @@ def main():
 
         st.markdown("---")
         st.subheader("Industry-to-Industry Sales")
-        discovered_pairs = _discover_sales_pairs_from_outputs(base_dir, "baseline")
+        discovered_pairs = _discover_sales_pairs_from_outputs(base_dir, reference_scenario)
         if discovered_pairs:
             sellers = sorted({s for s, _ in discovered_pairs})
             buyers = sorted({b for _, b in discovered_pairs})
@@ -543,25 +551,22 @@ def main():
         else:
             st.info(
                 "No industry-to-industry sales outputs found yet. "
-                "Those plots appear once your runs generate `mc_<scenario>_<seller>_to_<buyer>_sales` folders."
+                "Those plots appear once your runs generate "
+                "`GBR_<seller>_to_<buyer>_sales_<scenario_id>_<timestamp>.csv` files."
             )
             seller_industry = st.selectbox("Seller Industry:", ["A01", "C25", "C26", "C27", "C28", "C29"], index=0)
             buyer_industry = st.selectbox("Buyer Industry:", ["A01", "C25", "C26", "C27", "C28", "C29"], index=4)
 
-    # Define scenarios
-    scenarios = {
-        "baseline": Path(base_dir) / "baseline",
-        "shocked": Path(base_dir) / "shocked",
-        "subsidised": Path(base_dir) / "subsidised",
-    }
+    # Define scenarios by file IDs (all loaded from one output folder)
+    scenarios = {scenario_id: scenario_id for scenario_id in scenario_ids}
 
     # Load shallow output data
     st.header("Shallow Output Variables Comparison")
 
     if shallow_vars:
         shallow_data = {}
-        for scenario, scenario_path in scenarios.items():
-            shallow_data[scenario] = load_shallow_output(scenario_path)
+        for scenario in scenarios.keys():
+            shallow_data[scenario] = load_shallow_output(base_dir, scenario)
 
         # Create tabs for each variable
         tabs = st.tabs(shallow_vars)
@@ -598,8 +603,8 @@ def main():
 
     if industry_codes:
         industry_data = {}
-        for scenario, scenario_path in scenarios.items():
-            industry_data[scenario] = load_industry_timeseries(scenario_path, industry_variable)
+        for scenario in scenarios.keys():
+            industry_data[scenario] = load_industry_timeseries(base_dir, scenario, industry_variable)
 
         # Create tabs for each industry
         tabs = st.tabs(industry_codes)
@@ -637,8 +642,8 @@ def main():
     st.header("Industry-to-Industry Sales Comparison")
 
     sales_data = {}
-    for scenario, scenario_path in scenarios.items():
-        sales_data[scenario] = load_industry_sales(scenario_path, seller_industry, buyer_industry)
+    for scenario in scenarios.keys():
+        sales_data[scenario] = load_industry_sales(base_dir, scenario, seller_industry, buyer_industry)
 
     scenario_stats = {}
     col_name = f"{seller_industry}_to_{buyer_industry}_sales_LCU"
