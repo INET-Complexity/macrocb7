@@ -427,6 +427,18 @@ class SyntheticWASPopulation(SyntheticPopulation):
         else:
             prop_total_by_hid = None
 
+        # FSavAb → GBP per person, max per household (must run before process_individual_data drops columns)
+        two_year_savings_by_hid: pd.Series | None = None
+        _sav = "Savings in the past two years"
+        if _sav in individuals_df.columns and "HID" in individuals_df.columns:
+            _codes = pd.to_numeric(individuals_df[_sav], errors="coerce")
+            _gbp = _codes.map(
+                lambda c: FSAVAB_BAND_TO_GBP.get(int(c), 0)
+                if pd.notna(c) and 1 <= c <= 11
+                else 0
+            )
+            two_year_savings_by_hid = individuals_df.assign(_gbp=_gbp).groupby("HID")["_gbp"].max()
+
         # Reset index to 0, 1, 2, ... so positional indices from np.flatnonzero match .iloc/.loc
         individuals_df = individuals_df.reset_index(drop=True)
 
@@ -488,15 +500,10 @@ class SyntheticWASPopulation(SyntheticPopulation):
             "Savings in the past two years": "Two-Year Savings",
         }
 
-        # Aggregate person-level FSavAb (band codes 1–11) to household, mapping bands to GBP midpoints
-        was_col = "Savings in the past two years"
-        expected_col = "Two-Year Savings"
-        if was_col in individuals_df.columns and expected_col not in households_df.columns:
-            if "HID" in individuals_df.columns and "HID" in households_df.columns:
-                codes = pd.to_numeric(individuals_df[was_col], errors="coerce")
-                gbp = codes.map(lambda c: FSAVAB_BAND_TO_GBP.get(int(c), 0) if pd.notna(c) and 1 <= c <= 11 else 0)
-                hh_savings = individuals_df.assign(_gbp=gbp).groupby("HID")["_gbp"].max()
-                households_df[expected_col] = households_df["HID"].map(hh_savings).fillna(0)
+        # Two-Year Savings from pre-aggregated FSavAb (individuals_df no longer has person-level savings here)
+        if two_year_savings_by_hid is not None and "Two-Year Savings" not in households_df.columns:
+            if "HID" in households_df.columns:
+                households_df["Two-Year Savings"] = households_df["HID"].map(two_year_savings_by_hid).fillna(0)
 
         # Apply household column mappings
         for was_col, expected_col in household_column_mapping.items():
