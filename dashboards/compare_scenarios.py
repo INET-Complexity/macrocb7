@@ -12,11 +12,11 @@ st.set_page_config(page_title="Scenario Comparison Dashboard", layout="wide", in
 # Color scheme for scenarios
 SCENARIO_COLORS = {
     "baseline": "#1f77b4",  # Blue
-    "C29_shocked": "#ff7f0e",  # Orange
-    "C29_subsidised": "#2ca02c",  # Green
+    "shocked": "#ff7f0e",  # Orange
+    "subsidised": "#2ca02c",  # Green
 }
 
-SCENARIO_LABELS = {"baseline": "Baseline", "C29_shocked": "C29 Shocked", "C29_subsidised": "C29 Subsidised"}
+SCENARIO_LABELS = {"baseline": "Baseline", "shocked": "Shocked", "subsidised": "Subsidised"}
 
 # Variable name mapping for display
 VARIABLE_DISPLAY_NAMES = {
@@ -29,6 +29,60 @@ VARIABLE_DISPLAY_NAMES = {
     "production": "Production",
     "nominal_amount_sold_in_lcu": "Total sales",
 }
+
+
+@st.cache_data
+def _discover_industry_codes_from_outputs(base_dir: str | Path, scenario_name: str, variable: str) -> list[str]:
+    """Infer available industry codes from the first industry timeseries CSV found."""
+    scenario_path = Path(base_dir) / scenario_name
+    industry_dir = scenario_path / f"mc_{scenario_name}_{variable}"
+    if not industry_dir.exists():
+        return []
+
+    # Prefer the first CSV; all runs should share the same columns.
+    csvs = sorted(industry_dir.glob(f"GBR_{variable}_{scenario_name}_*.csv"))
+    if not csvs:
+        return []
+
+    try:
+        df = pd.read_csv(csvs[0], index_col=0)
+    except Exception:
+        return []
+
+    cols = [str(c) for c in df.columns]
+    # Keep stable ordering: alphabetical, but push common "headline" industries first if present.
+    return sorted(set(cols))
+
+
+@st.cache_data
+def _discover_sales_pairs_from_outputs(base_dir: str | Path, scenario_name: str) -> list[tuple[str, str]]:
+    """
+    Infer available (seller, buyer) industry pairs from directory names:
+      mc_{scenario}_{seller}_to_{buyer}_sales
+    """
+    scenario_path = Path(base_dir) / scenario_name
+    if not scenario_path.exists():
+        return []
+
+    pairs: set[tuple[str, str]] = set()
+    prefix = f"mc_{scenario_name}_"
+    suffix = "_sales"
+    for subdir in scenario_path.iterdir():
+        if not subdir.is_dir():
+            continue
+        name = subdir.name
+        if not (name.startswith(prefix) and name.endswith(suffix)):
+            continue
+
+        middle = name[len(prefix) : -len(suffix)]  # e.g. "c28_to_a01"
+        if "_to_" not in middle:
+            continue
+        seller, buyer = middle.split("_to_", 1)
+        if not seller or not buyer:
+            continue
+        pairs.add((seller.upper(), buyer.upper()))
+
+    return sorted(pairs)
 
 
 @st.cache_data
@@ -94,7 +148,7 @@ def load_industry_timeseries(scenario_dir, variable="production"):
 
 
 @st.cache_data
-def load_industry_sales(scenario_dir, seller_industry="C25", buyer_industry="C29"):
+def load_industry_sales(scenario_dir, seller_industry="C28", buyer_industry="A01"):
     """Load all industry-to-industry sales CSV files for a scenario"""
     scenario_path = Path(scenario_dir)
     scenario_name = scenario_path.name
@@ -459,66 +513,46 @@ def main():
         selected_display = st.selectbox("Select industry variable:", industry_variable_display, index=0)
         # Get the actual variable name from the display name
         industry_variable = industry_variable_options[industry_variable_display.index(selected_display)]
-        industry_codes = st.multiselect(
-            "Select industries to compare:",
-            [
-                "A01",
-                "A03",
-                "B05",
-                "B07",
-                "B09",
-                "C10T12",
-                "C13T15",
-                "C16",
-                "C17",
-                "C19",
-                "C20",
-                "C21",
-                "C22",
-                "C23",
-                "C24",
-                "C25",
-                "C26",
-                "C27",
-                "C28",
-                "C29",
-                "C30",
-                "C31T33",
-                "D",
-                "E",
-                "F",
-                "G",
-                "H49",
-                "H50",
-                "H51",
-                "H52",
-                "H53",
-                "I",
-                "J58T60",
-                "J61",
-                "J62",
-                "K",
-                "L",
-                "M",
-                "N",
-                "O",
-                "P",
-                "Q",
-                "R_S",
-            ],
-            default=["C25", "C29"],
-        )
+        discovered_industries = _discover_industry_codes_from_outputs(base_dir, "baseline", industry_variable)
+        if discovered_industries:
+            default_inds = [c for c in ["C28", "A01"] if c in discovered_industries]
+            if not default_inds:
+                default_inds = discovered_industries[: min(2, len(discovered_industries))]
+            industry_codes = st.multiselect(
+                "Select industries to compare:",
+                discovered_industries,
+                default=default_inds,
+            )
+        else:
+            st.info(
+                "No industry time series outputs found yet for the selected variable. "
+                "Run the model or check the Base Output Directory."
+            )
+            industry_codes = []
 
         st.markdown("---")
         st.subheader("Industry-to-Industry Sales")
-        seller_industry = st.selectbox("Seller Industry:", ["C25", "C26", "C27", "C28", "C29"], index=0)
-        buyer_industry = st.selectbox("Buyer Industry:", ["C25", "C26", "C27", "C28", "C29"], index=4)
+        discovered_pairs = _discover_sales_pairs_from_outputs(base_dir, "baseline")
+        if discovered_pairs:
+            sellers = sorted({s for s, _ in discovered_pairs})
+            buyers = sorted({b for _, b in discovered_pairs})
+            default_seller = "C28" if "C28" in sellers else sellers[0]
+            default_buyer = "A01" if "A01" in buyers else buyers[0]
+            seller_industry = st.selectbox("Seller Industry:", sellers, index=sellers.index(default_seller))
+            buyer_industry = st.selectbox("Buyer Industry:", buyers, index=buyers.index(default_buyer))
+        else:
+            st.info(
+                "No industry-to-industry sales outputs found yet. "
+                "Those plots appear once your runs generate `mc_<scenario>_<seller>_to_<buyer>_sales` folders."
+            )
+            seller_industry = st.selectbox("Seller Industry:", ["A01", "C25", "C26", "C27", "C28", "C29"], index=0)
+            buyer_industry = st.selectbox("Buyer Industry:", ["A01", "C25", "C26", "C27", "C28", "C29"], index=4)
 
     # Define scenarios
     scenarios = {
         "baseline": Path(base_dir) / "baseline",
-        "C29_shocked": Path(base_dir) / "C29_shocked",
-        "C29_subsidised": Path(base_dir) / "C29_subsidised",
+        "shocked": Path(base_dir) / "shocked",
+        "subsidised": Path(base_dir) / "subsidised",
     }
 
     # Load shallow output data
