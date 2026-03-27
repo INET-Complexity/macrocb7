@@ -56,6 +56,7 @@ from macro_data.readers.population_data.compustat_firms_reader import (
     CompustatFirmsReader,
 )
 from macro_data.readers.population_data.hfcs_reader import HFCSReader
+from macro_data.readers.population_data.was_reader import WASReader
 from macro_data.readers.socioeconomic_data.structural_data_reader import (
     StructuralDataReader,
 )
@@ -95,6 +96,7 @@ class DataPaths:
     exchange_rates_path: Path
     eurostat_path: Path
     hfcs_path: Path
+    was_path: Path
     icio_paths: dict[int, Path]
     icio_pivot_paths: dict[int, Path]
     oecd_econ_path: Path
