@@ -30,7 +30,8 @@ def residential_buildings_from_data(measure_path='dev/data/CCC_raw_data_measure_
 
 def wide_energy(df):
     energy = df.loc[(df['variable'].str.startswith(('Energy: gross demand', 'Energy: final demand')))
-                    & (df['SIC']!='Other')].copy()
+                    & (df['industry_code']!='Other'),
+                    ['industry_code', 'year', 'scenario', 'variable', 'value']].copy()
     
     # Rename energy types
     energy['Energy'] = energy['variable'].replace({
@@ -51,9 +52,9 @@ def wide_energy(df):
         regex=True)
     
     # Aggregate by types & pivot to wide format
-    energySIC = energy.groupby(['SIC', 'year', 'Energy','scenario']
+    energySIC = energy.groupby(['industry_code', 'year', 'Energy','scenario']
                                ).sum('value').reset_index().pivot_table(
-                                   index=['SIC', 'year', 'scenario'],
+                                   index=['industry_code', 'year', 'scenario'],
                                    columns="Energy",
                                    values="value")
     # Aggregate types into useful combos
@@ -72,23 +73,23 @@ def wide_energy(df):
 
 def wide_costs(df, cost_col = 'Cost: additional capital expenditure annualised (adjusted)'):
     costs = df.loc[(df['variable']==cost_col)
-                    & (df['SIC']!='Other')
+                    & (df['industry_code']!='Other')
                     & (df['scenario']=='Balanced Pathway')].copy()
-    CAPEX = costs.groupby(['SIC', 'year', 'variable']).sum('value').reset_index().pivot(
-        index=["SIC", "year"], 
+    CAPEX = costs.groupby(['industry_code', 'year', 'variable']).sum('value').reset_index().pivot(
+        index=['industry_code', "year"], 
         columns="variable", values="value"
         ).reset_index()
-    CAPEX = CAPEX.rename(columns={cost_col:'CAPEX'})
+    CAPEX = CAPEX.rename(columns={cost_col:'extra_capex_pounds'})
     return CAPEX
 
-def process_ccc(sector_path = 'dev/data/raw_data/CCC_sector', 
-                subsector_path = 'dev/data/raw_data/CCC_subsector', 
+def process_ccc(sector_path = 'dev/data/raw_data/CCC/CCC_sector.csv', 
+                subsector_path = 'dev/data/raw_data/CCC/CCC_subsector.csv', 
                 residential_buildings_split = simple_hh_split):
 
     ccc_sector = pd.read_csv(sector_path, 
                             encoding='latin1', 
                             usecols=["sector", "year", "variable", "scenario", "value"])
-    ccc_sector['SIC'] = ccc_sector['sector'].replace({'Agriculture':'A01',
+    ccc_sector['industry_code'] = ccc_sector['sector'].replace({'Agriculture':'A01',
                                                       'Aviation':'H51',
                                                       'Electricity supply':'D',
                                                       'Engineered removals': 'Other',
@@ -107,7 +108,7 @@ def process_ccc(sector_path = 'dev/data/raw_data/CCC_sector',
                                 usecols=["sector", "subsector", "year", "variable", "scenario", "value"])
 
     industry_subsector = ccc_subsector.loc[ccc_subsector['sector']=='Industry'].copy()
-    industry_subsector['SIC'] = industry_subsector['subsector'].replace({
+    industry_subsector['industry_code'] = industry_subsector['subsector'].replace({
         'Food and drink': 'C10T12',
         'Paper': 'C17',
         'Chemicals': 'C20',
@@ -120,14 +121,14 @@ def process_ccc(sector_path = 'dev/data/raw_data/CCC_sector',
         'Other industry':'Other',})
 
     fuel_subsector = ccc_subsector.loc[ccc_subsector['sector']=='Fuel supply'].copy()
-    fuel_subsector['SIC'] = fuel_subsector['subsector'].replace({
+    fuel_subsector['industry_code'] = fuel_subsector['subsector'].replace({
         'Fossil fuel supply': 'C19',
         'Bioenergy supply': 'Other', 
         'Low-carbon hydrogen supply': 'Other',
         'Synthetic fuels': 'Other',})
 
     landuse_subsector = ccc_subsector.loc[ccc_subsector['sector']=='Land use'].copy()
-    landuse_subsector['SIC'] = landuse_subsector['subsector'].replace({
+    landuse_subsector['industry_code'] = landuse_subsector['subsector'].replace({
         'Forestry':'C19',
         'Bioenergy crops': 'Other',
         'Cropland': 'Other',
@@ -140,13 +141,11 @@ def process_ccc(sector_path = 'dev/data/raw_data/CCC_sector',
 
     ################## FIRMS ###################
 
-    firms_energy = wide_energy(CCC_sector_subsector.loc[
-        ~CCC_sector_subsector['SIC'].isin(['Industry', 'Fuel Supply', 'Land use', 
-                                           'Other', 'Residential buildings']),
-        ['SIC', 'year', 'scenario', 'variable', 'value']])
+    firms_energy = wide_energy(CCC_sector_subsector.loc[~CCC_sector_subsector['industry_code'].isin(['Industry', 'Fuel Supply', 'Land use', 
+                                                                                                     'Other', 'Residential buildings'])])
 
-    sector_costs = wide_costs(ccc_sector.loc[ccc_sector['SIC']!='Residential buildings']
-                            ).pivot(index=['year'], columns='SIC', values='CAPEX')
+    sector_costs = wide_costs(ccc_sector.loc[ccc_sector['industry_code']!='Residential buildings']
+                            ).pivot(index=['year'], columns='industry_code', values='extra_capex_pounds')
 
     subsector_data = {'Industry': industry_subsector, 
                     'Fuel supply': fuel_subsector,
@@ -155,7 +154,7 @@ def process_ccc(sector_path = 'dev/data/raw_data/CCC_sector',
     for sector in subsector_data.keys():
         subsector_costs = wide_costs(subsector_data[sector],
                                 cost_col='Cost: additional capital expenditure (unadjusted)'
-                                ).pivot(index=['year'], columns='SIC', values='CAPEX')
+                                ).pivot(index=['year'], columns='industry_code', values='extra_capex_pounds')
         
         subsector_costs['Total'] = subsector_costs.sum(axis=1)
         for col in [col for col in subsector_costs.columns if col!='Total']:
@@ -164,28 +163,28 @@ def process_ccc(sector_path = 'dev/data/raw_data/CCC_sector',
 
     firms_CAPEX = sector_costs.reset_index().melt(id_vars='year',
                                             value_vars=sector_costs.columns, 
-                                            var_name='SIC',
-                                            value_name='CAPEX')
-
+                                            var_name='industry_code',
+                                            value_name='extra_capex_pounds')
+    firms_CAPEX['extra_capex_pounds'] *= 1000000
+    
     ################ HOUSEHOLDS ################
 
-    residential_buildings_split = pd.DataFrame({'year':[*range(2025,2051)], 
-                                                'D': [0.6]*7+[1]*19,
-                                                'F': [0.4]*7+[0]*19}).set_index('year')
+    households = ccc_sector.loc[ccc_sector['industry_code']=='Residential buildings']
 
-    households = ccc_sector.loc[ccc_sector['SIC']=='Residential buildings'][
-        ['year','variable','scenario','value']].set_index('year').merge(
+    households_energy = wide_energy(households).drop('industry_code',axis=1)
+
+    households_split = households[['year','variable','scenario','value']].set_index('year').merge(
             residential_buildings_split, on='year', how='left').reset_index()
 
     for col in residential_buildings_split.columns:
-        households[col] = households['value'] * households[col]
-    households.drop(['value'],axis=1,inplace=True)
+        households_split[col] = households_split['value'] * households_split[col]
+    households_split.drop(['value'],axis=1,inplace=True)
 
-    householdsSIC = households.melt(id_vars=['year','scenario','variable'], 
+    households_split = households_split.melt(id_vars=['year','scenario','variable'], 
                                     value_vars = [*residential_buildings_split.columns], 
-                                    var_name='SIC').reset_index()
+                                    var_name='industry_code').reset_index()
 
-    households_energy = wide_energy(householdsSIC)
-    households_CAPEX = wide_costs(householdsSIC)
+    households_CAPEX = wide_costs(households_split)
+    households_CAPEX['extra_capex_pounds'] *= 1000000
 
     return firms_CAPEX, firms_energy, households_CAPEX, households_energy
