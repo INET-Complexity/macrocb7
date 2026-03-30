@@ -472,23 +472,15 @@ def main():
         return str(val)
 
     with st.sidebar:
-        st.header("Configuration")
-
-        # Folder configuration.
-        # Each scenario folder is optional and independent (no fallback to baseline).
-        # `base_dir` remains supported as an *optional* convenience fallback.
-        base_dir_default = _get_query_param("base_dir") or ""
-        base_dir = st.text_input("Base Output Directory (optional fallback)", value=base_dir_default)
-        use_base_dir_for_missing = st.checkbox("Use Base Output Directory for missing scenario folders", value=False)
+        st.header("Scenario folders")
 
         baseline_dir_default = _get_query_param("baseline_dir") or ""
         shocked_dir_default = _get_query_param("shocked_dir") or ""
         subsidised_dir_default = _get_query_param("subsidised_dir") or ""
 
-        st.subheader("Scenario Output Folders")
         baseline_dir = st.text_input("Baseline folder", value=baseline_dir_default)
-        shocked_dir = st.text_input("Shocked folder (optional)", value=shocked_dir_default)
-        subsidised_dir = st.text_input("Subsidised folder (optional)", value=subsidised_dir_default)
+        shocked_dir = st.text_input("Shocked folder", value=shocked_dir_default)
+        subsidised_dir = st.text_input("Subsidised folder", value=subsidised_dir_default)
 
         def _norm_dir(s: str) -> str | None:
             s2 = s.strip()
@@ -499,15 +491,9 @@ def main():
             "shocked": _norm_dir(shocked_dir),
             "subsidised": _norm_dir(subsidised_dir),
         }
-        base_dir_norm = _norm_dir(base_dir)
         scenario_dirs: dict[str, str | None] = {}
         for k, v in scenario_dirs_raw.items():
-            if v is not None:
-                scenario_dirs[k] = v
-            elif use_base_dir_for_missing and base_dir_norm is not None:
-                scenario_dirs[k] = base_dir_norm
-            else:
-                scenario_dirs[k] = None
+            scenario_dirs[k] = v
 
         scenario_ids_csv = st.text_input("Scenario File IDs", value="baseline,shocked,subsidised")
         scenario_ids = [s.strip() for s in scenario_ids_csv.split(",") if s.strip()]
@@ -517,8 +503,7 @@ def main():
         active_scenario_ids = [sid for sid in scenario_ids if scenario_dirs.get(sid)]
         if not active_scenario_ids:
             st.warning(
-                "No scenario folders are configured. Provide at least one scenario folder "
-                "(baseline/shocked/subsidised) or enable the base directory fallback."
+                "No scenario folders are configured. Provide at least one scenario folder path."
             )
 
         st.markdown("---")
