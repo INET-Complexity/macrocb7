@@ -47,12 +47,13 @@ def create_firm_capex_shock_hook(
             f"Found: {list(df.columns)}"
         )
 
-    # Keep only positive shocks.
+    # Load shocks. Positive values increase CAPEX; negative values reduce it.
     df = df[["industry_code", "extra_capex_pounds", "year"]].copy()
     df["industry_code"] = df["industry_code"].astype(str)
     df["year"] = df["year"].astype(int)
     df["extra_capex_pounds"] = pd.to_numeric(df["extra_capex_pounds"], errors="coerce").fillna(0.0).astype(float)
-    df = df[df["extra_capex_pounds"] > 0.0]
+    # Drop exact zeros (no-op rows).
+    df = df[df["extra_capex_pounds"] != 0.0]
 
     # Check for duplicate (year, industry_code) rows.
     duplicate_mask = df.duplicated(subset=["year", "industry_code"], keep=False)
@@ -145,10 +146,10 @@ def create_firm_capex_shock_hook(
                 )
                 continue
 
-            # Calculate the quarterly amount.
+            # Calculate the quarterly amount (can be negative to reduce CAPEX).
             quarterly_amount = annual_amount / 4.0
-            # Check that the quarterly amount is positive.
-            if quarterly_amount <= 0.0:
+            # Skip exact zeros (no-op).
+            if quarterly_amount == 0.0:
                 continue
 
             # Allocate the extra CAPEX across firms (production-weighted allocation).
@@ -190,7 +191,7 @@ def create_firm_capex_shock_hook(
             for i, firm_idx in enumerate(target_firm_indices):
                 additional_depreciation[firm_idx] += additional_per_firm_scalar[i] * relative_shares
 
-            if subsidised:
+            if subsidised and quarterly_amount > 0.0:
                 # Subsidy equals the firm share of the extra CAPEX applied in this quarter.
                 # Each firm belongs to exactly one industry, so shares won't overlap across industries.
                 subsidy_per_firm[target_firm_indices] += firm_shares * quarterly_amount
