@@ -80,6 +80,35 @@ def _discover_sales_pairs_from_outputs(base_dir: str | Path, scenario_id: str) -
     return sorted(pairs)
 
 
+def _pick_reference_scenario_for_discovery(
+    base_dir: str | Path,
+    scenario_ids: list[str],
+    *,
+    variable: str | None = None,
+    for_sales_pairs: bool = False,
+) -> str | None:
+    """
+    Pick the first scenario_id that actually has discoverable outputs in base_dir.
+
+    This prevents the UI from appearing "empty" when the user lists multiple scenario IDs
+    but only a subset of them have output files on disk.
+    """
+    if not scenario_ids:
+        return None
+
+    for scenario_id in scenario_ids:
+        if for_sales_pairs:
+            if _discover_sales_pairs_from_outputs(base_dir, scenario_id):
+                return scenario_id
+        else:
+            if variable is None:
+                continue
+            if _discover_industry_codes_from_outputs(base_dir, scenario_id, variable):
+                return scenario_id
+
+    return scenario_ids[0]
+
+
 @st.cache_data
 def load_shallow_output(base_dir, scenario_id):
     """Load shallow output CSV files for a scenario ID from a single output folder."""
@@ -520,8 +549,14 @@ def main():
         selected_display = st.selectbox("Select industry variable:", industry_variable_display, index=0)
         # Get the actual variable name from the display name
         industry_variable = industry_variable_options[industry_variable_display.index(selected_display)]
-        reference_scenario = scenario_ids[0]
-        discovered_industries = _discover_industry_codes_from_outputs(base_dir, reference_scenario, industry_variable)
+        reference_scenario = _pick_reference_scenario_for_discovery(
+            base_dir, scenario_ids, variable=industry_variable, for_sales_pairs=False
+        )
+        discovered_industries = (
+            _discover_industry_codes_from_outputs(base_dir, reference_scenario, industry_variable)
+            if reference_scenario is not None
+            else []
+        )
         if discovered_industries:
             default_inds = [c for c in ["C28", "A01"] if c in discovered_industries]
             if not default_inds:
@@ -540,7 +575,14 @@ def main():
 
         st.markdown("---")
         st.subheader("Industry-to-Industry Sales")
-        discovered_pairs = _discover_sales_pairs_from_outputs(base_dir, reference_scenario)
+        reference_scenario_for_sales = _pick_reference_scenario_for_discovery(
+            base_dir, scenario_ids, for_sales_pairs=True
+        )
+        discovered_pairs = (
+            _discover_sales_pairs_from_outputs(base_dir, reference_scenario_for_sales)
+            if reference_scenario_for_sales is not None
+            else []
+        )
         if discovered_pairs:
             sellers = sorted({s for s, _ in discovered_pairs})
             buyers = sorted({b for _, b in discovered_pairs})
