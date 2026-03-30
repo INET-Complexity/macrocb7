@@ -749,12 +749,13 @@ def test_firms_energy_transition_hook(datawrapper, tmp_path):
 
     year = int(simulation.timestep.year)
     extra_factor = 1.5
+    schedule_path = tmp_path / "electricity_multiplier.csv"
+    pd.DataFrame([{"year": year, "electricity_multiplier": extra_factor}]).to_csv(schedule_path, index=False)
 
     hook = create_firms_energy_transition_hook(
         country_code="FRA",
+        csv_path=schedule_path,
         target_industries=target_industries,
-        shock_years={year},
-        extra_factor=extra_factor,
     )
     simulation.prehooks.append(hook)
 
@@ -777,7 +778,7 @@ def test_firms_energy_transition_hook(datawrapper, tmp_path):
     firm_industry_idx = firms.states["Industry"]
     target_firms_mask = np.isin(firm_industry_idx, np.array(target_indices, dtype=firm_industry_idx.dtype))
 
-    # Target firms in shock year: existing (1.2) * extra factor (1.5)
+    # Target firms in intervention year: existing (1.2) * schedule factor (1.5)
     assert np.allclose(multipliers[target_firms_mask, d_idx], 1.2 * extra_factor)
     # Non-target firms: unchanged (still 1.2)
     assert np.allclose(multipliers[~target_firms_mask, d_idx], 1.2)
