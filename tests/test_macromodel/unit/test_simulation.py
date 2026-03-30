@@ -746,13 +746,13 @@ def test_firms_energy_transition_hook(datawrapper, tmp_path):
     assert target_industries, "Expected to find at least one target industry"
 
     year = int(simulation.timestep.year)
-    schedule_path = tmp_path / "electricity_multiplier.csv"
-    pd.DataFrame([{"year": year, "electricity_multiplier": 1.5}]).to_csv(schedule_path, index=False)
+    extra_factor = 1.5
 
     hook = create_firms_energy_transition_hook(
         country_code="FRA",
-        csv_path=schedule_path,
         target_industries=target_industries,
+        shock_years={year},
+        extra_factor=extra_factor,
     )
     simulation.prehooks.append(hook)
 
@@ -775,10 +775,16 @@ def test_firms_energy_transition_hook(datawrapper, tmp_path):
     firm_industry_idx = firms.states["Industry"]
     target_firms_mask = np.isin(firm_industry_idx, np.array(target_indices, dtype=firm_industry_idx.dtype))
 
-    # Target firms: existing (1.2) * electricity multiplier (1.5)
-    assert np.allclose(multipliers[target_firms_mask, d_idx], 1.2 * 1.5)
+    # Target firms in shock year: existing (1.2) * extra factor (1.5)
+    assert np.allclose(multipliers[target_firms_mask, d_idx], 1.2 * extra_factor)
     # Non-target firms: unchanged (still 1.2)
     assert np.allclose(multipliers[~target_firms_mask, d_idx], 1.2)
+
+    # Running the prehook again should not compound: it should always start from original.
+    simulation.run_prehooks(t=1, year=simulation.timestep.year, month=simulation.timestep.month)
+    multipliers_2 = firms.states.get("intermediate_tech_multipliers")
+    assert np.allclose(multipliers_2[target_firms_mask, d_idx], 1.2 * extra_factor)
+    assert np.allclose(multipliers_2[~target_firms_mask, d_idx], 1.2)
 
 
 def test_heterogeneous_investment_effectiveness(datawrapper):

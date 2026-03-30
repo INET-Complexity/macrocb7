@@ -1,13 +1,19 @@
 """Firms energy transition pre-hook.
 
-This pre-hook reads a yearly schedule of electricity multipliers and applies them
-to the intermediate input technical coefficients for a set of target industries,
-specifically for the electricity sector "D", *in addition to* any existing
-`intermediate_tech_multipliers`.
+This pre-hook applies a **temporary** shock-year adjustment to intermediate input
+technical multipliers for electricity inputs (sector "D") for a set of target
+industries.
 
-Safe-to-call-every-quarter property:
-The hook tracks the last electricity factor applied per firm and only applies the
-ratio needed to reach the desired factor at the current timestep (no compounding).
+Behavior:
+- If current year is a shock year: for firms in target industries, multiply the
+  electricity-input multiplier by an extra factor.
+- If not a shock year: use the original multiplier (no extra factor applied).
+
+No-compounding / no-persistence property:
+The hook stores only the *last applied extra factor* per firm so it can undo the
+previous timestep's shock before (re-)applying the current timestep's factor.
+This ensures the applied multiplier always derives from the original at the start
+of the timestep.
 """
 
 import logging
@@ -22,46 +28,32 @@ from macromodel.simulation import Simulation
 
 def create_firms_energy_transition_hook(
     country_code: str,
-    csv_path: Union[str, Path],
     target_industries: list[str],
+    shock_years: set[int] | list[int] | tuple[int, ...],
+    extra_factor: float,
     electricity_sector_code: str = "D",
-    applied_factor_state_key: str = "firms_energy_transition_applied_electricity_factor",
+    applied_factor_state_key: str = "firms_energy_transition_last_applied_extra_factor",
 ) -> Callable[[Simulation, int, int, int], None]:
     """Create the firms energy transition pre-hook.
 
     Args:
         country_code: Country code present in the simulation (e.g. "FRA").
-        csv_path: Path to a CSV with columns ["year", "electricity_multiplier"].
         target_industries: List of industry codes to apply the multiplier to
             (e.g. ["C25", "C26", "C27"]).
+        shock_years: Years in which the shock is active.
+        extra_factor: Extra factor applied to electricity inputs for target-industry firms
+            in shock years. Use 1.0 for no effect.
         electricity_sector_code: Industry code representing electricity inputs. Defaults to "D".
-        applied_factor_state_key: Internal key used to store the last-applied electricity
-            factor per firm.
+        applied_factor_state_key: Internal key used to store the last-applied extra factor
+            per firm so the previous timestep's effect can be undone.
     """
-    path = Path(csv_path)
-    if not path.exists():
-        raise FileNotFoundError(f"Firms energy transition hook: CSV file not found: {path}")
-
-    df = pd.read_csv(path)
-    required = ["year", "electricity_multiplier"]
-    missing = [c for c in required if c not in df.columns]
-    if missing:
+    shock_years_set = set(int(y) for y in shock_years)
+    extra_factor = float(extra_factor)
+    if not np.isfinite(extra_factor) or extra_factor <= 0.0:
         raise ValueError(
-            "Firms energy transition hook: CSV file missing required columns "
-            f"{missing}. Found columns: {list(df.columns)}"
+            "Firms energy transition hook: extra_factor must be a finite positive number. "
+            f"Got {extra_factor}."
         )
-
-    year_to_multiplier: dict[int, float] = {}
-    for _, row in df.iterrows():
-        y = int(row["year"])
-        m = float(row["electricity_multiplier"])
-        year_to_multiplier[y] = m
-
-    logging.info(
-        "Firms energy transition hook: Loaded %s yearly multipliers from %s",
-        len(year_to_multiplier),
-        path,
-    )
 
     def firms_energy_transition_hook(simulation: Simulation, t: int, year: int, month: int) -> None:
         if country_code not in simulation.countries:
@@ -97,8 +89,6 @@ def create_firms_energy_transition_hook(
         if not target_indices:
             return
 
-        desired_multiplier_for_year = float(year_to_multiplier.get(int(year), 1.0))
-
         firm_industry_idx = firms.states["Industry"]
         target_firms_mask = np.isin(firm_industry_idx, np.array(target_indices, dtype=firm_industry_idx.dtype))
         if not np.any(target_firms_mask):
@@ -115,22 +105,26 @@ def create_firms_energy_transition_hook(
             multipliers = multipliers.astype(float, copy=False)
             firms.states["intermediate_tech_multipliers"] = multipliers
 
-        applied_factor = firms.states.get(applied_factor_state_key)
-        if applied_factor is None or np.shape(applied_factor) != (n_firms,):
-            applied_factor = np.ones((n_firms,), dtype=float)
-            firms.states[applied_factor_state_key] = applied_factor
-        elif not np.issubdtype(np.asarray(applied_factor).dtype, np.floating):
-            applied_factor = np.asarray(applied_factor, dtype=float)
-            firms.states[applied_factor_state_key] = applied_factor
+        last_applied = firms.states.get(applied_factor_state_key)
+        if last_applied is None or np.shape(last_applied) != (n_firms,):
+            last_applied = np.ones((n_firms,), dtype=float)
+            firms.states[applied_factor_state_key] = last_applied
+        elif not np.issubdtype(np.asarray(last_applied).dtype, np.floating):
+            last_applied = np.asarray(last_applied, dtype=float)
+            firms.states[applied_factor_state_key] = last_applied
 
-        desired_factor = np.ones((n_firms,), dtype=float)
-        desired_factor[target_firms_mask] = desired_multiplier_for_year
+        # Undo previous timestep's extra factor so we start from the original multiplier.
+        safe_prev = np.where(last_applied == 0.0, 1.0, last_applied)
+        multipliers[:, electricity_idx] /= safe_prev
 
-        safe_prev = np.where(applied_factor == 0.0, 1.0, applied_factor)
-        ratio = desired_factor / safe_prev
+        # Apply current timestep's extra factor only if we're in a shock year.
+        is_shock_year = int(year) in shock_years_set
+        desired = np.ones((n_firms,), dtype=float)
+        if is_shock_year:
+            desired[target_firms_mask] = extra_factor
 
-        multipliers[:, electricity_idx] *= ratio
-        applied_factor[:] = desired_factor
+        multipliers[:, electricity_idx] *= desired
+        last_applied[:] = desired
 
     return firms_energy_transition_hook
 
