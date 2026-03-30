@@ -7,8 +7,8 @@ with a Simulation object to perform interventions at specific timesteps.
 from macromodel.utils.prehooks.capital_depreciation_subsidy import (
     create_capital_depreciation_subsidy_hook,
 )
-from macromodel.utils.prehooks.firm_capex_shock import create_firm_capex_shock_hook
 from macromodel.utils.prehooks.cons_weights_shock import create_cons_weights_shock_hook
+from macromodel.utils.prehooks.firm_capex_shock import create_firm_capex_shock_hook
 from macromodel.utils.prehooks.productivity_subsidy import (
     create_productivity_subsidy_hook,
 )
