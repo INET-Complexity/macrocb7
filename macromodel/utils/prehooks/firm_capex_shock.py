@@ -43,8 +43,7 @@ def create_firm_capex_shock_hook(
     missing = required_columns - set(df.columns)
     if missing:
         raise ValueError(
-            f"Firm capex shock hook: CSV is missing required columns: {sorted(missing)}. "
-            f"Found: {list(df.columns)}"
+            f"Firm capex shock hook: CSV is missing required columns: {sorted(missing)}. " f"Found: {list(df.columns)}"
         )
 
     # Load shocks. Positive values increase CAPEX; negative values reduce it.
@@ -61,15 +60,13 @@ def create_firm_capex_shock_hook(
         duplicate_rows = df.loc[duplicate_mask, ["year", "industry_code"]].drop_duplicates()
         duplicate_pairs = [f"({int(r.year)}, {r.industry_code})" for r in duplicate_rows.itertuples(index=False)]
         raise ValueError(
-            "Firm capex shock hook: duplicate (year, industry_code) rows found in CSV: "
-            + ", ".join(duplicate_pairs)
+            "Firm capex shock hook: duplicate (year, industry_code) rows found in CSV: " + ", ".join(duplicate_pairs)
         )
     df = df.sort_values(["year", "industry_code"])
 
     # Create a lookup map: (year, industry_code) -> amount of extra capex (in pounds)
     annual_schedule = {
-        (int(row.year), str(row.industry_code)): float(row.extra_capex_pounds)
-        for row in df.itertuples(index=False)
+        (int(row.year), str(row.industry_code)): float(row.extra_capex_pounds) for row in df.itertuples(index=False)
     }
 
     # Define the months that start a quarter.
@@ -245,8 +242,7 @@ def create_firm_capex_shock_hook(
             firms.ts.override_current("deposits", current_deposits)
 
             logging.info(
-                "Firm capex shock hook: Provided CAPEX share subsidy of %0.2f to %d firm(s) "
-                "at %s %d-%02d.",
+                "Firm capex shock hook: Provided CAPEX share subsidy of %0.2f to %d firm(s) " "at %s %d-%02d.",
                 total_subsidy,
                 n_target_firms,
                 country_code,
@@ -256,4 +252,3 @@ def create_firm_capex_shock_hook(
             country.central_government.ts.debt[-1] += total_subsidy
 
     return hook
-

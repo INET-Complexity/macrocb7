@@ -502,9 +502,7 @@ def main():
 
         active_scenario_ids = [sid for sid in scenario_ids if scenario_dirs.get(sid)]
         if not active_scenario_ids:
-            st.warning(
-                "No scenario folders are configured. Provide at least one scenario folder path."
-            )
+            st.warning("No scenario folders are configured. Provide at least one scenario folder path.")
 
         st.markdown("---")
         st.subheader("Display Options")
@@ -584,7 +582,9 @@ def main():
         if reference_scenario is None and active_scenario_ids:
             reference_scenario = active_scenario_ids[0]
         discovered_industries = (
-            _discover_industry_codes_from_outputs(scenario_dirs.get(reference_scenario) or "", reference_scenario, industry_variable)
+            _discover_industry_codes_from_outputs(
+                scenario_dirs.get(reference_scenario) or "", reference_scenario, industry_variable
+            )
             if reference_scenario is not None
             else []
         )
@@ -615,7 +615,9 @@ def main():
         if reference_scenario_for_sales is None and active_scenario_ids:
             reference_scenario_for_sales = active_scenario_ids[0]
         discovered_pairs = (
-            _discover_sales_pairs_from_outputs(scenario_dirs.get(reference_scenario_for_sales) or "", reference_scenario_for_sales)
+            _discover_sales_pairs_from_outputs(
+                scenario_dirs.get(reference_scenario_for_sales) or "", reference_scenario_for_sales
+            )
             if reference_scenario_for_sales is not None
             else []
         )
