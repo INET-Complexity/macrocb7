@@ -3,11 +3,13 @@ from copy import deepcopy
 from pathlib import Path
 
 import numpy as np
+import pandas as pd
 import pytest
 
 from macro_data.configuration.countries import Country as CountryName
 from macromodel.configurations import CountryConfiguration, SimulationConfiguration
 from macromodel.simulation import Simulation, check_compatibility
+from macromodel.utils.prehooks import create_firms_energy_transition_hook
 
 
 @pytest.mark.parametrize("seed", [0, 100, 150, 200, 145])
@@ -727,6 +729,58 @@ def test_prehooks(datawrapper):
         assert isinstance(year, int), "Year should be an integer"
         assert isinstance(month, int), "Month should be an integer"
         assert 1 <= month <= 12, f"Month should be between 1 and 12, got {month}"
+
+
+def test_firms_energy_transition_hook(datawrapper, tmp_path):
+    configuration = SimulationConfiguration(country_configurations={"FRA": CountryConfiguration()})
+    configuration.seed = 0
+    simulation = Simulation.from_datawrapper(datawrapper=datawrapper, simulation_configuration=configuration)
+
+    firms = simulation.countries["FRA"].firms
+    industries = firms.industries
+    assert "D" in industries, "Expected electricity sector 'D' to be present"
+
+    # Choose a few manufacturing industries if they exist; otherwise pick any non-D industry.
+    preferred = ["C25", "C26", "C27"]
+    target_industries = [c for c in preferred if c in industries]
+    if not target_industries:
+        target_industries = [c for c in industries if c != "D"][:2]
+    assert target_industries, "Expected to find at least one target industry"
+
+    year = int(simulation.timestep.year)
+    schedule_path = tmp_path / "electricity_multiplier.csv"
+    pd.DataFrame([{"year": year, "electricity_multiplier": 1.5}]).to_csv(schedule_path, index=False)
+
+    hook = create_firms_energy_transition_hook(
+        country_code="FRA",
+        csv_path=schedule_path,
+        target_industries=target_industries,
+    )
+    simulation.prehooks.append(hook)
+
+    # Seed existing intermediate tech multipliers to ensure the hook applies *in addition* to them.
+    n_firms = len(firms.states["Industry"])
+    n_industries = len(industries)
+    existing = np.ones((n_firms, n_industries), dtype=float)
+    d_idx = industries.index("D")
+    existing[:, d_idx] = 1.2
+    firms.states["intermediate_tech_multipliers"] = existing.copy()
+
+    # Run only prehooks (avoid full iteration side-effects).
+    simulation.run_prehooks(t=0, year=simulation.timestep.year, month=simulation.timestep.month)
+
+    multipliers = firms.states.get("intermediate_tech_multipliers")
+    assert multipliers is not None, "Expected intermediate tech multipliers to be created"
+    assert multipliers.shape == (len(firms.states["Industry"]), len(industries))
+
+    target_indices = [industries.index(c) for c in target_industries]
+    firm_industry_idx = firms.states["Industry"]
+    target_firms_mask = np.isin(firm_industry_idx, np.array(target_indices, dtype=firm_industry_idx.dtype))
+
+    # Target firms: existing (1.2) * electricity multiplier (1.5)
+    assert np.allclose(multipliers[target_firms_mask, d_idx], 1.2 * 1.5)
+    # Non-target firms: unchanged (still 1.2)
+    assert np.allclose(multipliers[~target_firms_mask, d_idx], 1.2)
 
 
 def test_heterogeneous_investment_effectiveness(datawrapper):
