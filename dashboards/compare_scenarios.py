@@ -474,12 +474,52 @@ def main():
     with st.sidebar:
         st.header("Configuration")
 
-        base_dir_default = _get_query_param("base_dir") or "dev/output"
-        base_dir = st.text_input("Base Output Directory", value=base_dir_default)
+        # Folder configuration.
+        # Each scenario folder is optional and independent (no fallback to baseline).
+        # `base_dir` remains supported as an *optional* convenience fallback.
+        base_dir_default = _get_query_param("base_dir") or ""
+        base_dir = st.text_input("Base Output Directory (optional fallback)", value=base_dir_default)
+        use_base_dir_for_missing = st.checkbox("Use Base Output Directory for missing scenario folders", value=False)
+
+        baseline_dir_default = _get_query_param("baseline_dir") or ""
+        shocked_dir_default = _get_query_param("shocked_dir") or ""
+        subsidised_dir_default = _get_query_param("subsidised_dir") or ""
+
+        st.subheader("Scenario Output Folders")
+        baseline_dir = st.text_input("Baseline folder", value=baseline_dir_default)
+        shocked_dir = st.text_input("Shocked folder (optional)", value=shocked_dir_default)
+        subsidised_dir = st.text_input("Subsidised folder (optional)", value=subsidised_dir_default)
+
+        def _norm_dir(s: str) -> str | None:
+            s2 = s.strip()
+            return s2 if s2 else None
+
+        scenario_dirs_raw: dict[str, str | None] = {
+            "baseline": _norm_dir(baseline_dir),
+            "shocked": _norm_dir(shocked_dir),
+            "subsidised": _norm_dir(subsidised_dir),
+        }
+        base_dir_norm = _norm_dir(base_dir)
+        scenario_dirs: dict[str, str | None] = {}
+        for k, v in scenario_dirs_raw.items():
+            if v is not None:
+                scenario_dirs[k] = v
+            elif use_base_dir_for_missing and base_dir_norm is not None:
+                scenario_dirs[k] = base_dir_norm
+            else:
+                scenario_dirs[k] = None
+
         scenario_ids_csv = st.text_input("Scenario File IDs", value="baseline,shocked,subsidised")
         scenario_ids = [s.strip() for s in scenario_ids_csv.split(",") if s.strip()]
         if not scenario_ids:
             scenario_ids = ["baseline", "shocked", "subsidised"]
+
+        active_scenario_ids = [sid for sid in scenario_ids if scenario_dirs.get(sid)]
+        if not active_scenario_ids:
+            st.warning(
+                "No scenario folders are configured. Provide at least one scenario folder "
+                "(baseline/shocked/subsidised) or enable the base directory fallback."
+            )
 
         st.markdown("---")
         st.subheader("Display Options")
@@ -549,11 +589,17 @@ def main():
         selected_display = st.selectbox("Select industry variable:", industry_variable_display, index=0)
         # Get the actual variable name from the display name
         industry_variable = industry_variable_options[industry_variable_display.index(selected_display)]
-        reference_scenario = _pick_reference_scenario_for_discovery(
-            base_dir, scenario_ids, variable=industry_variable, for_sales_pairs=False
-        )
+        # Pick a scenario that has outputs in its configured folder (prevents empty dropdowns).
+        reference_scenario = None
+        for sid in active_scenario_ids:
+            d = scenario_dirs.get(sid)
+            if d and _discover_industry_codes_from_outputs(d, sid, industry_variable):
+                reference_scenario = sid
+                break
+        if reference_scenario is None and active_scenario_ids:
+            reference_scenario = active_scenario_ids[0]
         discovered_industries = (
-            _discover_industry_codes_from_outputs(base_dir, reference_scenario, industry_variable)
+            _discover_industry_codes_from_outputs(scenario_dirs.get(reference_scenario) or "", reference_scenario, industry_variable)
             if reference_scenario is not None
             else []
         )
@@ -575,11 +621,16 @@ def main():
 
         st.markdown("---")
         st.subheader("Industry-to-Industry Sales")
-        reference_scenario_for_sales = _pick_reference_scenario_for_discovery(
-            base_dir, scenario_ids, for_sales_pairs=True
-        )
+        reference_scenario_for_sales = None
+        for sid in active_scenario_ids:
+            d = scenario_dirs.get(sid)
+            if d and _discover_sales_pairs_from_outputs(d, sid):
+                reference_scenario_for_sales = sid
+                break
+        if reference_scenario_for_sales is None and active_scenario_ids:
+            reference_scenario_for_sales = active_scenario_ids[0]
         discovered_pairs = (
-            _discover_sales_pairs_from_outputs(base_dir, reference_scenario_for_sales)
+            _discover_sales_pairs_from_outputs(scenario_dirs.get(reference_scenario_for_sales) or "", reference_scenario_for_sales)
             if reference_scenario_for_sales is not None
             else []
         )
@@ -599,8 +650,8 @@ def main():
             seller_industry = st.selectbox("Seller Industry:", ["A01", "C25", "C26", "C27", "C28", "C29"], index=0)
             buyer_industry = st.selectbox("Buyer Industry:", ["A01", "C25", "C26", "C27", "C28", "C29"], index=4)
 
-    # Define scenarios by file IDs (all loaded from one output folder)
-    scenarios = {scenario_id: scenario_id for scenario_id in scenario_ids}
+    # Define scenarios by file IDs (only include scenarios with a configured folder)
+    scenarios = {scenario_id: scenario_id for scenario_id in scenario_ids if scenario_dirs.get(scenario_id)}
 
     # Load shallow output data
     st.header("Shallow Output Variables Comparison")
@@ -608,7 +659,7 @@ def main():
     if shallow_vars:
         shallow_data = {}
         for scenario in scenarios.keys():
-            shallow_data[scenario] = load_shallow_output(base_dir, scenario)
+            shallow_data[scenario] = load_shallow_output(scenario_dirs.get(scenario) or "", scenario)
 
         # Create tabs for each variable
         tabs = st.tabs(shallow_vars)
@@ -646,7 +697,9 @@ def main():
     if industry_codes:
         industry_data = {}
         for scenario in scenarios.keys():
-            industry_data[scenario] = load_industry_timeseries(base_dir, scenario, industry_variable)
+            industry_data[scenario] = load_industry_timeseries(
+                scenario_dirs.get(scenario) or "", scenario, industry_variable
+            )
 
         # Create tabs for each industry
         tabs = st.tabs(industry_codes)
@@ -685,7 +738,9 @@ def main():
 
     sales_data = {}
     for scenario in scenarios.keys():
-        sales_data[scenario] = load_industry_sales(base_dir, scenario, seller_industry, buyer_industry)
+        sales_data[scenario] = load_industry_sales(
+            scenario_dirs.get(scenario) or "", scenario, seller_industry, buyer_industry
+        )
 
     scenario_stats = {}
     col_name = f"{seller_industry}_to_{buyer_industry}_sales_LCU"
