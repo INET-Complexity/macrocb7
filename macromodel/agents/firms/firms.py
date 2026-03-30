@@ -1120,6 +1120,8 @@ class Firms(Agent):
             # additional_depreciation shape: [n_firms, n_industries]
             # base_target_capital_inputs shape: [n_firms, n_industries]
             base_target_capital_inputs += additional_depreciation
+            # Allow negative shocks (CAPEX reductions), but do not allow target spending to go negative.
+            base_target_capital_inputs = np.maximum(0.0, base_target_capital_inputs)
 
         return base_target_capital_inputs
 
@@ -1548,6 +1550,8 @@ class Firms(Agent):
             # additional_depreciation shape: [n_firms, n_industries]
             # base_used_capital_inputs shape: [n_firms, n_industries]
             base_used_capital_inputs += additional_depreciation
+            # Allow negative shocks (CAPEX reductions), but do not allow used inputs to go negative.
+            base_used_capital_inputs = np.maximum(0.0, base_used_capital_inputs)
 
         return base_used_capital_inputs
 
