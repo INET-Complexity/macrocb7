@@ -1,30 +1,24 @@
-from macromodel.simulation import Simulation
-from typing import Callable, List
 import logging
+from typing import Callable, List
+
 import numpy as np
 import pandas as pd
 
+from macromodel.simulation import Simulation
+
+
 def create_targeted_hh_inv_prehook(
-        country_code: str,
-        start_year: int, # rename to start_year?
-        start_month: int, 
-        subsidy: bool,
-        CCC_data: pd.DataFrame
-        ) -> Callable[[Simulation, int, int, int], None]:
-    
+    country_code: str, start_year: int, start_month: int, subsidy: bool, CCC_data: pd.DataFrame  # rename to start_year?
+) -> Callable[[Simulation, int, int, int], None]:
+
     applied = [False]
 
     yearly_capex = {
-        year: grp.set_index("industry_code")["extra_capex_pounds"]
-        for year, grp in CCC_data.groupby("year")
+        year: grp.set_index("industry_code")["extra_capex_pounds"] for year, grp in CCC_data.groupby("year")
     }
 
+    def targeted_hh_inv_prehook(simulation: Simulation, t: int, year: int, month: int) -> None:
 
-    def targeted_hh_inv_prehook(simulation: Simulation,
-                                t: int,
-                                year: int, 
-                                month: int) -> None:
-        
         # Check if the country exists in the simulation
         if country_code not in simulation.countries:
             logging.warning(
@@ -39,47 +33,41 @@ def create_targeted_hh_inv_prehook(
         industries = country.firms.industries
         n_industries = country.firms.n_industries
 
-        
         missing = set(CCC_data["industry_code"].unique()) - set(industries)
         if missing:
             logging.warning(
-            f"Household Targeted Investment Hook: Industries {sorted(missing)} not found in country {country_code}. "
-            f"Available industries: {industries}"
-        )
+                f"Household Targeted Investment Hook: Industries {sorted(missing)} not found in country {country_code}. "
+                f"Available industries: {industries}"
+            )
             return
-            
-        if month not in [1,4,7,10]:
+
+        if month not in [1, 4, 7, 10]:
             logging.warning(
                 f"Household Targeted Investment Hook: current month {month} not start of a quarter (months: 1,4,7,10)."
-            ) 
+            )
 
         if year < start_year:
-            households.states['extra_investment'] = np.zeros((n_industries, n_households)).T
+            households.states["extra_investment"] = np.zeros((n_industries, n_households)).T
             return
-        
+
         if year not in yearly_capex:
             logging.warning(
                 f"Household Targeted Investment Hook: Simulation year {year} is not in CCC CAPEX dataframe. "
                 f"CCC CAPEX data runs from {CCC_data['year'].min()}-{CCC_data['year'].max()}"
             )
 
-        current_capex = (
-            yearly_capex[year]
-            .reindex(industries, fill_value=0)
-            .to_numpy(dtype=float) 
-            / 4.0
-        )
+        current_capex = yearly_capex[year].reindex(industries, fill_value=0).to_numpy(dtype=float) / 4.0
 
         extra_investment = np.outer(current_capex, (np.ones(n_households) / n_households)).T
 
-        households.states['extra_investment'] = extra_investment
+        households.states["extra_investment"] = extra_investment
 
         if subsidy:
-            
+
             households.ts.wealth_deposits[-1] += extra_investment.sum(axis=0)
 
             country.central_government.ts.debt[-1] += extra_investment.sum()
-        
+
         applied[0] = True
 
     return targeted_hh_inv_prehook
