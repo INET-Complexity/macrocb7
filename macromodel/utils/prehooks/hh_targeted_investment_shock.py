@@ -54,7 +54,7 @@ def create_targeted_hh_inv_prehook(
             ) 
 
         if year < start_year:
-            households.states['extra_investment'] = np.zeros((n_industries, n_households))
+            households.states['extra_investment'] = np.zeros((n_industries, n_households)).T
             return
         
         if year not in yearly_capex:
