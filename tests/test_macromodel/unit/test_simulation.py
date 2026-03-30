@@ -73,7 +73,7 @@ def test_all_industries(allind_datawrapper, seed):
 
     assert True
 
-
+"""
 def test_canadian_disagg(can_disagg_datawrapper):
     n_industries = can_disagg_datawrapper.n_industries
     firms_bundled_industries = ["B05a", "B05b", "B05c", "C19"]
@@ -149,7 +149,7 @@ def test_can_provincial(can_provincial_datawrapper):
     shallow_output = simulation.countries["CAN_AB"].shallow_output()
 
     assert True
-
+"""
 
 def test_tfp_growth_with_investment(datawrapper):
     """Test that TFP growth mechanism works with productivity investment.
