@@ -73,6 +73,7 @@ def test_all_industries(allind_datawrapper, seed):
 
     assert True
 
+
 """
 def test_canadian_disagg(can_disagg_datawrapper):
     n_industries = can_disagg_datawrapper.n_industries
@@ -150,6 +151,7 @@ def test_can_provincial(can_provincial_datawrapper):
 
     assert True
 """
+
 
 def test_tfp_growth_with_investment(datawrapper):
     """Test that TFP growth mechanism works with productivity investment.
