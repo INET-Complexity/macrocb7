@@ -713,13 +713,12 @@ class Households(Agent):
                 investment_rate=self.states["investment_rate"],
                 tau_cf=tau_cf,
             )
-
-        if 'extra_investment' in self.states:
-
-            investment += self.states['extra_investment']
         
-        return investment
-
+        if 'extra_investment' in self.states:
+            return investment + self.states['extra_investment']
+        
+        else:
+            return investment
 
     def prepare_housing_market_clearing(
         self,
