@@ -1239,16 +1239,23 @@ class SyntheticWASPopulation(SyntheticPopulation):
         consumption_variance: float = 0.1,
     ) -> None:
         """
-        Match consumption weights by income from WAS data.
+        Assign per-household sectoral consumption weights by income quantile.
 
         Args:
             weights_by_income (np.ndarray | pd.DataFrame): Weights by income.
-            iot_hh_consumption (pd.Series): IOT household consumption.
-            vat (float): VAT rate.
-            consumption_variance (float): Consumption variance.
+            iot_hh_consumption (pd.Series): IOT household consumption (unused here; kept for API parity with HFCS).
+            vat (float): VAT rate (unused here; kept for API parity with HFCS).
+            consumption_variance (float): Unused here; kept for API parity with HFCS.
+
+        Note:
+            Unlike ``SyntheticHFCSPopulation.match_consumption_weights_by_income``, this does **not**
+            run a constrained optimisation that pulls quantile-specific sectoral shares toward the
+            national-accounts IOT vector. It only picks the column of ``weights_by_income`` for each
+            household's income quantile. Total consumption is still aligned to IOT in
+            ``normalise_household_consumption``, but **sectoral** demand patterns by income are not
+            secondarily reconciled against ``iot_hh_consumption`` the way the HFCS path does.
         """
-        # Use WAS-specific consumption weight matching
-        # This is a simplified version - can be enhanced with more sophisticated modeling
+        # WAS: quantile lookup only. HFCS: optimises blend of quantile weights vs IOT sectoral vector.
         income = self.household_data["Income"].values
         
         # Create income quantiles
