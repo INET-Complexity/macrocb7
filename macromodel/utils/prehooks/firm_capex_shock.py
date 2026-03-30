@@ -95,6 +95,10 @@ def create_firm_capex_shock_hook(
         country = simulation.countries[country_code]
         firms = country.firms
         industries = list(firms.industries)
+        excluded_capital_good_sectors = {"B05", "C19"}
+        excluded_capital_good_indices = [
+            industries.index(code) for code in excluded_capital_good_sectors if code in industries
+        ]
 
         # Always reset each timestep so the shock applies only when explicitly scheduled.
         n_firms = int(len(firms.states["Industry"]))
@@ -166,13 +170,32 @@ def create_firm_capex_shock_hook(
                 firms.base_capital_inputs_productivity_matrix[:, industry_index], dtype=float
             )
             non_zero = capital_productivity_rates > 0
-            if np.any(non_zero):
+            eligible = non_zero.copy()
+            if excluded_capital_good_indices:
+                eligible[excluded_capital_good_indices] = False
+
+            if np.any(eligible):
                 relative_shares = np.zeros_like(capital_productivity_rates, dtype=float)
-                relative_shares[non_zero] = capital_productivity_rates[non_zero] / np.sum(
-                    capital_productivity_rates[non_zero]
+                relative_shares[eligible] = capital_productivity_rates[eligible] / np.sum(
+                    capital_productivity_rates[eligible]
                 )
             else:
-                relative_shares = np.full_like(capital_productivity_rates, 1.0 / len(capital_productivity_rates))
+                n_goods = int(len(capital_productivity_rates))
+                eligible_goods = np.ones(n_goods, dtype=bool)
+                if excluded_capital_good_indices:
+                    eligible_goods[excluded_capital_good_indices] = False
+                n_eligible = int(np.sum(eligible_goods))
+                if n_eligible <= 0:
+                    logging.warning(
+                        "Firm capex shock hook: Cannot allocate CAPEX across capital goods for industry '%s' "
+                        "because all goods are excluded (%s).",
+                        industry_code,
+                        sorted(excluded_capital_good_sectors),
+                    )
+                    continue
+
+                relative_shares = np.zeros_like(capital_productivity_rates, dtype=float)
+                relative_shares[eligible_goods] = 1.0 / n_eligible
 
             # Convert currency amount into additional_capital_depreciation units.
             avg_capital_price = float(relative_shares @ current_good_prices)
