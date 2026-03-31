@@ -23,8 +23,8 @@ def create_firms_energy_transition_hook(
     country_code: str,
     csv_path: Union[str, Path],
     target_industries_electricity: list[str],
-    target_industries_oil: list[str],
-    target_industries_gas: list[str],
+    target_industries_oil: list[str] | None = None,
+    target_industries_gas: list[str] | None = None,
     electricity_sector_code: str = "D",
     oil_sector_codes: tuple[str, str] = ("C19", "B05"),
     gas_sector_code: str = "B05",
@@ -81,15 +81,19 @@ def create_firms_energy_transition_hook(
         firms = country.firms
         industries = firms.industries
 
+        resolved_elec_targets = target_industries_electricity
+        resolved_oil_targets = target_industries_oil if target_industries_oil is not None else []
+        resolved_gas_targets = target_industries_gas if target_industries_gas is not None else []
+
         # Define the electricity, oil, and gas producers
         electricity_idx = industries.index(electricity_sector_code) if electricity_sector_code in industries else None
         oil_input_indices = [industries.index(c) for c in oil_sector_codes if c in industries]
         gas_input_idx = industries.index(gas_sector_code) if gas_sector_code in industries else None
 
         # Define the electricity, oil, and gas buyers
-        elec_target_indices = [industries.index(c) for c in target_industries_electricity if c in industries]
-        oil_target_indices = [industries.index(c) for c in target_industries_oil if c in industries]
-        gas_target_indices = [industries.index(c) for c in target_industries_gas if c in industries]
+        elec_target_indices = [industries.index(c) for c in resolved_elec_targets if c in industries]
+        oil_target_indices = [industries.index(c) for c in resolved_oil_targets if c in industries]
+        gas_target_indices = [industries.index(c) for c in resolved_gas_targets if c in industries]
         if not elec_target_indices and not oil_target_indices and not gas_target_indices:
             return
 

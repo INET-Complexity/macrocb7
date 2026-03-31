@@ -766,7 +766,7 @@ def test_firms_energy_transition_hook(datawrapper, tmp_path):
     hook = create_firms_energy_transition_hook(
         country_code="FRA",
         csv_path=schedule_path,
-        target_industries=target_industries,
+        target_industries_electricity=target_industries,
         target_industries_oil=target_industries,
         target_industries_gas=target_industries,
     )
