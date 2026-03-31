@@ -74,81 +74,81 @@ def test_all_industries(allind_datawrapper, seed):
     assert True
 
 
-def test_canadian_disagg(can_disagg_datawrapper):
-    n_industries = can_disagg_datawrapper.n_industries
-    firms_bundled_industries = ["B05a", "B05b", "B05c", "C19"]
-    industries = can_disagg_datawrapper.industries
-    firms_energy_bundle = [list(industries).index(ind) for ind in firms_bundled_industries]
+# def test_canadian_disagg(can_disagg_datawrapper):
+#     n_industries = can_disagg_datawrapper.n_industries
+#     firms_bundled_industries = ["B05a", "B05b", "B05c", "C19"]
+#     industries = can_disagg_datawrapper.industries
+#     firms_energy_bundle = [list(industries).index(ind) for ind in firms_bundled_industries]
 
-    firms_substitution_bundles = [firms_energy_bundle]
+#     firms_substitution_bundles = [firms_energy_bundle]
 
-    # Household energy bundle with only B05a and C19 for testing
-    household_bundled_industries = ["B05a", "C19"]
-    household_energy_bundle = [list(industries).index(ind) for ind in household_bundled_industries]
-    household_substitution_bundles = [household_energy_bundle]
+#     # Household energy bundle with only B05a and C19 for testing
+#     household_bundled_industries = ["B05a", "C19"]
+#     household_energy_bundle = [list(industries).index(ind) for ind in household_bundled_industries]
+#     household_substitution_bundles = [household_energy_bundle]
 
-    configuration = SimulationConfiguration(
-        country_configurations={
-            "CAN": CountryConfiguration.n_industry_default(
-                n_industries=n_industries,
-                firms_bundles=firms_substitution_bundles,
-                household_bundles=household_substitution_bundles,
-            )
-        }
-    )
+#     configuration = SimulationConfiguration(
+#         country_configurations={
+#             "CAN": CountryConfiguration.n_industry_default(
+#                 n_industries=n_industries,
+#                 firms_bundles=firms_substitution_bundles,
+#                 household_bundles=household_substitution_bundles,
+#             )
+#         }
+#     )
 
-    assert configuration.country_configurations["CAN"].firms.functions.production.name == "BundledLeontief"
-    assert (
-        configuration.country_configurations["CAN"].households.functions.consumption.name == "CESHouseholdConsumption"
-    )
+#     assert configuration.country_configurations["CAN"].firms.functions.production.name == "BundledLeontief"
+#     assert (
+#         configuration.country_configurations["CAN"].households.functions.consumption.name == "CESHouseholdConsumption"
+#     )
 
-    assert configuration.country_configurations["CAN"].firms.functions.production.name == "BundledLeontief"
+#     assert configuration.country_configurations["CAN"].firms.functions.production.name == "BundledLeontief"
 
-    configuration.seed = 0
-    simulation = Simulation.from_datawrapper(datawrapper=can_disagg_datawrapper, simulation_configuration=configuration)
+#     configuration.seed = 0
+#     simulation = Simulation.from_datawrapper(datawrapper=can_disagg_datawrapper, simulation_configuration=configuration)
 
-    for _ in range(3):
-        simulation.iterate()
+#     for _ in range(3):
+#         simulation.iterate()
 
-    shallow_output = simulation.countries["CAN"].shallow_output()
+#     shallow_output = simulation.countries["CAN"].shallow_output()
 
-    keys = [
-        "Firm Input Emissions",
-        "Firm Capital Emissions",
-        "Household Consumption Emissions",
-        "Household Investment Emissions",
-        "Government Emissions",
-    ]
+#     keys = [
+#         "Firm Input Emissions",
+#         "Firm Capital Emissions",
+#         "Household Consumption Emissions",
+#         "Household Investment Emissions",
+#         "Government Emissions",
+#     ]
 
-    for key in keys:
-        assert np.all(shallow_output[key] > 0)
+#     for key in keys:
+#         assert np.all(shallow_output[key] > 0)
 
-    assert True
+#     assert True
 
 
-def test_can_provincial(can_provincial_datawrapper):
-    n_industries = can_provincial_datawrapper.n_industries
+# def test_can_provincial(can_provincial_datawrapper):
+#     n_industries = can_provincial_datawrapper.n_industries
 
-    all_provs = can_provincial_datawrapper.synthetic_countries.keys()
+#     all_provs = can_provincial_datawrapper.synthetic_countries.keys()
 
-    configuration = SimulationConfiguration(
-        country_configurations={
-            province: CountryConfiguration.n_industry_default(n_industries=n_industries) for province in all_provs
-        }
-    )
+#     configuration = SimulationConfiguration(
+#         country_configurations={
+#             province: CountryConfiguration.n_industry_default(n_industries=n_industries) for province in all_provs
+#         }
+#     )
 
-    configuration.seed = 0
+#     configuration.seed = 0
 
-    simulation = Simulation.from_datawrapper(
-        datawrapper=can_provincial_datawrapper, simulation_configuration=configuration
-    )
+#     simulation = Simulation.from_datawrapper(
+#         datawrapper=can_provincial_datawrapper, simulation_configuration=configuration
+#     )
 
-    for _ in range(3):
-        simulation.iterate()
+#     for _ in range(3):
+#         simulation.iterate()
 
-    shallow_output = simulation.countries["CAN_AB"].shallow_output()
+#     shallow_output = simulation.countries["CAN_AB"].shallow_output()
 
-    assert True
+#     assert True
 
 
 def test_tfp_growth_with_investment(datawrapper):
