@@ -8,13 +8,15 @@ from macromodel.simulation import Simulation
 
 
 def create_targeted_hh_inv_prehook(
-    country_code: str, start_year: int, start_month: int, subsidy: bool, CCC_data: pd.DataFrame  # rename to start_year?
+        country_code: str, 
+        subsidy: bool, 
+        yearly_CCC_data: pd.DataFrame
 ) -> Callable[[Simulation, int, int, int], None]:
 
     applied = [False]
 
     yearly_capex = {
-        year: grp.set_index("industry_code")["extra_capex_pounds"] for year, grp in CCC_data.groupby("year")
+        year: grp.set_index("industry_code")["extra_capex_pounds"] for year, grp in yearly_CCC_data.groupby("year")
     }
 
     def targeted_hh_inv_prehook(simulation: Simulation, t: int, year: int, month: int) -> None:
@@ -33,7 +35,7 @@ def create_targeted_hh_inv_prehook(
         industries = country.firms.industries
         n_industries = country.firms.n_industries
 
-        missing = set(CCC_data["industry_code"].unique()) - set(industries)
+        missing = set(yearly_CCC_data["industry_code"].unique()) - set(industries)
         if missing:
             logging.warning(
                 f"Household Targeted Investment Hook: Industries {sorted(missing)} not found in country {country_code}. "
@@ -46,17 +48,16 @@ def create_targeted_hh_inv_prehook(
                 f"Household Targeted Investment Hook: current month {month} not start of a quarter (months: 1,4,7,10)."
             )
 
-        if year < start_year:
+        if year not in yearly_capex:
             households.states["extra_investment"] = np.zeros((n_industries, n_households)).T
             return
 
-        if year not in yearly_capex:
-            logging.warning(
-                f"Household Targeted Investment Hook: Simulation year {year} is not in CCC CAPEX dataframe. "
-                f"CCC CAPEX data runs from {CCC_data['year'].min()}-{CCC_data['year'].max()}"
-            )
-
-        current_capex = yearly_capex[year].reindex(industries, fill_value=0).to_numpy(dtype=float) / 4.0
+        current_capex = (
+            yearly_capex[year].reindex(industries, fill_value=0).to_numpy(dtype=float) 
+            / 4.0
+            * country.economy.ts.current('good_prices')
+            / country.economy.ts.initial('good_prices')
+        )
 
         extra_investment = np.outer(current_capex, (np.ones(n_households) / n_households)).T
 

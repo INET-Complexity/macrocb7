@@ -9,9 +9,7 @@ from macromodel.simulation import Simulation
 
 def create_hh_consumption_weights_prehook(
     country_code: str,
-    start_year: int,  # rename to start_year?
-    start_month: int,
-    CCC_data: pd.DataFrame,
+    yearly_CCC_data: pd.DataFrame,
     energy_split: dict | None = None,
 ) -> Callable[[Simulation, int, int, int], None]:
 
@@ -21,7 +19,7 @@ def create_hh_consumption_weights_prehook(
         energy_split = {"electricity": "D", "fossil fuel + gas": "B05"}
 
     yearly_energy_updates = (
-        CCC_data.loc[:, ["year", *energy_split.keys()]]
+        yearly_CCC_data.loc[:, ["year", *energy_split.keys()]]
         .rename(columns=energy_split)
         .drop_duplicates(subset="year")
         .set_index("year")
@@ -58,14 +56,8 @@ def create_hh_consumption_weights_prehook(
                 f"Household Targeted Investment Hook: current month {month} not start of a quarter (months: 1,4,7,10)."
             )
 
-        if (year < start_year) | (month != 1):
+        if (year not in yearly_energy_updates.index) | (month != 1):
             return
-
-        if year not in yearly_energy_updates.index:
-            logging.warning(
-                f"Household Consumption Weights Hook: Simulation year {year} is not in CCC energy change dataframe. "
-                f"CCC energy change data runs from {yearly_energy_updates.index.min()}-{yearly_energy_updates.index.max()}"
-            )
 
         consumption_weights_updates = (
             yearly_energy_updates.loc[year].reindex(industries, fill_value=1).to_numpy(dtype=float).reshape(-1, 1)
