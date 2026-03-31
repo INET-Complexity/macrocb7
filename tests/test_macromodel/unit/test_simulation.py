@@ -815,7 +815,8 @@ def test_firms_energy_transition_hook(datawrapper, tmp_path):
     # Gas intervention should apply to purchases from B05 (if present).
     if "B05" in industries:
         b05_idx = industries.index("B05")
-        assert np.allclose(intervention[target_firms_mask, b05_idx], oil_factor * gas_factor if "B05" in oil_sector_codes else gas_factor)
+        expected = oil_factor * gas_factor if "B05" in oil_sector_codes else gas_factor
+        assert np.allclose(intervention[target_firms_mask, b05_idx], expected)
         assert np.allclose(intervention[~target_firms_mask, b05_idx], 1.0)
 
     # Effective coefficients should include BOTH layers (baseline * intervention).

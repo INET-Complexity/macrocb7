@@ -4,8 +4,9 @@ This pre-hook applies an adjustment to intermediate input coefficients
 for selected energy inputs for selected target industries.
 
 Key design:
-Create a firm state variable ("intermediate_tech_intervention_multipliers") that is applied in addition
-to any baseline intermediate multipliers (i.e. do not override endogenous productivity improvements).
+Create a firm state variable (`intermediate_tech_intervention_multipliers`) that is applied in
+addition to any baseline intermediate multipliers (i.e. do not override endogenous productivity
+improvements).
 
 """
 
@@ -72,7 +73,9 @@ def create_firms_energy_transition_hook(
         oil_raw = float(row["oil_multiplier"])
         gas_raw = float(row["gas_multiplier"])
 
-        year_to_electricity_multiplier[y] = _def_multiplier(elec_raw, label="electricity_multiplier", year=y)
+        year_to_electricity_multiplier[y] = _def_multiplier(
+            elec_raw, label="electricity_multiplier", year=y
+        )
         year_to_oil_multiplier[y] = _def_multiplier(oil_raw, label="oil_multiplier", year=y)
         year_to_gas_multiplier[y] = _def_multiplier(gas_raw, label="gas_multiplier", year=y)
 
@@ -86,7 +89,9 @@ def create_firms_energy_transition_hook(
         resolved_gas_targets = target_industries_gas if target_industries_gas is not None else []
 
         # Define the electricity, oil, and gas producers
-        electricity_idx = industries.index(electricity_sector_code) if electricity_sector_code in industries else None
+        electricity_idx = (
+            industries.index(electricity_sector_code) if electricity_sector_code in industries else None
+        )
         oil_input_indices = [industries.index(c) for c in oil_sector_codes if c in industries]
         gas_input_idx = industries.index(gas_sector_code) if gas_sector_code in industries else None
 
