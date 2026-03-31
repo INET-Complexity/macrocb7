@@ -1,22 +1,12 @@
 """Firms energy transition pre-hook.
 
-This pre-hook applies a **temporary** intervention-period adjustment to intermediate
-input coefficients for selected energy inputs for selected target industries.
+This pre-hook applies an adjustment to intermediate input coefficients
+for selected energy inputs for selected target industries.
 
 Key design:
-- It does **not** mutate `firms.states["intermediate_tech_multipliers"]` (which may encode
-  persistent technical progress).
-- Instead, it writes a separate multiplicative layer
-  `firms.states["intermediate_tech_intervention_multipliers"]` that is applied in addition
-  to any baseline intermediate multipliers.
+Create a firm state variable ("intermediate_tech_intervention_multipliers") that is applied in addition
+to any baseline intermediate multipliers (i.e. do not override endogenous productivity improvements).
 
-Intervention period definition:
-- A year is considered an intervention year iff it appears in the CSV schedule.
-
-Behavior:
-- If current year is an intervention year: set intervention multipliers for the relevant
-  target firms and input sectors to the schedule factors for that year.
-- If not an intervention year: set those intervention multipliers to 1.0.
 """
 
 import logging
@@ -32,7 +22,7 @@ from macromodel.simulation import Simulation
 def create_firms_energy_transition_hook(
     country_code: str,
     csv_path: Union[str, Path],
-    target_industries: list[str],
+    target_industries_electricity: list[str],
     target_industries_oil: list[str],
     target_industries_gas: list[str],
     electricity_sector_code: str = "D",
@@ -42,18 +32,17 @@ def create_firms_energy_transition_hook(
     """Create the firms energy transition pre-hook.
 
     Args:
-        country_code: Country code present in the simulation (e.g. "GBR").
+        country_code: Country code (e.g. "GBR").
         csv_path: Path to a CSV with columns ["year", "electricity_multiplier", "oil_multiplier", "gas_multiplier"].
-            Years present in the CSV define the intervention period.
-        target_industries: List of industry codes to apply the electricity multiplier to
+        target_industries_electricity: List of industry codes to apply the electricity multiplier to
             (e.g. ["C25", "C26", "C27"]).
         target_industries_oil: List of industry codes to apply the oil multiplier to.
         target_industries_gas: List of industry codes to apply the gas multiplier to.
         electricity_sector_code: Industry code representing electricity inputs. Defaults to "D".
-        oil_sector_codes: Industry codes representing oil-related inputs to scale for the oil intervention.
-            Defaults to ("C19", "B05") and multiplies purchases from both sectors.
+        oil_sector_codes: Industry codes representing oil-related inputs. Defaults to ("C19", "B05").
         gas_sector_code: Industry code representing gas inputs. Defaults to "B05".
     """
+    # Read in the csv file.
     path = Path(csv_path)
     df = pd.read_csv(path)
     required = ["year", "electricity_multiplier", "oil_multiplier", "gas_multiplier"]
@@ -64,9 +53,11 @@ def create_firms_energy_transition_hook(
             f"{missing}. Found columns: {list(df.columns)}"
         )
 
-    def _sanitize_multiplier(value: float, *, label: str, year: int) -> float:
+    # Create a helper function to deal with negative and NaN multiplier values.
+    def _def_multiplier(value: float, *, label: str, year: int) -> float:
         """
         Replace NaN and negative values with 1.0.
+        This is a quick fix and needs to be revisited.
         """
         if not np.isfinite(value) or value <= 0.0:
             return 1.0
@@ -81,20 +72,22 @@ def create_firms_energy_transition_hook(
         oil_raw = float(row["oil_multiplier"])
         gas_raw = float(row["gas_multiplier"])
 
-        year_to_electricity_multiplier[y] = _sanitize_multiplier(elec_raw, label="electricity_multiplier", year=y)
-        year_to_oil_multiplier[y] = _sanitize_multiplier(oil_raw, label="oil_multiplier", year=y)
-        year_to_gas_multiplier[y] = _sanitize_multiplier(gas_raw, label="gas_multiplier", year=y)
+        year_to_electricity_multiplier[y] = _def_multiplier(elec_raw, label="electricity_multiplier", year=y)
+        year_to_oil_multiplier[y] = _def_multiplier(oil_raw, label="oil_multiplier", year=y)
+        year_to_gas_multiplier[y] = _def_multiplier(gas_raw, label="gas_multiplier", year=y)
 
     def firms_energy_transition_hook(simulation: Simulation, t: int, year: int, month: int) -> None:
         country = simulation.countries[country_code]
         firms = country.firms
         industries = firms.industries
 
+        # Define the electricity, oil, and gas producers
         electricity_idx = industries.index(electricity_sector_code) if electricity_sector_code in industries else None
         oil_input_indices = [industries.index(c) for c in oil_sector_codes if c in industries]
         gas_input_idx = industries.index(gas_sector_code) if gas_sector_code in industries else None
 
-        elec_target_indices = [industries.index(c) for c in target_industries if c in industries]
+        # Define the electricity, oil, and gas buyers
+        elec_target_indices = [industries.index(c) for c in target_industries_electricity if c in industries]
         oil_target_indices = [industries.index(c) for c in target_industries_oil if c in industries]
         gas_target_indices = [industries.index(c) for c in target_industries_gas if c in industries]
         if not elec_target_indices and not oil_target_indices and not gas_target_indices:
@@ -152,21 +145,17 @@ def create_firms_energy_transition_hook(
             desired_oil = float(year_to_oil_multiplier[year_int])
             desired_gas = float(year_to_gas_multiplier[year_int])
 
-        # For each affected input sector, reset to 1.0 every step and apply policies multiplicatively.
-        # This avoids persistence/compounding and allows overlapping interventions to stack.
         if electricity_idx is not None and np.any(elec_target_firms_mask):
             intervention[:, electricity_idx] = 1.0
             if is_intervention_year:
                 intervention[elec_target_firms_mask, electricity_idx] *= desired_electricity
 
-        # Reset and apply oil intervention layer each step for each oil input sector.
         if oil_input_indices and np.any(oil_target_firms_mask):
             for idx in oil_input_indices:
                 intervention[:, idx] = 1.0
                 if is_intervention_year:
                     intervention[oil_target_firms_mask, idx] *= desired_oil
 
-        # Reset and apply gas intervention layer each step.
         if gas_input_idx is not None and np.any(gas_target_firms_mask):
             intervention[:, gas_input_idx] = 1.0
             if is_intervention_year:
