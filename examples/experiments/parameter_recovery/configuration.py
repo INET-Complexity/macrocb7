@@ -18,6 +18,8 @@ from macromodel.configurations.country_configuration import CountryConfiguration
 from .constants import (
     DEFAULT_LABOUR_CALIBRATION_PARAM_NAMES,
     LABOUR_EXPLORATION_HIRING_PER_FIRING_RATIO,
+    LABOUR_POLEDNA_MAX_QUIT_TEMPERATURE_CAP,
+    LABOUR_POLEDNA_MAX_RANDOM_FIRING_CAP,
 )
 
 
@@ -42,35 +44,45 @@ def apply_labour_exploration_joint_constraints(
     min_hiring_per_firing: float | None = None,
 ) -> np.ndarray:
     """
-    Project ``(γ_H, γ_F)`` so that γ_H ≥ ratio·γ_F (within the box), reducing Poledna ``no_zero_employees`` failures.
+    Stabilise labour θ for Poledna clearing:
 
-    If the box makes the inequality infeasible at a corner, γ_F is reduced so that the pair stays inside
-    ``[low, high]``. Other components of ``theta`` are unchanged.
+    - **γ_H / γ_F**: enforce γ_H ≥ ratio·γ_F inside the box.
+    - **Random firing / quit temperature**: apply hard caps (``LABOUR_POLEDNA_MAX_*``) so joint
+      stochastic separations do not routinely drive firms to zero employment.
     """
     names = tuple(param_names)
     t = np.asarray(theta, dtype=float).ravel().copy()
     lo = np.asarray(low, dtype=float).ravel()
     hi = np.asarray(high, dtype=float).ravel()
+    if t.shape[0] != len(names) or lo.shape[0] != len(names) or hi.shape[0] != len(names):
+        raise ValueError("theta, low, high must match len(param_names)")
     ratio = float(
         LABOUR_EXPLORATION_HIRING_PER_FIRING_RATIO
         if min_hiring_per_firing is None
         else min_hiring_per_firing
     )
-    if "hiring_speed" not in names or "firing_speed" not in names:
-        return t
-    if t.shape[0] != len(names) or lo.shape[0] != len(names) or hi.shape[0] != len(names):
-        raise ValueError("theta, low, high must match len(param_names)")
-    ih = names.index("hiring_speed")
-    iff = names.index("firing_speed")
-    f = float(np.clip(t[iff], lo[iff], hi[iff]))
-    h = float(np.clip(t[ih], lo[ih], hi[ih]))
-    min_h = ratio * f
-    if h < min_h:
-        h = float(np.clip(min_h, lo[ih], hi[ih]))
-    if h + 1e-15 < ratio * f:
-        f = float(np.clip(h / ratio, lo[iff], hi[iff]))
-        h = float(np.clip(max(h, ratio * f), lo[ih], hi[ih]))
-    t[ih], t[iff] = h, f
+    if "hiring_speed" in names and "firing_speed" in names:
+        ih = names.index("hiring_speed")
+        iff = names.index("firing_speed")
+        f = float(np.clip(t[iff], lo[iff], hi[iff]))
+        h = float(np.clip(t[ih], lo[ih], hi[ih]))
+        min_h = ratio * f
+        if h < min_h:
+            h = float(np.clip(min_h, lo[ih], hi[ih]))
+        if h + 1e-15 < ratio * f:
+            f = float(np.clip(h / ratio, lo[iff], hi[iff]))
+            h = float(np.clip(max(h, ratio * f), lo[ih], hi[ih]))
+        t[ih], t[iff] = h, f
+
+    if "random_firing_probability" in names:
+        ir = names.index("random_firing_probability")
+        cap_rf = float(min(hi[ir], LABOUR_POLEDNA_MAX_RANDOM_FIRING_CAP))
+        t[ir] = float(np.clip(t[ir], lo[ir], cap_rf))
+    if "individuals_quitting_temperature" in names:
+        iq = names.index("individuals_quitting_temperature")
+        cap_q = float(min(hi[iq], LABOUR_POLEDNA_MAX_QUIT_TEMPERATURE_CAP))
+        t[iq] = float(np.clip(t[iq], lo[iq], cap_q))
+
     return t
 
 

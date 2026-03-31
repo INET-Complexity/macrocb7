@@ -47,8 +47,8 @@ LABOUR_EXPLORATION_BOUNDS_LOW: tuple[float, ...] = (
 LABOUR_EXPLORATION_BOUNDS_HIGH: tuple[float, ...] = (
     1.48,
     1.48,
-    0.03,
-    1.52,
+    0.012,
+    1.28,
     0.52,
     0.06,
     0.06,
@@ -59,5 +59,9 @@ LABOUR_EXPLORATION_BOUNDS_HIGH: tuple[float, ...] = (
 # Raised after residual Poledna ``no_zero_employees`` failures at 0.35 with stochastic clearing.
 LABOUR_EXPLORATION_HIRING_PER_FIRING_RATIO: float = 0.45
 
+# Hard caps applied after box clipping (stochastic separations still empty firms otherwise).
+LABOUR_POLEDNA_MAX_RANDOM_FIRING_CAP: float = 0.012
+LABOUR_POLEDNA_MAX_QUIT_TEMPERATURE_CAP: float = 1.28
+
 # Retries with different ``SimulationConfiguration.seed`` when clearing asserts (same θ).
-LABOUR_SIM_POLEDNA_CLEARING_MAX_SEED_RETRIES: int = 16
+LABOUR_SIM_POLEDNA_CLEARING_MAX_SEED_RETRIES: int = 40

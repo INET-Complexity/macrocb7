@@ -38,7 +38,7 @@ _LABOUR_PRIOR_LOW = np.array(
     dtype=np.float32,
 )
 _LABOUR_PRIOR_HIGH = np.array(
-    [1.48, 1.48, 0.03, 1.52, 0.52, 0.06, 0.06, 2.5],
+    [1.48, 1.48, 0.012, 1.28, 0.52, 0.06, 0.06, 2.5],
     dtype=np.float32,
 )
 
