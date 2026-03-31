@@ -143,15 +143,22 @@ class Firms(Agent):
         # Select columns for each firm's industry
         base_coefficients = self.base_intermediate_inputs_productivity_matrix[:, self.states["Industry"]].T
 
+        effective = base_coefficients
+
         # Apply firm-specific multipliers if they exist
         multipliers = self.states.get("intermediate_tech_multipliers")
         if multipliers is not None:
             # Multipliers are [n_firms, n_industries]
-            # Base coefficients are [n_firms, n_industries] after transpose
-            # Element-wise multiply each firm's coefficients by their multipliers
-            return base_coefficients * multipliers
+            effective = effective * multipliers
 
-        return base_coefficients
+        # Apply any optional intervention-period multipliers (stack multiplicatively).
+        # This is kept separate from the baseline `intermediate_tech_multipliers` so
+        # temporary policies can be applied without mutating persistent productivity state.
+        intervention_multipliers = self.states.get("intermediate_tech_intervention_multipliers")
+        if intervention_multipliers is not None:
+            effective = effective * intervention_multipliers
+
+        return effective
 
     def get_effective_capital_coefficients(self) -> np.ndarray:
         """Get the effective capital input coefficients for each firm.
