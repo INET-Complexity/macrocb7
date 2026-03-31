@@ -69,12 +69,6 @@ def create_firms_energy_transition_hook(
         Replace NaN and negative values with 1.0.
         """
         if not np.isfinite(value) or value <= 0.0:
-            logging.warning(
-                "Firms energy transition hook: Invalid %s=%s for year %s; defaulting to 1.0",
-                label,
-                value,
-                year,
-            )
             return 1.0
         return float(value)
 
