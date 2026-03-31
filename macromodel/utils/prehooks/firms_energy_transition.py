@@ -38,7 +38,7 @@ def create_firms_energy_transition_hook(
     """Create the firms energy transition pre-hook.
 
     Args:
-        country_code: Country code present in the simulation (e.g. "FRA").
+        country_code: Country code present in the simulation (e.g. "GBR").
         csv_path: Path to a CSV with columns ["year", "electricity_multiplier"]. Years present
             in the CSV define the intervention period.
         target_industries: List of industry codes to apply the multiplier to
@@ -46,9 +46,6 @@ def create_firms_energy_transition_hook(
         electricity_sector_code: Industry code representing electricity inputs. Defaults to "D".
     """
     path = Path(csv_path)
-    if not path.exists():
-        raise FileNotFoundError(f"Firms energy transition hook: CSV file not found: {path}")
-
     df = pd.read_csv(path)
     required = ["year", "electricity_multiplier"]
     missing = [c for c in required if c not in df.columns]
@@ -69,46 +66,17 @@ def create_firms_energy_transition_hook(
             )
         year_to_multiplier[y] = m
 
-    logging.info(
-        "Firms energy transition hook: Loaded %s intervention-year multipliers from %s",
-        len(year_to_multiplier),
-        path,
-    )
-
     def firms_energy_transition_hook(simulation: Simulation, t: int, year: int, month: int) -> None:
-        if country_code not in simulation.countries:
-            logging.warning(
-                "Firms energy transition hook: Country '%s' not found. Available: %s",
-                country_code,
-                list(simulation.countries.keys()),
-            )
-            return
-
         country = simulation.countries[country_code]
         firms = country.firms
         industries = firms.industries
-
-        if electricity_sector_code not in industries:
-            logging.warning(
-                "Firms energy transition hook: Electricity sector '%s' not found. Available: %s",
-                electricity_sector_code,
-                industries,
-            )
-            return
-
-        missing_targets = [c for c in target_industries if c not in industries]
-        if missing_targets:
-            logging.warning(
-                "Firms energy transition hook: Some target industries not found: %s. Available: %s",
-                missing_targets,
-                industries,
-            )
 
         electricity_idx = industries.index(electricity_sector_code)
         target_indices = [industries.index(c) for c in target_industries if c in industries]
         if not target_indices:
             return
 
+        # Identify target firms.
         firm_industry_idx = firms.states["Industry"]
         target_firms_mask = np.isin(firm_industry_idx, np.array(target_indices, dtype=firm_industry_idx.dtype))
         if not np.any(target_firms_mask):
@@ -118,7 +86,7 @@ def create_firms_energy_transition_hook(
         n_industries = len(industries)
 
         intervention = firms.states.get("intermediate_tech_intervention_multipliers")
-        # Ensure the intervention multipliers matrix exists and is float with correct shape.
+        # Ensure the intervention multipliers matrix exists in a correct shape.
         if intervention is None or intervention.shape != (n_firms, n_industries):
             intervention = np.ones((n_firms, n_industries), dtype=float)
             firms.states["intermediate_tech_intervention_multipliers"] = intervention
@@ -133,7 +101,7 @@ def create_firms_energy_transition_hook(
         if is_intervention_year:
             desired = float(year_to_multiplier[year_int])
 
-        # Reset the electricity intervention layer each step to avoid persistence/compounding.
+        # Reset the electricity intervention layer each step.
         intervention[:, electricity_idx] = 1.0
         if is_intervention_year:
             intervention[target_firms_mask, electricity_idx] = desired
