@@ -12,6 +12,16 @@ from macromodel.configurations import CountryConfiguration, SimulationConfigurat
 from macromodel.simulation import Simulation
 
 
+def _ensure_firms_productivity_investment_patch() -> None:
+    try:
+        from examples.experiments.firms_productivity_investment_aux import (
+            apply_firms_productivity_investment_method_patch,
+        )
+    except ImportError:
+        return
+    apply_firms_productivity_investment_method_patch()
+
+
 class PriorSampler(Protocol):
     """
     A protocol for a prior sampler.
@@ -126,6 +136,7 @@ class Sampler:
         """
         Instantiates a model from the datawrapper and the baseline configuration.
         """
+        _ensure_firms_productivity_investment_patch()
         model = Simulation.from_datawrapper(
             datawrapper=self.datawrapper,
             simulation_configuration=self.base_configuration,

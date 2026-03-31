@@ -7,6 +7,12 @@ import pandas as pd
 import pytest
 import yaml
 
+from examples.experiments.firms_productivity_investment_aux import (
+    apply_firms_productivity_investment_method_patch,
+)
+
+apply_firms_productivity_investment_method_patch()
+
 from macro_data import DataWrapper
 from macro_data.configuration.countries import Country as CountryCode
 from macro_data.configuration.region import Region
