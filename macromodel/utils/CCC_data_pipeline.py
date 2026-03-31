@@ -78,6 +78,10 @@ def wide_energy(df):
     energySIC["total energy"] = energySIC["electricity"] + energySIC["gas"] + energySIC["fossil fuel"]
     energySIC.drop("Other", axis=1, inplace=True)
 
+    energySIC = (energySIC * 1000).round(3)  # TWh -> GWh
+
+    energySIC = abs(energySIC.clip(lower=0))
+
     # Calculate ratio of Baseline & CB7 scenarios
     baseline = energySIC.xs("Baseline", level="scenario").replace(0, np.nan)
     cb7 = energySIC.xs("Balanced Pathway", level="scenario")
@@ -116,13 +120,13 @@ def process_ccc(
             "Agriculture": "A01",
             "Aviation": "H51",
             "Electricity supply": "D",
-            "Engineered removals": "Other",
-            "F-gases": "Other",
+            "Engineered removals": "C31T33",
+            "F-gases": "C20",
             # 'Fuel supply':'Other',              # Dissagregated
             # 'Industry':'Other',                 # Dissagregated
             # 'Land use': 'C16',                  # Dissagregated
-            "Non-residential buildings": "Other",
-            # 'Residential buildings':'Other',    # Dissagregated
+            "Non-residential buildings": "F",
+            # 'Residential buildings':'Other',    # Households
             "Shipping": "H50",
             "Surface transport": "H49",
             "Waste": "E",
@@ -145,7 +149,7 @@ def process_ccc(
             "Non-ferrous metals": "C24",
             "Non-road mobile machinery": "C28",
             "Vehicles": "C29",
-            "Other industry": "Other",
+            "Other industry": "C31T33",
         }
     )
 
@@ -154,21 +158,21 @@ def process_ccc(
         {
             "Fossil fuel supply": "C19",
             "Bioenergy supply": "Other",
-            "Low-carbon hydrogen supply": "Other",
-            "Synthetic fuels": "Other",
+            "Low-carbon hydrogen supply": "C20",
+            "Synthetic fuels": "C20",
         }
     )
 
     landuse_subsector = ccc_subsector.loc[ccc_subsector["sector"] == "Land use"].copy()
     landuse_subsector["industry_code"] = landuse_subsector["subsector"].replace(
         {
-            "Forestry": "C19",
-            "Bioenergy crops": "Other",
-            "Cropland": "Other",
-            "Grassland": "Other",
+            "Forestry": "C16",
+            "Bioenergy crops": "A01",
+            "Cropland": "A01",
+            "Grassland": "A01",
             "Other land use": "Other",
             "Settlements": "Other",
-            "Wetland": "Other",
+            "Wetland": "A01",
         }
     )
 
