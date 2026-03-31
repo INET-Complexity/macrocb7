@@ -12,11 +12,11 @@ st.set_page_config(page_title="Scenario Comparison Dashboard", layout="wide", in
 # Color scheme for scenarios
 SCENARIO_COLORS = {
     "baseline": "#1f77b4",  # Blue
-    "C29_shocked": "#ff7f0e",  # Orange
-    "C29_subsidised": "#2ca02c",  # Green
+    "shocked": "#ff7f0e",  # Orange
+    "subsidised": "#2ca02c",  # Green
 }
 
-SCENARIO_LABELS = {"baseline": "Baseline", "C29_shocked": "C29 Shocked", "C29_subsidised": "C29 Subsidised"}
+SCENARIO_LABELS = {"baseline": "Baseline", "shocked": "Shocked", "subsidised": "Subsidised"}
 
 # Variable name mapping for display
 VARIABLE_DISPLAY_NAMES = {
@@ -32,22 +32,110 @@ VARIABLE_DISPLAY_NAMES = {
 
 
 @st.cache_data
-def load_shallow_output(scenario_dir):
-    """Load all shallow output CSV files for a scenario"""
-    scenario_path = Path(scenario_dir)
-    shallow_dir = scenario_path / "shallow_output"
+def _discover_industry_codes_from_outputs(base_dir: str | Path, scenario_id: str, variable: str) -> list[str]:
+    """Infer available industry codes from the first matching industry timeseries CSV."""
+    output_dir = Path(base_dir)
+    if not output_dir.exists():
+        return []
 
-    if not shallow_dir.exists():
+    csvs = sorted(output_dir.glob(f"GBR_{variable}_{scenario_id}_*.csv"))
+    if not csvs:
+        return []
+
+    try:
+        df = pd.read_csv(csvs[0], index_col=0)
+    except Exception:
+        return []
+
+    cols = [str(c) for c in df.columns]
+    # Keep stable ordering: alphabetical, but push common "headline" industries first if present.
+    return sorted(set(cols))
+
+
+@st.cache_data
+def _discover_sales_pairs_from_outputs(base_dir: str | Path, scenario_id: str) -> list[tuple[str, str]]:
+    """
+    Infer available (seller, buyer) industry pairs from filenames:
+      GBR_{seller}_to_{buyer}_sales_{scenario_id}_{timestamp}.csv
+    """
+    output_dir = Path(base_dir)
+    if not output_dir.exists():
+        return []
+
+    pairs: set[tuple[str, str]] = set()
+    suffix = f"_sales_{scenario_id}_"
+    for file in output_dir.glob("GBR_*_sales_*.csv"):
+        stem = file.stem  # without .csv
+        if suffix not in stem:
+            continue
+        # Example stem: GBR_c28_to_a01_sales_baseline_1774439464074
+        body = stem[4:] if stem.startswith("GBR_") else stem
+        sales_split = body.split(f"_sales_{scenario_id}_", 1)[0]
+        if "_to_" not in sales_split:
+            continue
+        seller, buyer = sales_split.split("_to_", 1)
+        if seller and buyer:
+            pairs.add((seller.upper(), buyer.upper()))
+
+    return sorted(pairs)
+
+
+def _pick_reference_scenario_for_discovery(
+    base_dir: str | Path,
+    scenario_ids: list[str],
+    *,
+    variable: str | None = None,
+    for_sales_pairs: bool = False,
+) -> str | None:
+    """
+    Pick the first scenario_id that actually has discoverable outputs in base_dir.
+
+    This prevents the UI from appearing "empty" when the user lists multiple scenario IDs
+    but only a subset of them have output files on disk.
+    """
+    if not scenario_ids:
+        return None
+
+    for scenario_id in scenario_ids:
+        if for_sales_pairs:
+            if _discover_sales_pairs_from_outputs(base_dir, scenario_id):
+                return scenario_id
+        else:
+            if variable is None:
+                continue
+            if _discover_industry_codes_from_outputs(base_dir, scenario_id, variable):
+                return scenario_id
+
+    return scenario_ids[0]
+
+
+@st.cache_data
+def load_shallow_output(base_dir, scenario_id):
+    """Load shallow output CSV files for a scenario ID from a single output folder."""
+    output_dir = Path(base_dir)
+    if not output_dir.exists():
         return None
 
     all_runs = []
-    for file in sorted(shallow_dir.glob("GBR_shallow_output_*.csv")):
+    # Preferred convention: GBR_shallow_output_{scenario_id}_{timestamp}.csv
+    for file in sorted(output_dir.glob(f"GBR_shallow_output_{scenario_id}_*.csv")):
         try:
             run_data = pd.read_csv(file, index_col=0)
             all_runs.append(run_data)
         except Exception as e:
             st.warning(f"Error loading {file}: {str(e)}")
             continue
+
+    # Backward-compatible fallback for older naming (no scenario ID in filename).
+    # In that format we cannot reliably split scenarios if all outputs share one folder.
+    if not all_runs and scenario_id == "baseline":
+        for file in sorted(output_dir.glob("GBR_shallow_output_*.csv")):
+            try:
+                run_data = pd.read_csv(file, index_col=0)
+                all_runs.append(run_data)
+            except Exception as e:
+                st.warning(f"Error loading {file}: {str(e)}")
+                continue
 
     if not all_runs:
         return None
@@ -57,25 +145,14 @@ def load_shallow_output(scenario_dir):
 
 
 @st.cache_data
-def load_industry_timeseries(scenario_dir, variable="production"):
-    """Load all industry time series CSV files for a scenario"""
-    scenario_path = Path(scenario_dir)
-    scenario_name = scenario_path.name
-
-    # Find the directory matching the pattern mc_{scenario}_{variable}
-    pattern = f"mc_{scenario_name}_{variable}"
-    industry_dir = None
-
-    for subdir in scenario_path.iterdir():
-        if subdir.is_dir() and subdir.name == pattern:
-            industry_dir = subdir
-            break
-
-    if industry_dir is None:
+def load_industry_timeseries(base_dir, scenario_id, variable="production"):
+    """Load industry time series CSV files for a scenario ID from a single output folder."""
+    output_dir = Path(base_dir)
+    if not output_dir.exists():
         return None
 
     all_runs = []
-    for file in sorted(industry_dir.glob(f"GBR_{variable}_{scenario_name}_*.csv")):
+    for file in sorted(output_dir.glob(f"GBR_{variable}_{scenario_id}_*.csv")):
         try:
             # Read CSV with Time as index (first column)
             run_data = pd.read_csv(file, index_col=0)
@@ -94,29 +171,17 @@ def load_industry_timeseries(scenario_dir, variable="production"):
 
 
 @st.cache_data
-def load_industry_sales(scenario_dir, seller_industry="C25", buyer_industry="C29"):
-    """Load all industry-to-industry sales CSV files for a scenario"""
-    scenario_path = Path(scenario_dir)
-    scenario_name = scenario_path.name
-
-    # Find the directory matching the pattern mc_{scenario}_{seller}_to_{buyer}_sales
-    pattern = f"mc_{scenario_name}_{seller_industry.lower()}_to_{buyer_industry.lower()}_sales"
-    sales_dir = None
-
-    for subdir in scenario_path.iterdir():
-        if subdir.is_dir() and subdir.name == pattern:
-            sales_dir = subdir
-            break
-
-    if sales_dir is None:
+def load_industry_sales(base_dir, scenario_id, seller_industry="C28", buyer_industry="A01"):
+    """Load industry-to-industry sales CSV files for a scenario ID from a single output folder."""
+    output_dir = Path(base_dir)
+    if not output_dir.exists():
         return None
 
     all_runs = []
     col_name = f"{seller_industry}_to_{buyer_industry}_sales_LCU"
 
-    for file in sorted(
-        sales_dir.glob(f"GBR_{seller_industry.lower()}_to_{buyer_industry.lower()}_sales_{scenario_name}_*.csv")
-    ):
+    pattern = f"GBR_{seller_industry.lower()}_to_{buyer_industry.lower()}_sales_{scenario_id}_*.csv"
+    for file in sorted(output_dir.glob(pattern)):
         try:
             run_data = pd.read_csv(file, index_col=0)
 
@@ -386,10 +451,58 @@ def main():
 
     st.title("Scenario Comparison Dashboard")
 
-    with st.sidebar:
-        st.header("Configuration")
+    # Allow setting defaults via URL, e.g.:
+    #   http://localhost:8501/?base_dir=dev/output/run_2026_03_25
+    # Streamlit's query param API differs across versions, so support both.
+    query_params: dict[str, list[str] | str] = {}
+    try:
+        query_params = dict(st.query_params)  # type: ignore[attr-defined]
+    except Exception:
+        try:
+            query_params = st.experimental_get_query_params()  # type: ignore[assignment]
+        except Exception:
+            query_params = {}
 
-        base_dir = st.text_input("Base Output Directory", value="dev/output")
+    def _get_query_param(name: str) -> str | None:
+        val = query_params.get(name)
+        if val is None:
+            return None
+        if isinstance(val, list):
+            return val[0] if val else None
+        return str(val)
+
+    with st.sidebar:
+        st.header("Scenario folders")
+
+        baseline_dir_default = _get_query_param("baseline_dir") or ""
+        shocked_dir_default = _get_query_param("shocked_dir") or ""
+        subsidised_dir_default = _get_query_param("subsidised_dir") or ""
+
+        baseline_dir = st.text_input("Baseline folder", value=baseline_dir_default)
+        shocked_dir = st.text_input("Shocked folder", value=shocked_dir_default)
+        subsidised_dir = st.text_input("Subsidised folder", value=subsidised_dir_default)
+
+        def _norm_dir(s: str) -> str | None:
+            s2 = s.strip()
+            return s2 if s2 else None
+
+        scenario_dirs_raw: dict[str, str | None] = {
+            "baseline": _norm_dir(baseline_dir),
+            "shocked": _norm_dir(shocked_dir),
+            "subsidised": _norm_dir(subsidised_dir),
+        }
+        scenario_dirs: dict[str, str | None] = {}
+        for k, v in scenario_dirs_raw.items():
+            scenario_dirs[k] = v
+
+        scenario_ids_csv = st.text_input("Scenario File IDs", value="baseline,shocked,subsidised")
+        scenario_ids = [s.strip() for s in scenario_ids_csv.split(",") if s.strip()]
+        if not scenario_ids:
+            scenario_ids = ["baseline", "shocked", "subsidised"]
+
+        active_scenario_ids = [sid for sid in scenario_ids if scenario_dirs.get(sid)]
+        if not active_scenario_ids:
+            st.warning("No scenario folders are configured. Provide at least one scenario folder path.")
 
         st.markdown("---")
         st.subheader("Display Options")
@@ -459,75 +572,81 @@ def main():
         selected_display = st.selectbox("Select industry variable:", industry_variable_display, index=0)
         # Get the actual variable name from the display name
         industry_variable = industry_variable_options[industry_variable_display.index(selected_display)]
-        industry_codes = st.multiselect(
-            "Select industries to compare:",
-            [
-                "A01",
-                "A03",
-                "B05",
-                "B07",
-                "B09",
-                "C10T12",
-                "C13T15",
-                "C16",
-                "C17",
-                "C19",
-                "C20",
-                "C21",
-                "C22",
-                "C23",
-                "C24",
-                "C25",
-                "C26",
-                "C27",
-                "C28",
-                "C29",
-                "C30",
-                "C31T33",
-                "D",
-                "E",
-                "F",
-                "G",
-                "H49",
-                "H50",
-                "H51",
-                "H52",
-                "H53",
-                "I",
-                "J58T60",
-                "J61",
-                "J62",
-                "K",
-                "L",
-                "M",
-                "N",
-                "O",
-                "P",
-                "Q",
-                "R_S",
-            ],
-            default=["C25", "C29"],
+        # Pick a scenario that has outputs in its configured folder (prevents empty dropdowns).
+        reference_scenario = None
+        for sid in active_scenario_ids:
+            d = scenario_dirs.get(sid)
+            if d and _discover_industry_codes_from_outputs(d, sid, industry_variable):
+                reference_scenario = sid
+                break
+        if reference_scenario is None and active_scenario_ids:
+            reference_scenario = active_scenario_ids[0]
+        discovered_industries = (
+            _discover_industry_codes_from_outputs(
+                scenario_dirs.get(reference_scenario) or "", reference_scenario, industry_variable
+            )
+            if reference_scenario is not None
+            else []
         )
+        if discovered_industries:
+            default_inds = [c for c in ["C28", "A01"] if c in discovered_industries]
+            if not default_inds:
+                default_inds = discovered_industries[: min(2, len(discovered_industries))]
+            industry_codes = st.multiselect(
+                "Select industries to compare:",
+                discovered_industries,
+                default=default_inds,
+            )
+        else:
+            st.info(
+                "No industry time series outputs found yet for the selected variable. "
+                "Run the model or check the Base Output Directory."
+            )
+            industry_codes = []
 
         st.markdown("---")
         st.subheader("Industry-to-Industry Sales")
-        seller_industry = st.selectbox("Seller Industry:", ["C25", "C26", "C27", "C28", "C29"], index=0)
-        buyer_industry = st.selectbox("Buyer Industry:", ["C25", "C26", "C27", "C28", "C29"], index=4)
+        reference_scenario_for_sales = None
+        for sid in active_scenario_ids:
+            d = scenario_dirs.get(sid)
+            if d and _discover_sales_pairs_from_outputs(d, sid):
+                reference_scenario_for_sales = sid
+                break
+        if reference_scenario_for_sales is None and active_scenario_ids:
+            reference_scenario_for_sales = active_scenario_ids[0]
+        discovered_pairs = (
+            _discover_sales_pairs_from_outputs(
+                scenario_dirs.get(reference_scenario_for_sales) or "", reference_scenario_for_sales
+            )
+            if reference_scenario_for_sales is not None
+            else []
+        )
+        if discovered_pairs:
+            sellers = sorted({s for s, _ in discovered_pairs})
+            buyers = sorted({b for _, b in discovered_pairs})
+            default_seller = "C28" if "C28" in sellers else sellers[0]
+            default_buyer = "A01" if "A01" in buyers else buyers[0]
+            seller_industry = st.selectbox("Seller Industry:", sellers, index=sellers.index(default_seller))
+            buyer_industry = st.selectbox("Buyer Industry:", buyers, index=buyers.index(default_buyer))
+        else:
+            st.info(
+                "No industry-to-industry sales outputs found yet. "
+                "Those plots appear once your runs generate "
+                "`GBR_<seller>_to_<buyer>_sales_<scenario_id>_<timestamp>.csv` files."
+            )
+            seller_industry = st.selectbox("Seller Industry:", ["A01", "C25", "C26", "C27", "C28", "C29"], index=0)
+            buyer_industry = st.selectbox("Buyer Industry:", ["A01", "C25", "C26", "C27", "C28", "C29"], index=4)
 
-    # Define scenarios
-    scenarios = {
-        "baseline": Path(base_dir) / "baseline",
-        "C29_shocked": Path(base_dir) / "C29_shocked",
-        "C29_subsidised": Path(base_dir) / "C29_subsidised",
-    }
+    # Define scenarios by file IDs (only include scenarios with a configured folder)
+    scenarios = {scenario_id: scenario_id for scenario_id in scenario_ids if scenario_dirs.get(scenario_id)}
 
     # Load shallow output data
     st.header("Shallow Output Variables Comparison")
 
     if shallow_vars:
         shallow_data = {}
-        for scenario, scenario_path in scenarios.items():
-            shallow_data[scenario] = load_shallow_output(scenario_path)
+        for scenario in scenarios.keys():
+            shallow_data[scenario] = load_shallow_output(scenario_dirs.get(scenario) or "", scenario)
 
         # Create tabs for each variable
         tabs = st.tabs(shallow_vars)
@@ -564,8 +683,10 @@ def main():
 
     if industry_codes:
         industry_data = {}
-        for scenario, scenario_path in scenarios.items():
-            industry_data[scenario] = load_industry_timeseries(scenario_path, industry_variable)
+        for scenario in scenarios.keys():
+            industry_data[scenario] = load_industry_timeseries(
+                scenario_dirs.get(scenario) or "", scenario, industry_variable
+            )
 
         # Create tabs for each industry
         tabs = st.tabs(industry_codes)
@@ -603,8 +724,10 @@ def main():
     st.header("Industry-to-Industry Sales Comparison")
 
     sales_data = {}
-    for scenario, scenario_path in scenarios.items():
-        sales_data[scenario] = load_industry_sales(scenario_path, seller_industry, buyer_industry)
+    for scenario in scenarios.keys():
+        sales_data[scenario] = load_industry_sales(
+            scenario_dirs.get(scenario) or "", scenario, seller_industry, buyer_industry
+        )
 
     scenario_stats = {}
     col_name = f"{seller_industry}_to_{buyer_industry}_sales_LCU"
