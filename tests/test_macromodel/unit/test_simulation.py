@@ -770,24 +770,41 @@ def test_firms_energy_transition_hook(datawrapper, tmp_path):
     # Run only prehooks (avoid full iteration side-effects).
     simulation.run_prehooks(t=0, year=simulation.timestep.year, month=simulation.timestep.month)
 
+    # Baseline tech multipliers must remain untouched.
     multipliers = firms.states.get("intermediate_tech_multipliers")
-    assert multipliers is not None, "Expected intermediate tech multipliers to be created"
-    assert multipliers.shape == (len(firms.states["Industry"]), len(industries))
+    assert multipliers is not None
+    assert np.allclose(multipliers, existing), "Hook should not mutate intermediate_tech_multipliers"
+
+    intervention = firms.states.get("intermediate_tech_intervention_multipliers")
+    assert intervention is not None, "Expected intervention multipliers to be created"
+    assert intervention.shape == (len(firms.states["Industry"]), len(industries))
 
     target_indices = [industries.index(c) for c in target_industries]
     firm_industry_idx = firms.states["Industry"]
     target_firms_mask = np.isin(firm_industry_idx, np.array(target_indices, dtype=firm_industry_idx.dtype))
 
-    # Target firms in intervention year: existing (1.2) * schedule factor (1.5)
-    assert np.allclose(multipliers[target_firms_mask, d_idx], 1.2 * extra_factor)
-    # Non-target firms: unchanged (still 1.2)
-    assert np.allclose(multipliers[~target_firms_mask, d_idx], 1.2)
+    # Target firms in intervention year: intervention layer equals schedule factor
+    assert np.allclose(intervention[target_firms_mask, d_idx], extra_factor)
+    # Non-target firms: intervention layer is 1.0
+    assert np.allclose(intervention[~target_firms_mask, d_idx], 1.0)
+
+    # Effective coefficients should include BOTH layers (baseline * intervention).
+    base_intermediate_coeffs = firms.base_intermediate_inputs_productivity_matrix
+    firm_industries = firms.states["Industry"]
+    base_for_firms = base_intermediate_coeffs[:, firm_industries].T
+    effective = firms.get_effective_intermediate_coefficients()
+    assert np.allclose(effective[~target_firms_mask, d_idx], base_for_firms[~target_firms_mask, d_idx] * 1.2)
+    assert np.allclose(
+        effective[target_firms_mask, d_idx], base_for_firms[target_firms_mask, d_idx] * 1.2 * extra_factor
+    )
 
     # Running the prehook again should not compound: it should always start from original.
     simulation.run_prehooks(t=1, year=simulation.timestep.year, month=simulation.timestep.month)
     multipliers_2 = firms.states.get("intermediate_tech_multipliers")
-    assert np.allclose(multipliers_2[target_firms_mask, d_idx], 1.2 * extra_factor)
-    assert np.allclose(multipliers_2[~target_firms_mask, d_idx], 1.2)
+    intervention_2 = firms.states.get("intermediate_tech_intervention_multipliers")
+    assert np.allclose(multipliers_2, existing), "Hook should still not mutate intermediate_tech_multipliers"
+    assert np.allclose(intervention_2[target_firms_mask, d_idx], extra_factor)
+    assert np.allclose(intervention_2[~target_firms_mask, d_idx], 1.0)
 
 
 def test_heterogeneous_investment_effectiveness(datawrapper):
