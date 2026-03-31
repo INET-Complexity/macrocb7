@@ -29,15 +29,16 @@ from macromodel.simulation import Simulation
 from sbi.utils import BoxUniform
 
 from .configuration import apply_labour_exploration_joint_constraints, apply_theta_vector
+from .constants import LABOUR_SIM_POLEDNA_CLEARING_MAX_SEED_RETRIES
 
 # Order matches DEFAULT_LABOUR_CALIBRATION_PARAM_NAMES (first 8 components).
 # Aligned with LABOUR_EXPLORATION_BOUNDS_* in parameter_recovery.constants (Poledna-safe box).
 _LABOUR_PRIOR_LOW = np.array(
-    [0.55, 0.55, 0.0, 0.82, -0.35, -0.06, -0.06, 0.0],
+    [0.58, 0.58, 0.0, 0.85, -0.35, -0.06, -0.06, 0.0],
     dtype=np.float32,
 )
 _LABOUR_PRIOR_HIGH = np.array(
-    [1.52, 1.58, 0.04, 1.58, 0.52, 0.06, 0.06, 2.5],
+    [1.48, 1.48, 0.03, 1.52, 0.52, 0.06, 0.06, 2.5],
     dtype=np.float32,
 )
 
@@ -180,23 +181,38 @@ def make_abm_simulate_fn(
     names_t = tuple(param_names)
 
     def simulate_fn(theta_star: np.ndarray, seed: int) -> np.ndarray:
-        cfg = copy.deepcopy(base_configuration)
-        cfg.seed = int(seed)
         th = apply_labour_exploration_joint_constraints(
             np.asarray(theta_star, dtype=float).ravel(),
             low_np,
             high_np,
             names_t,
         )
-        cfg = updater(cfg, th)
-        model.reset(configuration=cfg)
-        model.run()
-        y = np.asarray(obs(model), dtype=float).ravel()
-        if not np.all(np.isfinite(y)):
-            raise RuntimeError(
-                "Observer returned non-finite summaries (simulation may be unstable for this θ and seed)."
-            )
-        return y
+        base_seed = int(seed)
+        last_assert: AssertionError | None = None
+        n_try = max(1, int(LABOUR_SIM_POLEDNA_CLEARING_MAX_SEED_RETRIES))
+        for attempt in range(n_try):
+            cfg = copy.deepcopy(base_configuration)
+            cfg.seed = base_seed + attempt
+            cfg = updater(cfg, th)
+            model.reset(configuration=cfg)
+            try:
+                model.run()
+            except AssertionError as err:
+                last_assert = err
+                continue
+            y = np.asarray(obs(model), dtype=float).ravel()
+            if not np.all(np.isfinite(y)):
+                raise RuntimeError(
+                    "Observer returned non-finite summaries (simulation may be unstable for this θ and seed)."
+                )
+            return y
+        msg = (
+            f"Simulation hit Poledna clearing assert after {n_try} seed offsets "
+            f"(no_zero_employees). θ after joint projection = {th!r}."
+        )
+        if last_assert is not None:
+            raise RuntimeError(msg) from last_assert
+        raise RuntimeError(msg)
 
     return simulate_fn
 

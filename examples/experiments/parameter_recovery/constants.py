@@ -35,20 +35,20 @@ DEFAULT_LABOUR_CALIBRATION_PARAM_NAMES: tuple[str, ...] = (
 #
 # Same order as :data:`DEFAULT_LABOUR_CALIBRATION_PARAM_NAMES`.
 LABOUR_EXPLORATION_BOUNDS_LOW: tuple[float, ...] = (
-    0.55,
-    0.55,
+    0.58,
+    0.58,
     0.0,
-    0.82,
+    0.85,
     -0.35,
     -0.06,
     -0.06,
     0.0,
 )
 LABOUR_EXPLORATION_BOUNDS_HIGH: tuple[float, ...] = (
+    1.48,
+    1.48,
+    0.03,
     1.52,
-    1.58,
-    0.04,
-    1.58,
     0.52,
     0.06,
     0.06,
@@ -56,4 +56,8 @@ LABOUR_EXPLORATION_BOUNDS_HIGH: tuple[float, ...] = (
 )
 
 # Minimum γ_H / γ_F for joint projection (see ``apply_labour_exploration_joint_constraints``).
-LABOUR_EXPLORATION_HIRING_PER_FIRING_RATIO: float = 0.35
+# Raised after residual Poledna ``no_zero_employees`` failures at 0.35 with stochastic clearing.
+LABOUR_EXPLORATION_HIRING_PER_FIRING_RATIO: float = 0.45
+
+# Retries with different ``SimulationConfiguration.seed`` when clearing asserts (same θ).
+LABOUR_SIM_POLEDNA_CLEARING_MAX_SEED_RETRIES: int = 16

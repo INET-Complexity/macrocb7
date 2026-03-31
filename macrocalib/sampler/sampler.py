@@ -1,3 +1,4 @@
+import copy
 import os
 from pathlib import Path
 from typing import Callable, Optional, Protocol, Self
@@ -160,10 +161,30 @@ class Sampler:
         """
 
         def simulator(theta: np.ndarray) -> np.ndarray:
+            try:
+                from examples.experiments.parameter_recovery.constants import (
+                    LABOUR_SIM_POLEDNA_CLEARING_MAX_SEED_RETRIES,
+                )
+
+                n_try = max(1, int(LABOUR_SIM_POLEDNA_CLEARING_MAX_SEED_RETRIES))
+            except ImportError:
+                n_try = 12
             new_configuration = self.configuration_updater(self.base_configuration, theta)
-            model.reset(configuration=new_configuration)
-            model.run()
-            return self.observer(model)
+            base_seed = int(new_configuration.seed)
+            last_assert: AssertionError | None = None
+            for attempt in range(n_try):
+                cfg = copy.deepcopy(new_configuration)
+                cfg.seed = base_seed + attempt
+                model.reset(configuration=cfg)
+                try:
+                    model.run()
+                except AssertionError as err:
+                    last_assert = err
+                    continue
+                return self.observer(model)
+            raise RuntimeError(
+                f"Simulation failed after {n_try} seed retries (e.g. Poledna labour clearing assert)."
+            ) from last_assert
 
         return simulator
 
@@ -233,10 +254,30 @@ class Sampler:
         """
         if not model:
             model = self.instantiate_model()
+        try:
+            from examples.experiments.parameter_recovery.constants import (
+                LABOUR_SIM_POLEDNA_CLEARING_MAX_SEED_RETRIES,
+            )
+
+            n_try = max(1, int(LABOUR_SIM_POLEDNA_CLEARING_MAX_SEED_RETRIES))
+        except ImportError:
+            n_try = 12
         new_configuration = self.configuration_updater(self.base_configuration, theta)
-        model.reset(configuration=new_configuration)
-        model.run()
-        return model
+        base_seed = int(new_configuration.seed)
+        last_assert: AssertionError | None = None
+        for attempt in range(n_try):
+            cfg = copy.deepcopy(new_configuration)
+            cfg.seed = base_seed + attempt
+            model.reset(configuration=cfg)
+            try:
+                model.run()
+            except AssertionError as err:
+                last_assert = err
+                continue
+            return model
+        raise RuntimeError(
+            f"Simulation failed after {n_try} seed retries (e.g. Poledna labour clearing assert)."
+        ) from last_assert
 
 
 def process_runs(runs_dict: dict) -> (torch.tensor, torch.tensor):
