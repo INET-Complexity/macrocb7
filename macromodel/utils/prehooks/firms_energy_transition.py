@@ -79,7 +79,9 @@ def create_firms_energy_transition_hook(
         year_to_oil_multiplier[y] = _def_multiplier(oil_raw, label="oil_multiplier", year=y)
         year_to_gas_multiplier[y] = _def_multiplier(gas_raw, label="gas_multiplier", year=y)
 
-    def firms_energy_transition_hook(simulation: Simulation, t: int, year: int, month: int) -> None:
+    def firms_energy_transition_hook(
+        simulation: Simulation, t: int, year: int, month: int
+    ) -> None:
         country = simulation.countries[country_code]
         firms = country.firms
         industries = firms.industries
@@ -90,15 +92,25 @@ def create_firms_energy_transition_hook(
 
         # Define the electricity, oil, and gas producers
         electricity_idx = (
-            industries.index(electricity_sector_code) if electricity_sector_code in industries else None
+            industries.index(electricity_sector_code)
+            if electricity_sector_code in industries
+            else None
         )
         oil_input_indices = [industries.index(c) for c in oil_sector_codes if c in industries]
-        gas_input_idx = industries.index(gas_sector_code) if gas_sector_code in industries else None
+        gas_input_idx = (
+            industries.index(gas_sector_code) if gas_sector_code in industries else None
+        )
 
         # Define the electricity, oil, and gas buyers
-        elec_target_indices = [industries.index(c) for c in resolved_elec_targets if c in industries]
-        oil_target_indices = [industries.index(c) for c in resolved_oil_targets if c in industries]
-        gas_target_indices = [industries.index(c) for c in resolved_gas_targets if c in industries]
+        elec_target_indices = [
+            industries.index(c) for c in resolved_elec_targets if c in industries
+        ]
+        oil_target_indices = [
+            industries.index(c) for c in resolved_oil_targets if c in industries
+        ]
+        gas_target_indices = [
+            industries.index(c) for c in resolved_gas_targets if c in industries
+        ]
         if not elec_target_indices and not oil_target_indices and not gas_target_indices:
             return
 
