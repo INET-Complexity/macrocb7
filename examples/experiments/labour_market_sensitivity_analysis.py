@@ -33,6 +33,12 @@ Parameter bounds for ``--mode abm`` come from
 :data:`examples.experiments.parameter_recovery.constants.LABOUR_EXPLORATION_BOUNDS_LOW` /
 :data:`LABOUR_EXPLORATION_BOUNDS_HIGH` (conservative box vs the old wide prior: avoids Poledna
 clearing failures when firms would otherwise end with zero employees).
+
+**Saltelli / PRCC (default):** before each simulation, ``for_global_variance_sa=True`` pins
+``random_firing_probability`` to the box **minimum** (typically 0), ``individuals_quitting_temperature``
+to **1.0**, and clamps labour-input shifters to **±0.03**. Other coordinates still vary on the Sobol
+lattice; Sobol indices for the pinned / clamped entries are **not** those of the full exploratory
+box (use OAT or ``--no-global-sa-pin-separation`` if you accept Poledna assert risk).
 """
 
 from __future__ import annotations
@@ -410,8 +416,18 @@ def run_sobol(
     n_base: int,
     base_seed: int,
     param_names: Sequence[str] | None = None,
+    pin_separation_for_global_sa: bool = True,
 ) -> dict[str, Any]:
-    """Saltelli–Sobol with ``n_base`` rows per draw; ``n_base * (2 + p)`` model evaluations."""
+    """
+    Saltelli–Sobol with ``n_base`` rows per matrix; ``n_base * (2 + p)`` model evaluations.
+
+    Quasi-random points are drawn in ``[low, high]^p`` (Sobol in unit cube, then scaled), then
+    :func:`apply_labour_exploration_joint_constraints` is applied row-wise. If
+    ``pin_separation_for_global_sa`` is True (default for ABM), each row is further projected with
+    ``for_global_variance_sa=True`` **immediately before** ``simulate_fn`` so Poledna clearing
+    does not assert on stochastic separations; Sobol columns for random firing / quit temperature
+    then do not vary **across evaluations** (indices for those inputs are trivial).
+    """
     rng = np.random.default_rng(base_seed)
     p = len(low)
     a_u, b_u = sample_sobol_ab_matrices(p, n_base, rng)
@@ -421,10 +437,18 @@ def run_sobol(
         a = _apply_joint_to_rows(a, low, high, param_names)
         b = _apply_joint_to_rows(b, low, high, param_names)
 
+    def _row_for_sim(row: np.ndarray) -> np.ndarray:
+        r = np.asarray(row, dtype=float).ravel()
+        if param_names is not None and pin_separation_for_global_sa:
+            return apply_labour_exploration_joint_constraints(
+                r, low, high, param_names, for_global_variance_sa=True
+            )
+        return r
+
     def _eval_matrix(mat: np.ndarray, seed0: int) -> np.ndarray:
         rows = []
         for i in range(mat.shape[0]):
-            rows.append(simulate_fn(mat[i], seed0 + i))
+            rows.append(simulate_fn(_row_for_sim(mat[i]), seed0 + i))
         return np.stack(rows, axis=0)
 
     y_a = _eval_matrix(a, base_seed + 10_000)
@@ -454,6 +478,7 @@ def run_prcc(
     n_samples: int,
     base_seed: int,
     param_names: Sequence[str] | None = None,
+    pin_separation_for_global_sa: bool = True,
 ) -> dict[str, Any]:
     """Monte Carlo sample in the box; rank-based PRCC."""
     rng = np.random.default_rng(base_seed)
@@ -463,9 +488,16 @@ def run_prcc(
     if param_names is not None:
         theta = _apply_joint_to_rows(theta, low, high, param_names)
     y = np.zeros((n_samples, len(LABOUR_SENSITIVITY_OUTPUT_NAMES)), dtype=float)
+    theta_effective = np.asarray(theta, dtype=float).copy()
     for i in range(n_samples):
-        y[i] = simulate_fn(theta[i], base_seed + 40_000 + i)
-    prcc = prcc_matrix(theta, y)
+        row = theta[i].copy()
+        if param_names is not None and pin_separation_for_global_sa:
+            row = apply_labour_exploration_joint_constraints(
+                row, low, high, param_names, for_global_variance_sa=True
+            )
+        theta_effective[i] = row
+        y[i] = simulate_fn(row, base_seed + 40_000 + i)
+    prcc = prcc_matrix(theta_effective, y)
     return {"PRCC": prcc.tolist(), "n_samples": n_samples}
 
 
@@ -614,6 +646,7 @@ def main_abm(
     base_seed: int,
     burn_in: int,
     param_names: Sequence[str] | None = None,
+    pin_separation_for_global_sa: bool = True,
 ) -> dict[str, Any]:
     from macro_data import DataWrapper
 
@@ -643,6 +676,7 @@ def main_abm(
         "theta_star": theta_star.tolist(),
         "bounds_low": low.tolist(),
         "bounds_high": high.tolist(),
+        "global_sa_separation_pinned": pin_separation_for_global_sa,
     }
 
     if analysis in ("oat", "all"):
@@ -669,6 +703,7 @@ def main_abm(
             n_base=n_base,
             base_seed=base_seed,
             param_names=names,
+            pin_separation_for_global_sa=pin_separation_for_global_sa,
         )
         plot_sobol_bars(
             names,
@@ -685,6 +720,7 @@ def main_abm(
             n_samples=max(256, n_base),
             base_seed=base_seed,
             param_names=names,
+            pin_separation_for_global_sa=pin_separation_for_global_sa,
         )
         plot_prcc_heatmap(
             np.asarray(summary["prcc"]["PRCC"]),
@@ -711,6 +747,14 @@ def main() -> None:
     parser.add_argument("--burn-in", type=int, default=3, help="periods dropped for macro moments")
     parser.add_argument("--out-dir", type=Path, default=_REPO / "examples/experiments/validation_output/labour_sensitivity")
     parser.add_argument("--seed", type=int, default=42)
+    parser.add_argument(
+        "--no-global-sa-pin-separation",
+        action="store_true",
+        help=(
+            "Sobol/PRCC only: do not pin random_firing_probability (→low) and quit temperature (→1.0); "
+            "full box variation but higher risk of Poledna no_zero_employees."
+        ),
+    )
     args = parser.parse_args()
 
     if args.mode == "abm" and args.pickle_path is None:
@@ -735,6 +779,7 @@ def main() -> None:
             out_dir=args.out_dir,
             base_seed=args.seed,
             burn_in=args.burn_in,
+            pin_separation_for_global_sa=not args.no_global_sa_pin_separation,
         )
     print("Wrote", args.out_dir / "sensitivity_summary.json")
 

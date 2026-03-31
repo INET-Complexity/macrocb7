@@ -42,6 +42,7 @@ def apply_labour_exploration_joint_constraints(
     param_names: Sequence[str],
     *,
     min_hiring_per_firing: float | None = None,
+    for_global_variance_sa: bool = False,
 ) -> np.ndarray:
     """
     Stabilise labour θ for Poledna clearing:
@@ -49,6 +50,11 @@ def apply_labour_exploration_joint_constraints(
     - **γ_H / γ_F**: enforce γ_H ≥ ratio·γ_F inside the box.
     - **Random firing / quit temperature**: apply hard caps (``LABOUR_POLEDNA_MAX_*``) so joint
       stochastic separations do not routinely drive firms to zero employment.
+    - **for_global_variance_sa**: for Saltelli / dense MC grids, pin ``random_firing_probability``
+      to its **lower bound** (usually 0) and ``individuals_quitting_temperature`` to **1.0**
+      (macromodel default) so Poledna does not assert on ``no_zero_employees`` from stochastic
+      separations. Sobol indices for those coordinates then refer to the **submodel** with
+      baseline separation noise only; use OAT or a smaller local design to stress those knobs.
     """
     names = tuple(param_names)
     t = np.asarray(theta, dtype=float).ravel().copy()
@@ -82,6 +88,21 @@ def apply_labour_exploration_joint_constraints(
         iq = names.index("individuals_quitting_temperature")
         cap_q = float(min(hi[iq], LABOUR_POLEDNA_MAX_QUIT_TEMPERATURE_CAP))
         t[iq] = float(np.clip(t[iq], lo[iq], cap_q))
+
+    if for_global_variance_sa:
+        if "random_firing_probability" in names:
+            ir = names.index("random_firing_probability")
+            t[ir] = float(lo[ir])
+        if "individuals_quitting_temperature" in names:
+            iq = names.index("individuals_quitting_temperature")
+            t[iq] = float(np.clip(1.0, lo[iq], hi[iq]))
+        for nm, w in (
+            ("labour_inputs_increase_employed", 0.03),
+            ("labour_inputs_decrease_unemployed", 0.03),
+        ):
+            if nm in names:
+                ix = names.index(nm)
+                t[ix] = float(np.clip(t[ix], -w, w))
 
     return t
 
