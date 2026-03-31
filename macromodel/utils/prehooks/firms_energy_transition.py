@@ -64,32 +64,32 @@ def create_firms_energy_transition_hook(
             f"{missing}. Found columns: {list(df.columns)}"
         )
 
+    def _sanitize_multiplier(value: float, *, label: str, year: int) -> float:
+        """
+        Replace NaN and negative values with 1.0.
+        """
+        if not np.isfinite(value) or value <= 0.0:
+            logging.warning(
+                "Firms energy transition hook: Invalid %s=%s for year %s; defaulting to 1.0",
+                label,
+                value,
+                year,
+            )
+            return 1.0
+        return float(value)
+
     year_to_electricity_multiplier: dict[int, float] = {}
     year_to_oil_multiplier: dict[int, float] = {}
     year_to_gas_multiplier: dict[int, float] = {}
     for _, row in df.iterrows():
         y = int(row["year"])
-        elec = float(row["electricity_multiplier"])
-        oil = float(row["oil_multiplier"])
-        gas = float(row["gas_multiplier"])
-        if not np.isfinite(elec) or elec <= 0.0:
-            raise ValueError(
-                "Firms energy transition hook: electricity_multiplier must be a finite positive number. "
-                f"Got {elec} for year {y}."
-            )
-        if not np.isfinite(oil) or oil <= 0.0:
-            raise ValueError(
-                "Firms energy transition hook: oil_multiplier must be a finite positive number. "
-                f"Got {oil} for year {y}."
-            )
-        if not np.isfinite(gas) or gas <= 0.0:
-            raise ValueError(
-                "Firms energy transition hook: gas_multiplier must be a finite positive number. "
-                f"Got {gas} for year {y}."
-            )
-        year_to_electricity_multiplier[y] = elec
-        year_to_oil_multiplier[y] = oil
-        year_to_gas_multiplier[y] = gas
+        elec_raw = float(row["electricity_multiplier"])
+        oil_raw = float(row["oil_multiplier"])
+        gas_raw = float(row["gas_multiplier"])
+
+        year_to_electricity_multiplier[y] = _sanitize_multiplier(elec_raw, label="electricity_multiplier", year=y)
+        year_to_oil_multiplier[y] = _sanitize_multiplier(oil_raw, label="oil_multiplier", year=y)
+        year_to_gas_multiplier[y] = _sanitize_multiplier(gas_raw, label="gas_multiplier", year=y)
 
     def firms_energy_transition_hook(simulation: Simulation, t: int, year: int, month: int) -> None:
         country = simulation.countries[country_code]
