@@ -749,13 +749,17 @@ def test_firms_energy_transition_hook(datawrapper, tmp_path):
 
     year = int(simulation.timestep.year)
     extra_factor = 1.5
-    schedule_path = tmp_path / "electricity_multiplier.csv"
-    pd.DataFrame([{"year": year, "electricity_multiplier": extra_factor}]).to_csv(schedule_path, index=False)
+    oil_factor = 1.3
+    schedule_path = tmp_path / "energy_multipliers.csv"
+    pd.DataFrame(
+        [{"year": year, "electricity_multiplier": extra_factor, "oil_multiplier": oil_factor}]
+    ).to_csv(schedule_path, index=False)
 
     hook = create_firms_energy_transition_hook(
         country_code="FRA",
         csv_path=schedule_path,
         target_industries=target_industries,
+        target_industries_oil=target_industries,
     )
     simulation.prehooks.append(hook)
 
@@ -788,6 +792,13 @@ def test_firms_energy_transition_hook(datawrapper, tmp_path):
     # Non-target firms: intervention layer is 1.0
     assert np.allclose(intervention[~target_firms_mask, d_idx], 1.0)
 
+    # Oil intervention should apply to purchases from C19 and B05 (if present).
+    oil_sector_codes = ["C19", "B05"]
+    oil_input_indices = [industries.index(c) for c in oil_sector_codes if c in industries]
+    for oil_idx in oil_input_indices:
+        assert np.allclose(intervention[target_firms_mask, oil_idx], oil_factor)
+        assert np.allclose(intervention[~target_firms_mask, oil_idx], 1.0)
+
     # Effective coefficients should include BOTH layers (baseline * intervention).
     base_intermediate_coeffs = firms.base_intermediate_inputs_productivity_matrix
     firm_industries = firms.states["Industry"]
@@ -797,6 +808,11 @@ def test_firms_energy_transition_hook(datawrapper, tmp_path):
     assert np.allclose(
         effective[target_firms_mask, d_idx], base_for_firms[target_firms_mask, d_idx] * 1.2 * extra_factor
     )
+    for oil_idx in oil_input_indices:
+        assert np.allclose(effective[~target_firms_mask, oil_idx], base_for_firms[~target_firms_mask, oil_idx] * 1.0)
+        assert np.allclose(
+            effective[target_firms_mask, oil_idx], base_for_firms[target_firms_mask, oil_idx] * 1.0 * oil_factor
+        )
 
     # Running the prehook again should not compound: it should always start from original.
     simulation.run_prehooks(t=1, year=simulation.timestep.year, month=simulation.timestep.month)
@@ -805,6 +821,9 @@ def test_firms_energy_transition_hook(datawrapper, tmp_path):
     assert np.allclose(multipliers_2, existing), "Hook should still not mutate intermediate_tech_multipliers"
     assert np.allclose(intervention_2[target_firms_mask, d_idx], extra_factor)
     assert np.allclose(intervention_2[~target_firms_mask, d_idx], 1.0)
+    for oil_idx in oil_input_indices:
+        assert np.allclose(intervention_2[target_firms_mask, oil_idx], oil_factor)
+        assert np.allclose(intervention_2[~target_firms_mask, oil_idx], 1.0)
 
 
 def test_heterogeneous_investment_effectiveness(datawrapper):
