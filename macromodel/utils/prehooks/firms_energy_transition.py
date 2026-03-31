@@ -1,22 +1,22 @@
 """Firms energy transition pre-hook.
 
 This pre-hook applies a **temporary** intervention-period adjustment to intermediate
-input technical multipliers for electricity inputs (sector "D") for a set of target
-industries.
+input coefficients for electricity inputs (sector "D") for a set of target industries.
+
+Key design:
+- It does **not** mutate `firms.states["intermediate_tech_multipliers"]` (which may encode
+  persistent technical progress).
+- Instead, it writes a separate multiplicative layer
+  `firms.states["intermediate_tech_intervention_multipliers"]` that is applied in addition
+  to any baseline intermediate multipliers.
 
 Intervention period definition:
 - A year is considered an intervention year iff it appears in the CSV schedule.
 
 Behavior:
-- If current year is an intervention year: for firms in target industries, multiply
-  the electricity-input multiplier by the schedule factor for that year.
-- If not an intervention year: do not modify technical coefficients.
-
-No-compounding / no-persistence property:
-The hook stores only the *last applied intervention factor* per firm so it can undo
-the previous timestep's effect before (re-)applying the current timestep's factor.
-This ensures the applied multiplier always derives from the original at the start
-of the timestep.
+- If current year is an intervention year: for firms in target industries, set the
+  electricity-input intervention multiplier to the schedule factor for that year.
+- If not an intervention year: set the electricity-input intervention multiplier to 1.0.
 """
 
 import logging
@@ -75,13 +75,7 @@ def create_firms_energy_transition_hook(
         path,
     )
 
-    # Closure state: store last-applied factor per firm so we can undo it on the next call.
-    # This avoids persisting any bookkeeping in `firms.states` while still preventing compounding.
-    last_applied_factor: np.ndarray | None = None
-
     def firms_energy_transition_hook(simulation: Simulation, t: int, year: int, month: int) -> None:
-        nonlocal last_applied_factor
-
         if country_code not in simulation.countries:
             logging.warning(
                 "Firms energy transition hook: Country '%s' not found. Available: %s",
@@ -123,36 +117,26 @@ def create_firms_energy_transition_hook(
         n_firms = len(firm_industry_idx)
         n_industries = len(industries)
 
-        multipliers = firms.states.get("intermediate_tech_multipliers")
-        # Check if intermediate technical multipliers exist.
-        if multipliers is None or multipliers.shape != (n_firms, n_industries):
-            # If not, set them to 1.0.
-            multipliers = np.ones((n_firms, n_industries), dtype=float)
-            firms.states["intermediate_tech_multipliers"] = multipliers
-        # Check if intermediate technical multipliers are of type float.
-        elif not np.issubdtype(multipliers.dtype, np.floating):
-            # If not, convert them to float.
-            multipliers = multipliers.astype(float, copy=False)
-            firms.states["intermediate_tech_multipliers"] = multipliers
-
-        if last_applied_factor is None or np.shape(last_applied_factor) != (n_firms,):
-            last_applied_factor = np.ones((n_firms,), dtype=float)
-        elif not np.issubdtype(np.asarray(last_applied_factor).dtype, np.floating):
-            last_applied_factor = np.asarray(last_applied_factor, dtype=float)
-
-        # Undo previous timestep's extra factor so we start from the original multiplier.
-        safe_prev = np.where(last_applied_factor == 0.0, 1.0, last_applied_factor)
-        multipliers[:, electricity_idx] /= safe_prev
+        intervention = firms.states.get("intermediate_tech_intervention_multipliers")
+        # Ensure the intervention multipliers matrix exists and is float with correct shape.
+        if intervention is None or intervention.shape != (n_firms, n_industries):
+            intervention = np.ones((n_firms, n_industries), dtype=float)
+            firms.states["intermediate_tech_intervention_multipliers"] = intervention
+        elif not np.issubdtype(intervention.dtype, np.floating):
+            intervention = intervention.astype(float, copy=False)
+            firms.states["intermediate_tech_intervention_multipliers"] = intervention
 
         # Apply current timestep's intervention factor only if we're in an intervention year.
         year_int = int(year)
         is_intervention_year = year_int in year_to_multiplier
-        desired = np.ones((n_firms,), dtype=float)
+        desired = 1.0
         if is_intervention_year:
-            desired[target_firms_mask] = float(year_to_multiplier[year_int])
+            desired = float(year_to_multiplier[year_int])
 
-        multipliers[:, electricity_idx] *= desired
-        last_applied_factor[:] = desired
+        # Reset the electricity intervention layer each step to avoid persistence/compounding.
+        intervention[:, electricity_idx] = 1.0
+        if is_intervention_year:
+            intervention[target_firms_mask, electricity_idx] = desired
 
     return firms_energy_transition_hook
 
