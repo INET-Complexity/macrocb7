@@ -8,9 +8,7 @@ from macromodel.simulation import Simulation
 
 
 def create_targeted_hh_inv_prehook(
-        country_code: str, 
-        subsidy: bool, 
-        yearly_CCC_data: pd.DataFrame
+    country_code: str, subsidy: bool, yearly_CCC_data: pd.DataFrame
 ) -> Callable[[Simulation, int, int, int], None]:
 
     applied = [False]
@@ -53,10 +51,10 @@ def create_targeted_hh_inv_prehook(
             return
 
         current_capex = (
-            yearly_capex[year].reindex(industries, fill_value=0).to_numpy(dtype=float) 
+            yearly_capex[year].reindex(industries, fill_value=0).to_numpy(dtype=float)
             / 4.0
-            * country.economy.ts.current('good_prices')
-            / country.economy.ts.initial('good_prices')
+            * country.economy.ts.current("good_prices")
+            / country.economy.ts.initial("good_prices")
         )
 
         extra_investment = np.outer(current_capex, (np.ones(n_households) / n_households)).T
