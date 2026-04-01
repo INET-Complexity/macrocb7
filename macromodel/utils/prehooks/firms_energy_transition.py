@@ -99,9 +99,7 @@ def create_firms_energy_transition_hook(
         if gas_ok:
             prev_gas = gas_val
 
-    def firms_energy_transition_hook(
-        simulation: Simulation, t: int, year: int, month: int
-    ) -> None:
+    def firms_energy_transition_hook(simulation: Simulation, t: int, year: int, month: int) -> None:
         country = simulation.countries[country_code]
         firms = country.firms
         industries = firms.industries
@@ -111,26 +109,14 @@ def create_firms_energy_transition_hook(
         resolved_gas_targets = target_industries_gas if target_industries_gas is not None else []
 
         # Define the electricity, oil, and gas producers
-        electricity_idx = (
-            industries.index(electricity_sector_code)
-            if electricity_sector_code in industries
-            else None
-        )
+        electricity_idx = industries.index(electricity_sector_code) if electricity_sector_code in industries else None
         oil_input_indices = [industries.index(c) for c in oil_sector_codes if c in industries]
-        gas_input_idx = (
-            industries.index(gas_sector_code) if gas_sector_code in industries else None
-        )
+        gas_input_idx = industries.index(gas_sector_code) if gas_sector_code in industries else None
 
         # Define the electricity, oil, and gas buyers
-        elec_target_indices = [
-            industries.index(c) for c in resolved_elec_targets if c in industries
-        ]
-        oil_target_indices = [
-            industries.index(c) for c in resolved_oil_targets if c in industries
-        ]
-        gas_target_indices = [
-            industries.index(c) for c in resolved_gas_targets if c in industries
-        ]
+        elec_target_indices = [industries.index(c) for c in resolved_elec_targets if c in industries]
+        oil_target_indices = [industries.index(c) for c in resolved_oil_targets if c in industries]
+        gas_target_indices = [industries.index(c) for c in resolved_gas_targets if c in industries]
         if not elec_target_indices and not oil_target_indices and not gas_target_indices:
             return
 
@@ -203,4 +189,3 @@ def create_firms_energy_transition_hook(
                 intervention[gas_target_firms_mask, gas_input_idx] *= desired_gas
 
     return firms_energy_transition_hook
-

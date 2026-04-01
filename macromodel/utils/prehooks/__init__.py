@@ -9,13 +9,13 @@ from macromodel.utils.prehooks.capital_depreciation_subsidy import (
 )
 from macromodel.utils.prehooks.cons_weights_shock import create_cons_weights_shock_hook
 from macromodel.utils.prehooks.firm_capex_shock import create_firm_capex_shock_hook
+from macromodel.utils.prehooks.firms_energy_transition import (
+    create_firms_energy_transition_hook,
+)
 from macromodel.utils.prehooks.productivity_subsidy import (
     create_productivity_subsidy_hook,
 )
 from macromodel.utils.prehooks.wp2_shock_scheduler import create_wp2_shock_scheduler
-from macromodel.utils.prehooks.firms_energy_transition import (
-    create_firms_energy_transition_hook,
-)
 
 __all__ = [
     "create_capital_depreciation_subsidy_hook",
