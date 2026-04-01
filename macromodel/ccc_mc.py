@@ -1,9 +1,12 @@
-from macromodel.utils import process_ccc, REPORTING_VARIABLES
+from macromodel.utils import process_ccc, custom_shallow_output
 from macromodel.configurations import SimulationConfiguration, CountryConfiguration
 from macromodel.simulation import Simulation 
 from macromodel.utils.prehooks import create_firm_capex_shock_hook, create_targeted_hh_inv_prehook, create_hh_consumption_weights_prehook
 from macro_data import DataWrapper
 from macro_data.configuration_utils import default_data_configuration
+from macromodel.utils import process_ccc, custom_shallow_output
+from macromodel.utils.extract_industry_to_industry_sales import extract_industry_sales
+from macromodel.utils.save_firm_timeseries_by_industry import extract_from_simulation
 
 import multiprocessing
 import os
@@ -13,7 +16,7 @@ import traceback
 _WORKER_DATA = None
 _WORKER_HOOKS = None
 _WORKER_RESULTS_FOLDER = None
-_WORKER_REP_VARS = None
+# _WORKER_REP_VARS = None
 _WORKER_T_MAX = None
 
 def ccc_hooks(ccc_data_path, 
@@ -51,7 +54,7 @@ def ccc_hooks(ccc_data_path,
     )
 
     return [firms_CAPEX_hook, 
-            firms_energy_hook,
+        #     firms_energy_hook,
             households_CAPEX_hook,
             households_energy_hook]
 
@@ -62,16 +65,13 @@ def _worker_init(ccc_data_path,
                  energy_split,
                  t_max):
     
-    global _WORKER_DATA, _WORKER_HOOKS, _WORKER_RESULTS_FOLDER, _WORKER_REP_VARS, _WORKER_T_MAX
+    global _WORKER_DATA, _WORKER_HOOKS, _WORKER_RESULTS_FOLDER, _WORKER_T_MAX
 
-    _WORKER_REP_VARS = REPORTING_VARIABLES
+    # _WORKER_REP_VARS = REPORTING_VARIABLES
 
     _WORKER_T_MAX = t_max
     
-    _WORKER_RESULTS_FOLDER = str(
-        (Path(results_path) / 
-              ("no_subsidy" if not subsidy else "subsidy")
-        ).resolve())
+    _WORKER_RESULTS_FOLDER = results_path
 
     # Create CCC prehooks
     ccc_data_path = str(Path(ccc_data_path).resolve())
@@ -108,17 +108,34 @@ def model_run_worker(seed):
 
         sim.run()
 
-        df = sim.get_country_custom_shallow_output(
-            country='GBR',
-            custom_reporting_variables=_WORKER_REP_VARS,
-            include_defualt_variables=False
-        )
+        df = custom_shallow_output(sim, 'GBR')
 
-        csv_path = os.path.join(
-            _WORKER_RESULTS_FOLDER, 
-            f'CCC_exp{seed:03d}.csv'
-        )
+        csv_path = Path(_WORKER_RESULTS_FOLDER) / f'CB7_exp{seed:03d}_shallow_output.csv'
         df.to_csv(csv_path, index=False)
+
+        for var in [
+            "real_amount_bought_as_capital_goods",
+            "demand",
+            "production",
+            "nominal_amount_sold_in_lcu",
+        ]:
+            extract_from_simulation(
+                sim, 'GBR', var, 
+                _WORKER_RESULTS_FOLDER / f"CB7_exp{seed:03d}_{var}.csv"
+            )
+
+        try:
+            # Create an output folder if it does not exist
+            industry_pair = f"CB7_exp{seed:03d}_C27_to_D_sales.csv"
+            extract_industry_sales(
+                simulation=sim,
+                country_name='GBR',
+                seller_industry='C27',
+                buyer_industry='D',
+                output_path= _WORKER_RESULTS_FOLDER / industry_pair,
+            )
+        except Exception as e:
+            print(f"Warning: Could not extract C27 to D sales: {e}")
 
         return (seed, True, csv_path)
     
@@ -126,7 +143,7 @@ def model_run_worker(seed):
         tb = traceback.format_exc()
         # attempt to write a per-seed log so you can inspect failures
         try:
-            with open(os.path.join(_WORKER_RESULTS_FOLDER, f"seed_{seed:03d}.log"), "w", encoding="utf-8") as lf:
+            with open(Path(_WORKER_RESULTS_FOLDER) / f"seed_{seed:03d}.log", "w", encoding="utf-8") as lf:
                 lf.write(tb)
         except Exception:
             pass
@@ -141,8 +158,12 @@ def parallel_run(runs,
                  t_max,
                  pkl_name: str|None = None):
     
-    data_path = Path(data_path).resolve()
-    ccc_data_path = Path(data_path / 'raw_data' / 'CCC')
+    results_path = (Path(results_path).resolve() / 
+                    ('subsidy' if subsidy else 'no_subsidy'))
+
+    os.makedirs(results_path, exist_ok=True)
+
+    ccc_data_path = Path(data_path).resolve() / 'raw_data' / 'CCC'
 
     ccc_files = os.listdir(ccc_data_path)
 
@@ -161,23 +182,23 @@ def parallel_run(runs,
 
         creator = DataWrapper.from_config(
             configuration=data_config,
-            raw_data_path=Path(data_path / 'raw_data')
+            raw_data_path=Path(data_path) / 'raw_data'
         )
           
-        pkl_path = Path(data_path / 'processed_data' / 'GBR.pkl')
+        pkl_path = Path(data_path) / 'processed_data' / 'GBR.pkl'
 
         # Save processed data
         creator.save(path=pkl_path)
         
     else:
-        pkl_path = Path(data_path / 'processed_data' /pkl_name)
-        if not os.exists(pkl_path):
+        pkl_path = Path(data_path) / 'processed_data' / pkl_name
+        if not Path.exists(pkl_path):
             raise FileNotFoundError(
                 f'File {pkl_name} not found in {data_path}/proceesed_data'
                 f'If data has not yet been processed, please leave pkl_path=None and a new GBR.pkl will be generated'
             )
     
-    processes = multiprocessing.cpu_count()-1
+    processes = 2
     
     with multiprocessing.Pool(
         processes=processes,
