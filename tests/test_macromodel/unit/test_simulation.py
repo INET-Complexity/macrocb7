@@ -3,11 +3,13 @@ from copy import deepcopy
 from pathlib import Path
 
 import numpy as np
+import pandas as pd
 import pytest
 
 from macro_data.configuration.countries import Country as CountryName
 from macromodel.configurations import CountryConfiguration, SimulationConfiguration
 from macromodel.simulation import Simulation, check_compatibility
+from macromodel.utils.prehooks import create_firms_energy_transition_hook
 
 
 @pytest.mark.parametrize("seed", [0, 100, 150, 200, 145])
@@ -725,6 +727,124 @@ def test_prehooks(datawrapper):
         assert isinstance(year, int), "Year should be an integer"
         assert isinstance(month, int), "Month should be an integer"
         assert 1 <= month <= 12, f"Month should be between 1 and 12, got {month}"
+
+
+def test_firms_energy_transition_hook(datawrapper, tmp_path):
+    configuration = SimulationConfiguration(country_configurations={"FRA": CountryConfiguration()})
+    configuration.seed = 0
+    simulation = Simulation.from_datawrapper(datawrapper=datawrapper, simulation_configuration=configuration)
+
+    firms = simulation.countries["FRA"].firms
+    industries = firms.industries
+    assert "D" in industries, "Expected electricity sector 'D' to be present"
+
+    # Choose a few manufacturing industries if they exist; otherwise pick any non-D industry.
+    preferred = ["C25", "C26", "C27"]
+    target_industries = [c for c in preferred if c in industries]
+    if not target_industries:
+        target_industries = [c for c in industries if c != "D"][:2]
+    assert target_industries, "Expected to find at least one target industry"
+
+    year = int(simulation.timestep.year)
+    extra_factor = 1.5
+    oil_factor = 1.3
+    gas_factor = 1.1
+    schedule_path = tmp_path / "energy_multipliers.csv"
+    pd.DataFrame(
+        [
+            {
+                "year": year,
+                "electricity_multiplier": extra_factor,
+                "oil_multiplier": oil_factor,
+                "gas_multiplier": gas_factor,
+            }
+        ]
+    ).to_csv(schedule_path, index=False)
+
+    hook = create_firms_energy_transition_hook(
+        country_code="FRA",
+        csv_path=schedule_path,
+        target_industries_electricity=target_industries,
+        target_industries_oil=target_industries,
+        target_industries_gas=target_industries,
+    )
+    simulation.prehooks.append(hook)
+
+    # Seed existing intermediate tech multipliers to ensure the hook applies *in addition* to them.
+    n_firms = len(firms.states["Industry"])
+    n_industries = len(industries)
+    existing = np.ones((n_firms, n_industries), dtype=float)
+    d_idx = industries.index("D")
+    existing[:, d_idx] = 1.2
+    firms.states["intermediate_tech_multipliers"] = existing.copy()
+
+    # Run only prehooks (avoid full iteration side-effects).
+    simulation.run_prehooks(t=0, year=simulation.timestep.year, month=simulation.timestep.month)
+
+    # Baseline tech multipliers must remain untouched.
+    multipliers = firms.states.get("intermediate_tech_multipliers")
+    assert multipliers is not None
+    assert np.allclose(multipliers, existing), "Hook should not mutate intermediate_tech_multipliers"
+
+    intervention = firms.states.get("intermediate_tech_intervention_multipliers")
+    assert intervention is not None, "Expected intervention multipliers to be created"
+    assert intervention.shape == (len(firms.states["Industry"]), len(industries))
+
+    target_indices = [industries.index(c) for c in target_industries]
+    firm_industry_idx = firms.states["Industry"]
+    target_firms_mask = np.isin(firm_industry_idx, np.array(target_indices, dtype=firm_industry_idx.dtype))
+
+    # Target firms in intervention year: intervention layer equals schedule factor
+    assert np.allclose(intervention[target_firms_mask, d_idx], extra_factor)
+    # Non-target firms: intervention layer is 1.0
+    assert np.allclose(intervention[~target_firms_mask, d_idx], 1.0)
+
+    # Oil intervention should apply to purchases from C19 and B05 (if present).
+    oil_sector_codes = ["C19", "B05"]
+    oil_input_indices = [industries.index(c) for c in oil_sector_codes if c in industries]
+    for oil_idx in oil_input_indices:
+        expected = oil_factor
+        # If gas targets the same sector (default "B05"), the factors stack multiplicatively.
+        if industries[oil_idx] == "B05":
+            expected *= gas_factor
+        assert np.allclose(intervention[target_firms_mask, oil_idx], expected)
+        assert np.allclose(intervention[~target_firms_mask, oil_idx], 1.0)
+
+    # Gas intervention should apply to purchases from B05 (if present).
+    if "B05" in industries:
+        b05_idx = industries.index("B05")
+        expected = oil_factor * gas_factor if "B05" in oil_sector_codes else gas_factor
+        assert np.allclose(intervention[target_firms_mask, b05_idx], expected)
+        assert np.allclose(intervention[~target_firms_mask, b05_idx], 1.0)
+
+    # Effective coefficients should include BOTH layers (baseline * intervention).
+    base_intermediate_coeffs = firms.base_intermediate_inputs_productivity_matrix
+    firm_industries = firms.states["Industry"]
+    base_for_firms = base_intermediate_coeffs[:, firm_industries].T
+    effective = firms.get_effective_intermediate_coefficients()
+    assert np.allclose(effective[~target_firms_mask, d_idx], base_for_firms[~target_firms_mask, d_idx] * 1.2)
+    assert np.allclose(
+        effective[target_firms_mask, d_idx], base_for_firms[target_firms_mask, d_idx] * 1.2 * extra_factor
+    )
+    for oil_idx in oil_input_indices:
+        assert np.allclose(effective[~target_firms_mask, oil_idx], base_for_firms[~target_firms_mask, oil_idx] * 1.0)
+        expected = oil_factor
+        if industries[oil_idx] == "B05":
+            expected *= gas_factor
+        assert np.allclose(
+            effective[target_firms_mask, oil_idx], base_for_firms[target_firms_mask, oil_idx] * 1.0 * expected
+        )
+
+    # Running the prehook again should not compound: it should always start from original.
+    simulation.run_prehooks(t=1, year=simulation.timestep.year, month=simulation.timestep.month)
+    multipliers_2 = firms.states.get("intermediate_tech_multipliers")
+    intervention_2 = firms.states.get("intermediate_tech_intervention_multipliers")
+    assert np.allclose(multipliers_2, existing), "Hook should still not mutate intermediate_tech_multipliers"
+    assert np.allclose(intervention_2[target_firms_mask, d_idx], extra_factor)
+    assert np.allclose(intervention_2[~target_firms_mask, d_idx], 1.0)
+    for oil_idx in oil_input_indices:
+        assert np.allclose(intervention_2[target_firms_mask, oil_idx], oil_factor)
+        assert np.allclose(intervention_2[~target_firms_mask, oil_idx], 1.0)
 
 
 def test_heterogeneous_investment_effectiveness(datawrapper):
