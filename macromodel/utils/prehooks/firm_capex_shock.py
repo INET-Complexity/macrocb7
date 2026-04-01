@@ -19,7 +19,7 @@ from macromodel.simulation import Simulation
 
 def create_firm_capex_shock_hook(
     country_code: str,
-    yearly_schedule_csv: str | Path,
+    yearly_CCC_data: str | Path,
     subsidised: bool = False,
 ) -> Callable[[Simulation, int, int, int], None]:
     """Create a pre-hook that forces firms to spend extra CAPEX.
@@ -34,11 +34,8 @@ def create_firm_capex_shock_hook(
     Returns:
         Callable with signature `(simulation, t, year, month) -> None`.
     """
-    csv_path = Path(yearly_schedule_csv)
-    if not csv_path.exists():
-        raise FileNotFoundError(f"Firm capex shock hook: CSV file not found: {csv_path}")
 
-    df = pd.read_csv(csv_path)
+    df = yearly_CCC_data
     required_columns = {"industry_code", "extra_capex_pounds", "year"}
     missing = required_columns - set(df.columns)
     if missing:
@@ -74,9 +71,8 @@ def create_firm_capex_shock_hook(
 
     # Log the number of entries loaded.
     logging.info(
-        "Firm capex shock hook: Loaded %d yearly entries from %s",
+        "Firm capex shock hook: Loaded %d yearly entries from CCC firms_CAPEX dataframe",
         len(annual_schedule),
-        csv_path,
     )
 
     # Define the pre-hook function.
