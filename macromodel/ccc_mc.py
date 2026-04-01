@@ -225,10 +225,11 @@ def parallel_run(
         creator.save(path=pkl_path)
 
     else:
+        print(pkl_name)
         pkl_path = Path(data_path).resolve() / "processed_data" / pkl_name
         if not Path.exists(pkl_path):
             raise FileNotFoundError(
-                f"File {pkl_name} not found in {data_path}/proceesed_data"
+                f"File {pkl_name} not found in {data_path}/proceesed_data. "
                 f"If data has not yet been processed, please leave pkl_path=None and a new GBR.pkl will be generated"
             )
 
@@ -258,6 +259,8 @@ def parallel_run(
         os.makedirs(results_path, exist_ok=True)
 
     else:
+
+        ccc_data_path = None
 
         results_path = Path(results_path).resolve() / "Baseline"
 
