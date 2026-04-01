@@ -7,13 +7,17 @@ from macro_data import DataWrapper
 from macro_data.configuration_utils import default_data_configuration
 from macromodel.configurations import CountryConfiguration, SimulationConfiguration
 from macromodel.simulation import Simulation
-from macromodel.utils import custom_shallow_output, process_ccc, linear_energy_transition
+from macromodel.utils import (
+    custom_shallow_output,
+    linear_energy_transition,
+    process_ccc,
+)
 from macromodel.utils.extract_industry_to_industry_sales import extract_industry_sales
 from macromodel.utils.prehooks import (
     create_firm_capex_shock_hook,
+    create_firms_energy_transition_hook,
     create_hh_consumption_weights_prehook,
     create_targeted_hh_inv_prehook,
-    create_firms_energy_transition_hook
 )
 from macromodel.utils.save_firm_timeseries_by_industry import extract_from_simulation
 
@@ -39,7 +43,59 @@ def ccc_hooks(
 
     firms_CAPEX_hook = create_firm_capex_shock_hook(country_code, firms_CAPEX, firms_subsidy)
 
-    firms_energy_hook = create_firms_energy_transition_hook(country_code, linear_energy_transition(firms_energy))
+    target_industries_elec_oil = [
+        "A01",
+        "H51",
+        "D",
+        "C19",
+        "C23",
+        "C20",
+        "C10T12",
+        "C24",
+        "C13T15",
+        "C25",
+        "C26",
+        "C27",
+        "F",
+        "C28",
+        "C17",
+        "C29",
+        "C30",
+        "C16",
+        "A03",
+        "B05",
+        "B07",
+        "B09",
+        "C21",
+        "C22",
+        "C31T33",
+        "G",
+        "H50",
+        "H52",
+        "H53",
+        "I",
+        "J58T60",
+        "J61",
+        "J62",
+        "K",
+        "L",
+        "M",
+        "N",
+        "R_S",
+        "O",
+        "P",
+        "Q",
+        "H49",
+        "E",
+    ]
+
+    firms_energy_hook = create_firms_energy_transition_hook(
+        country_code,
+        csv_path=f"{ccc_data_path}/firms_energy_linear_transition.csv",
+        target_industries_electricity=target_industries_elec_oil,
+        target_industries_oil=target_industries_elec_oil,
+        target_industries_gas=["D"],
+    )
 
     households_CAPEX_hook = create_targeted_hh_inv_prehook(country_code, hh_subsidy, households_CAPEX)
 
@@ -47,7 +103,7 @@ def ccc_hooks(
 
     return [
         firms_CAPEX_hook,
-        #     firms_energy_hook,
+        firms_energy_hook,
         households_CAPEX_hook,
         households_energy_hook,
     ]
