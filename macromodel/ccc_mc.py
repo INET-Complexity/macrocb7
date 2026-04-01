@@ -1,0 +1,276 @@
+import multiprocessing
+import os
+import traceback
+from pathlib import Path
+
+from macro_data import DataWrapper
+from macro_data.configuration_utils import default_data_configuration
+from macromodel.configurations import CountryConfiguration, SimulationConfiguration
+from macromodel.simulation import Simulation
+from macromodel.utils import (
+    custom_shallow_output,
+    process_ccc,
+)
+from macromodel.utils.extract_industry_to_industry_sales import extract_industry_sales
+from macromodel.utils.prehooks import (
+    create_firm_capex_shock_hook,
+    create_firms_energy_transition_hook,
+    create_hh_consumption_weights_prehook,
+    create_targeted_hh_inv_prehook,
+)
+from macromodel.utils.save_firm_timeseries_by_industry import extract_from_simulation
+
+_WORKER_DATA = None
+_WORKER_HOOKS = None
+_WORKER_RESULTS_FOLDER = None
+# _WORKER_REP_VARS = None
+_WORKER_T_MAX = None
+_WORKER_EXP_NAME = None
+
+
+def ccc_hooks(
+    ccc_data_path,
+    energy_split: dict,
+    firms_subsidy: bool,
+    hh_subsidy: bool,
+    country_code: str = "GBR",
+):
+    (firms_CAPEX, firms_energy, households_CAPEX, households_energy) = process_ccc(
+        sector_path=f"{ccc_data_path}/CCC_sector.csv",
+        subsector_path=f"{ccc_data_path}/CCC_subsector.csv",
+    )
+
+    firms_CAPEX_hook = create_firm_capex_shock_hook(country_code, firms_CAPEX, firms_subsidy)
+
+    target_industries_elec_oil = [
+        "A01",
+        "H51",
+        "D",
+        "C19",
+        "C23",
+        "C20",
+        "C10T12",
+        "C24",
+        "C13T15",
+        "C25",
+        "C26",
+        "C27",
+        "F",
+        "C28",
+        "C17",
+        "C29",
+        "C30",
+        "C16",
+        "A03",
+        "B05",
+        "B07",
+        "B09",
+        "C21",
+        "C22",
+        "C31T33",
+        "G",
+        "H50",
+        "H52",
+        "H53",
+        "I",
+        "J58T60",
+        "J61",
+        "J62",
+        "K",
+        "L",
+        "M",
+        "N",
+        "R_S",
+        "O",
+        "P",
+        "Q",
+        "H49",
+        "E",
+    ]
+
+    firms_energy_hook = create_firms_energy_transition_hook(
+        country_code,
+        csv_path=f"{ccc_data_path}/firms_energy_linear_transition.csv",
+        target_industries_electricity=target_industries_elec_oil,
+        target_industries_oil=target_industries_elec_oil,
+        target_industries_gas=["D"],
+    )
+
+    households_CAPEX_hook = create_targeted_hh_inv_prehook(country_code, hh_subsidy, households_CAPEX)
+
+    households_energy_hook = create_hh_consumption_weights_prehook(country_code, households_energy, energy_split)
+
+    return [
+        firms_CAPEX_hook,
+        firms_energy_hook,
+        households_CAPEX_hook,
+        households_energy_hook,
+    ]
+
+
+def _worker_init(ccc_data_path, pkl_path, results_path, firms_subsidy, hh_subsidy, energy_split, t_max):
+
+    global _WORKER_EXP_NAME, _WORKER_DATA, _WORKER_HOOKS, _WORKER_RESULTS_FOLDER, _WORKER_T_MAX
+
+    # _WORKER_REP_VARS = REPORTING_VARIABLES
+
+    _WORKER_RESULTS_FOLDER = results_path
+
+    _WORKER_T_MAX = t_max
+
+    # Load processed data
+    pkl_path = str(Path(pkl_path).resolve())
+
+    _WORKER_DATA = DataWrapper.init_from_pickle(pkl_path)
+
+    if ccc_data_path is not None:
+        # Create CCC prehooks
+        ccc_data_path = str(Path(ccc_data_path).resolve())
+
+        _WORKER_HOOKS = ccc_hooks(
+            ccc_data_path=ccc_data_path,
+            energy_split=energy_split,
+            firms_subsidy=firms_subsidy,
+            hh_subsidy=hh_subsidy,
+            country_code="GBR",
+        )
+
+        _WORKER_EXP_NAME = "CB7"
+
+    else:
+        _WORKER_EXP_NAME = "Baseline"
+
+
+def model_run_worker(seed):
+    """Run one simulation and write shallow CSV for that seed."""
+    try:
+        config = SimulationConfiguration(
+            seed=seed,
+            t_max=_WORKER_T_MAX,
+            country_configurations={
+                "GBR": CountryConfiguration().n_industry_default(n_industries=_WORKER_DATA.n_industries)
+            },
+        )
+        sim = Simulation.from_datawrapper(datawrapper=_WORKER_DATA, simulation_configuration=config)
+
+        if _WORKER_HOOKS is not None:
+            sim.prehooks = _WORKER_HOOKS
+
+        sim.run()
+
+        df = custom_shallow_output(sim, "GBR")
+
+        csv_path = Path(_WORKER_RESULTS_FOLDER) / f"{_WORKER_EXP_NAME}_exp{seed:03d}_shallow_output.csv"
+        df.to_csv(csv_path, index=False)
+
+        for var in [
+            "real_amount_bought_as_capital_goods",
+            "demand",
+            "production",
+            "nominal_amount_sold_in_lcu",
+        ]:
+            extract_from_simulation(
+                sim, "GBR", var, _WORKER_RESULTS_FOLDER / f"{_WORKER_EXP_NAME}_exp{seed:03d}_{var}.csv"
+            )
+
+        try:
+            # Create an output folder if it does not exist
+            industry_pair = f"{_WORKER_EXP_NAME}_exp{seed:03d}_C27_to_D_sales.csv"
+            extract_industry_sales(
+                simulation=sim,
+                country_name="GBR",
+                seller_industry="C27",
+                buyer_industry="D",
+                output_path=_WORKER_RESULTS_FOLDER / industry_pair,
+            )
+        except Exception as e:
+            print(f"Warning: Could not extract C27 to D sales: {e}")
+
+        return (seed, True, csv_path)
+
+    except Exception:
+        tb = traceback.format_exc()
+        # attempt to write a per-seed log so you can inspect failures
+        try:
+            with open(Path(_WORKER_RESULTS_FOLDER) / f"seed_{seed:03d}.log", "w", encoding="utf-8") as lf:
+                lf.write(tb)
+        except Exception:
+            pass
+
+        return (seed, False, tb)
+
+
+def parallel_run(
+    runs,
+    t_max,
+    results_path,
+    data_path,
+    pkl_name: str | None = None,
+    ccc: bool = False,
+    firms_subsidy: bool | None = None,
+    hh_subsidy: bool | None = None,
+    energy_split: dict | None = None,
+):
+
+    if pkl_name is None:
+        data_config = default_data_configuration(
+            countries=["GBR"], proxy_country_dict={"GBR": "FRA"}, aggregate_industries=False
+        )
+
+        creator = DataWrapper.from_config(configuration=data_config, raw_data_path=Path(data_path) / "raw_data")
+
+        pkl_path = Path(data_path) / "processed_data" / "GBR.pkl"
+
+        # Save processed data
+        creator.save(path=pkl_path)
+
+    else:
+        print(pkl_name)
+        pkl_path = Path(data_path).resolve() / "processed_data" / pkl_name
+        if not Path.exists(pkl_path):
+            raise FileNotFoundError(
+                f"File {pkl_name} not found in {data_path}/proceesed_data. "
+                f"If data has not yet been processed, please leave pkl_path=None and a new GBR.pkl will be generated"
+            )
+
+    if ccc:
+
+        ccc_data_path = Path(data_path).resolve() / "raw_data" / "CCC"
+
+        if not Path.exists(ccc_data_path):
+            raise FileNotFoundError(
+                f"CCC data not in {data_path}/raw_data, please download CCC_sector and CCC_subsector data."
+            )
+
+        ccc_files = os.listdir(ccc_data_path)
+
+        if any(["CCC_sector.csv" not in ccc_files, "CCC_subsector.csv" not in ccc_files]):
+            raise FileNotFoundError(
+                f"CCC raw data files not found in {data_path}/raw_data/CCC."
+                f"Please ensure that CCC_sector.csv & CCC_subsector.csv are saved to {data_path}/raw_data/CCC."
+            )
+
+        firms_str = "subsidised" if firms_subsidy else "unsubsidised"
+
+        hh_str = "subsidised" if hh_subsidy else "unsubsidised"
+
+        results_path = Path(results_path).resolve() / f"CB7_firms_{firms_str}_households_{hh_str}"
+
+        os.makedirs(results_path, exist_ok=True)
+
+    else:
+
+        ccc_data_path = None
+
+        results_path = Path(results_path).resolve() / "Baseline"
+
+        os.makedirs(results_path, exist_ok=True)
+
+    processes = 2
+
+    with multiprocessing.Pool(
+        processes=processes,
+        initializer=_worker_init,
+        initargs=(ccc_data_path, pkl_path, results_path, firms_subsidy, hh_subsidy, energy_split, t_max),
+    ) as pool:
+        pool.map(model_run_worker, range(runs))

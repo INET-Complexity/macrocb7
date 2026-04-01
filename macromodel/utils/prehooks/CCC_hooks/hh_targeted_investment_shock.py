@@ -63,7 +63,7 @@ def create_targeted_hh_inv_prehook(
 
         if subsidy:
 
-            households.ts.wealth_deposits[-1] += extra_investment.sum(axis=0)
+            households.ts.wealth_deposits[-1] += extra_investment.sum(axis=1)
 
             country.central_government.ts.debt[-1] += extra_investment.sum()
 

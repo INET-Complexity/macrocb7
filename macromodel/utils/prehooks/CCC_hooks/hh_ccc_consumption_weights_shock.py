@@ -60,7 +60,7 @@ def create_hh_consumption_weights_prehook(
             return
 
         consumption_weights_updates = (
-            yearly_energy_updates.loc[year].reindex(industries, fill_value=1).to_numpy(dtype=float).reshape(-1, 1)
+            yearly_energy_updates.loc[year].reindex(industries, fill_value=1).to_numpy(dtype=float)
         )
 
         households.consumption_weights = households.initial_consumption_weights * consumption_weights_updates

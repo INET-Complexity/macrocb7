@@ -7,8 +7,10 @@ shock hooks (consumption weights, subsidies, etc.) at a common timestep.
 from typing import Callable
 
 from macromodel.simulation import Simulation
-from macromodel.utils.prehooks.cons_weights_shock import create_cons_weights_shock_hook
-from macromodel.utils.prehooks.firms_intermediate_inputs import (
+from macromodel.utils.prehooks.old.cons_weights_shock import (
+    create_cons_weights_shock_hook,
+)
+from macromodel.utils.prehooks.old.firms_intermediate_inputs import (
     create_firms_intermediate_inputs_shock_hook,
 )
 
