@@ -1,7 +1,10 @@
 # Shallow output updater (Reviewed and Improved):
+from typing import Callable, Dict, Tuple, Union
+
 import pandas as pd
+
 from macromodel.simulation import Simulation
-from typing import Dict, Tuple, Union, Callable
+
 # from pathlib import Path
 
 # def _r_gdp(c): return c.economy.gdp_output()
@@ -15,21 +18,56 @@ from typing import Dict, Tuple, Union, Callable
 # def _r_firms_production(c): return c.firms.total_production()
 # def _r_firms_profits(c): return c.firms.total_profits()
 
-def _r_gov_debt(c): return c.central_government.ts.get_aggregate("debt")
-def _r_gov_revenue(c): return c.central_government.ts.get_aggregate("revenue")
-def _r_gov_deficit(c): return c.central_government.ts.get_aggregate("deficit")
 
-def _r_hh_income(c): return c.households.ts.get_aggregate("income")
-def _r_hh_investment(c): return c.households.ts.get_aggregate("investment")
-def _r_hh_consumption(c): return c.households.ts.get_aggregate("consumption")
-def _r_hh_debt_total(c): return c.households.ts.get_aggregate("debt")
-def _r_hh_wealth_total(c): return c.households.ts.get_aggregate("net_wealth")
+def _r_gov_debt(c):
+    return c.central_government.ts.get_aggregate("debt")
+
+
+def _r_gov_revenue(c):
+    return c.central_government.ts.get_aggregate("revenue")
+
+
+def _r_gov_deficit(c):
+    return c.central_government.ts.get_aggregate("deficit")
+
+
+def _r_hh_income(c):
+    return c.households.ts.get_aggregate("income")
+
+
+def _r_hh_investment(c):
+    return c.households.ts.get_aggregate("investment")
+
+
+def _r_hh_consumption(c):
+    return c.households.ts.get_aggregate("consumption")
+
+
+def _r_hh_debt_total(c):
+    return c.households.ts.get_aggregate("debt")
+
+
+def _r_hh_wealth_total(c):
+    return c.households.ts.get_aggregate("net_wealth")
+
+
 def _r_hh_wealth_property(c):
-    return [sum(x) for x in zip(
-        c.households.ts.get_aggregate("wealth_main_residence"),
-        c.households.ts.get_aggregate("wealth_other_properties"))]
-def _r_hh_wealth_investment(c): return c.households.ts.get_aggregate("wealth_other_real_assets")
-def _r_hh_wealth_savings(c): return c.households.ts.get_aggregate("wealth_deposits")
+    return [
+        sum(x)
+        for x in zip(
+            c.households.ts.get_aggregate("wealth_main_residence"),
+            c.households.ts.get_aggregate("wealth_other_properties"),
+        )
+    ]
+
+
+def _r_hh_wealth_investment(c):
+    return c.households.ts.get_aggregate("wealth_other_real_assets")
+
+
+def _r_hh_wealth_savings(c):
+    return c.households.ts.get_aggregate("wealth_deposits")
+
 
 REPORTING_VARIABLES = {
     # "GDP": _r_gdp,
@@ -54,16 +92,17 @@ REPORTING_VARIABLES = {
     "HH Wealth: Savings": _r_hh_wealth_savings,
 }
 
+
 def custom_shallow_output(
-    simulation: Simulation, 
+    simulation: Simulation,
     country_code,
-    variables: Dict[str, Union[Tuple[str, str], Callable]]= REPORTING_VARIABLES, 
-    # file_path: str, 
-    include_defaults: bool = True
+    variables: Dict[str, Union[Tuple[str, str], Callable]] = REPORTING_VARIABLES,
+    # file_path: str,
+    include_defaults: bool = True,
 ):
-    '''
+    """
     Create and save a shallow output csv with custom variables.
-    
+
     Arguments:
         - simulation: model simulation object to save outputs of
         - variables: Dictionary of variables in one of two formats:
@@ -73,9 +112,9 @@ def custom_shallow_output(
               Example: {"Production": lambda country: country.firms.total_production()}
         - file_path: where to save shallow output csv (directory path)
         - include_defaults: Boolean, whether to include variables from default shallow output dictionary
-    
+
     Creates a dataframe of specified model outputs and saves to csv.
-    
+
     Examples:
         # Timeseries aggregates:
         variables = {
@@ -84,19 +123,19 @@ def custom_shallow_output(
             "Household Bankruptcy Rate": ("economy", "household_insolvency_rate"),
             "Bank Consumption Loans": ("banks", "total_consumption_loans_to_households"),
         }
-        
+
         # Or mix with method calls:
         variables = {
             "Production": lambda c: c.firms.total_production(),
             "Household Real Assets": ("households", "wealth_real_assets"),
         }
-    '''
+    """
     # Convert file_path to Path object for better handling
     # save_dir = Path(file_path)
     # save_dir.mkdir(parents=True, exist_ok=True)
-    
+
     country = simulation.countries[country_code]  # Fixed: was simulation.country
-        
+
     if include_defaults:
         shallow_df = simulation.get_country_shallow_output(country_code)
     else:
@@ -111,9 +150,9 @@ def custom_shallow_output(
                 # If it's a tuple, assume (agent_name, attribute_name) format
                 agent_name, attribute_name = value
                 agent_obj = getattr(country, agent_name)
-                
+
                 # Check if agent has ts (timeseries) attribute
-                if hasattr(agent_obj, 'ts'):
+                if hasattr(agent_obj, "ts"):
                     shallow_df[key] = agent_obj.ts.get_aggregate(attribute_name)
                 else:
                     # If no ts attribute, try direct attribute access
@@ -129,10 +168,7 @@ def custom_shallow_output(
                 f"Check that '{value[0] if isinstance(value, tuple) else 'agent'}' exists on country object."
             ) from e
         except Exception as e:
-            raise RuntimeError(
-                f"Error processing variable '{key}': {e}"
-            ) from e
-    
+            raise RuntimeError(f"Error processing variable '{key}': {e}") from e
 
     return shallow_df
     # Save to CSV
