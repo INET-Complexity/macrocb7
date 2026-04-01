@@ -21,6 +21,7 @@ _WORKER_HOOKS = None
 _WORKER_RESULTS_FOLDER = None
 # _WORKER_REP_VARS = None
 _WORKER_T_MAX = None
+_WORKER_EXP_NAME = None
 
 
 def ccc_hooks(
@@ -53,29 +54,35 @@ def ccc_hooks(
 
 def _worker_init(ccc_data_path, pkl_path, results_path, firms_subsidy, hh_subsidy, energy_split, t_max):
 
-    global _WORKER_DATA, _WORKER_HOOKS, _WORKER_RESULTS_FOLDER, _WORKER_T_MAX
+    global _WORKER_EXP_NAME, _WORKER_DATA, _WORKER_HOOKS, _WORKER_RESULTS_FOLDER, _WORKER_T_MAX
 
     # _WORKER_REP_VARS = REPORTING_VARIABLES
 
-    _WORKER_T_MAX = t_max
-
     _WORKER_RESULTS_FOLDER = results_path
 
-    # Create CCC prehooks
-    ccc_data_path = str(Path(ccc_data_path).resolve())
-
-    _WORKER_HOOKS = ccc_hooks(
-        ccc_data_path=ccc_data_path,
-        energy_split=energy_split,
-        firms_subsidy=firms_subsidy,
-        hh_subsidy=hh_subsidy,
-        country_code="GBR",
-    )
+    _WORKER_T_MAX = t_max
 
     # Load processed data
     pkl_path = str(Path(pkl_path).resolve())
 
     _WORKER_DATA = DataWrapper.init_from_pickle(pkl_path)
+
+    if ccc_data_path is not None:
+        # Create CCC prehooks
+        ccc_data_path = str(Path(ccc_data_path).resolve())
+
+        _WORKER_HOOKS = ccc_hooks(
+            ccc_data_path=ccc_data_path,
+            energy_split=energy_split,
+            firms_subsidy=firms_subsidy,
+            hh_subsidy=hh_subsidy,
+            country_code="GBR",
+        )
+
+        _WORKER_EXP_NAME = "CB7"
+
+    else:
+        _WORKER_EXP_NAME = "Baseline"
 
 
 def model_run_worker(seed):
@@ -97,7 +104,7 @@ def model_run_worker(seed):
 
         df = custom_shallow_output(sim, "GBR")
 
-        csv_path = Path(_WORKER_RESULTS_FOLDER) / f"CB7_exp{seed:03d}_shallow_output.csv"
+        csv_path = Path(_WORKER_RESULTS_FOLDER) / f"{_WORKER_EXP_NAME}_exp{seed:03d}_shallow_output.csv"
         df.to_csv(csv_path, index=False)
 
         for var in [
@@ -106,11 +113,13 @@ def model_run_worker(seed):
             "production",
             "nominal_amount_sold_in_lcu",
         ]:
-            extract_from_simulation(sim, "GBR", var, _WORKER_RESULTS_FOLDER / f"CB7_exp{seed:03d}_{var}.csv")
+            extract_from_simulation(
+                sim, "GBR", var, _WORKER_RESULTS_FOLDER / f"{_WORKER_EXP_NAME}_exp{seed:03d}_{var}.csv"
+            )
 
         try:
             # Create an output folder if it does not exist
-            industry_pair = f"CB7_exp{seed:03d}_C27_to_D_sales.csv"
+            industry_pair = f"{_WORKER_EXP_NAME}_exp{seed:03d}_C27_to_D_sales.csv"
             extract_industry_sales(
                 simulation=sim,
                 country_name="GBR",
@@ -136,26 +145,16 @@ def model_run_worker(seed):
 
 
 def parallel_run(
-    runs, data_path, results_path, firms_subsidy, hh_subsidy, energy_split, t_max, pkl_name: str | None = None
+    runs,
+    t_max,
+    results_path,
+    data_path,
+    pkl_name: str | None = None,
+    ccc: bool = False,
+    firms_subsidy: bool | None = None,
+    hh_subsidy: bool | None = None,
+    energy_split: dict | None = None,
 ):
-
-    firms_str = "subsidised" if firms_subsidy else "unsubsidised"
-
-    hh_str = "subsidised" if hh_subsidy else "unsubsidised"
-
-    results_path = Path(results_path).resolve() / f"firms_{firms_str}_households_{hh_str}"
-
-    os.makedirs(results_path, exist_ok=True)
-
-    ccc_data_path = Path(data_path).resolve() / "raw_data" / "CCC"
-
-    ccc_files = os.listdir(ccc_data_path)
-
-    if any(["CCC_sector.csv" not in ccc_files, "CCC_subsector.csv" not in ccc_files]):
-        raise FileNotFoundError(
-            f"CCC raw data files not found in {data_path}/raw_data/CCC."
-            f"Please ensure that CCC_sector.csv & CCC_subsector.csv are saved to {data_path}/raw_data/CCC."
-        )
 
     if pkl_name is None:
         data_config = default_data_configuration(
@@ -170,12 +169,43 @@ def parallel_run(
         creator.save(path=pkl_path)
 
     else:
-        pkl_path = Path(data_path) / "processed_data" / pkl_name
+        pkl_path = Path(data_path).resolve() / "processed_data" / pkl_name
         if not Path.exists(pkl_path):
             raise FileNotFoundError(
                 f"File {pkl_name} not found in {data_path}/proceesed_data"
                 f"If data has not yet been processed, please leave pkl_path=None and a new GBR.pkl will be generated"
             )
+
+    if ccc:
+
+        ccc_data_path = Path(data_path).resolve() / "raw_data" / "CCC"
+
+        if not Path.exists(ccc_data_path):
+            raise FileNotFoundError(
+                f"CCC data not in {data_path}/raw_data, please download CCC_sector and CCC_subsector data."
+            )
+
+        ccc_files = os.listdir(ccc_data_path)
+
+        if any(["CCC_sector.csv" not in ccc_files, "CCC_subsector.csv" not in ccc_files]):
+            raise FileNotFoundError(
+                f"CCC raw data files not found in {data_path}/raw_data/CCC."
+                f"Please ensure that CCC_sector.csv & CCC_subsector.csv are saved to {data_path}/raw_data/CCC."
+            )
+
+        firms_str = "subsidised" if firms_subsidy else "unsubsidised"
+
+        hh_str = "subsidised" if hh_subsidy else "unsubsidised"
+
+        results_path = Path(results_path).resolve() / f"CB7_firms_{firms_str}_households_{hh_str}"
+
+        os.makedirs(results_path, exist_ok=True)
+
+    else:
+
+        results_path = Path(results_path).resolve() / "Baseline"
+
+        os.makedirs(results_path, exist_ok=True)
 
     processes = 2
 
