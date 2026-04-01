@@ -9,7 +9,6 @@ from macromodel.configurations import CountryConfiguration, SimulationConfigurat
 from macromodel.simulation import Simulation
 from macromodel.utils import (
     custom_shallow_output,
-    linear_energy_transition,
     process_ccc,
 )
 from macromodel.utils.extract_industry_to_industry_sales import extract_industry_sales
