@@ -55,29 +55,49 @@ def create_firms_energy_transition_hook(
         )
 
     # Create a helper function to deal with negative and NaN multiplier values.
-    def _def_multiplier(value: float, *, label: str, year: int) -> float:
+    def _def_multiplier(value: float, *, previous: float | None) -> tuple[float, bool]:
         """
-        Replace NaN and negative values with 1.0.
-        This is a quick fix and needs to be revisited.
+        Resolve a multiplier value.
+
+        If the provided value is NaN or non-positive, carry forward the previous timestep's
+        multiplier (when available). If no previous multiplier exists, default to 1.0.
+
+        Returns:
+            (resolved_value, was_value_valid)
         """
         if not np.isfinite(value) or value <= 0.0:
-            return 1.0
-        return float(value)
+            return (1.0 if previous is None else float(previous), False)
+        return (float(value), True)
 
     year_to_electricity_multiplier: dict[int, float] = {}
     year_to_oil_multiplier: dict[int, float] = {}
     year_to_gas_multiplier: dict[int, float] = {}
-    for _, row in df.iterrows():
+
+    df_sorted = df.sort_values("year")
+    prev_elec: float | None = None
+    prev_oil: float | None = None
+    prev_gas: float | None = None
+
+    for _, row in df_sorted.iterrows():
         y = int(row["year"])
         elec_raw = float(row["electricity_multiplier"])
         oil_raw = float(row["oil_multiplier"])
         gas_raw = float(row["gas_multiplier"])
 
-        year_to_electricity_multiplier[y] = _def_multiplier(
-            elec_raw, label="electricity_multiplier", year=y
-        )
-        year_to_oil_multiplier[y] = _def_multiplier(oil_raw, label="oil_multiplier", year=y)
-        year_to_gas_multiplier[y] = _def_multiplier(gas_raw, label="gas_multiplier", year=y)
+        elec_val, elec_ok = _def_multiplier(elec_raw, previous=prev_elec)
+        oil_val, oil_ok = _def_multiplier(oil_raw, previous=prev_oil)
+        gas_val, gas_ok = _def_multiplier(gas_raw, previous=prev_gas)
+
+        year_to_electricity_multiplier[y] = elec_val
+        year_to_oil_multiplier[y] = oil_val
+        year_to_gas_multiplier[y] = gas_val
+
+        if elec_ok:
+            prev_elec = elec_val
+        if oil_ok:
+            prev_oil = oil_val
+        if gas_ok:
+            prev_gas = gas_val
 
     def firms_energy_transition_hook(
         simulation: Simulation, t: int, year: int, month: int
