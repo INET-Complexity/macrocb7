@@ -885,9 +885,7 @@ def main():
         for scenario in scenarios.keys():
             shallow_data[scenario] = load_shallow_output(scenario_dirs.get(scenario) or "", scenario)
 
-        if show_pct_vs_baseline and (
-            "baseline" not in scenarios or shallow_data.get("baseline") is None
-        ):
+        if show_pct_vs_baseline and ("baseline" not in scenarios or shallow_data.get("baseline") is None):
             st.info("Add a **Baseline** folder to compare % change for shocked/subsidised runs.")
 
         # Create tabs for each variable
@@ -946,9 +944,7 @@ def main():
                 scenario_dirs.get(scenario) or "", scenario, industry_variable
             )
 
-        if show_pct_vs_baseline and (
-            "baseline" not in scenarios or industry_data.get("baseline") is None
-        ):
+        if show_pct_vs_baseline and ("baseline" not in scenarios or industry_data.get("baseline") is None):
             st.info("Add a **Baseline** folder to compare % change for shocked/subsidised runs.")
 
         # Create tabs for each industry
@@ -1030,9 +1026,7 @@ def main():
         else:
             scenario_stats[scenario] = None
 
-    if show_pct_vs_baseline and (
-        "baseline" not in scenarios or sales_data.get("baseline") is None
-    ):
+    if show_pct_vs_baseline and ("baseline" not in scenarios or sales_data.get("baseline") is None):
         st.info("Add a **Baseline** folder to compare % change for shocked/subsidised runs.")
 
     fig = create_comparison_plot(
