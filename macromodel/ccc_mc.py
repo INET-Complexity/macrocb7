@@ -26,7 +26,8 @@ _WORKER_T_MAX = None
 def ccc_hooks(
     ccc_data_path,
     energy_split: dict,
-    subsidy: bool,
+    firms_subsidy: bool,
+    hh_subsidy: bool,
     country_code: str = "GBR",
 ):
     (firms_CAPEX, firms_energy, households_CAPEX, households_energy) = process_ccc(
@@ -34,11 +35,11 @@ def ccc_hooks(
         subsector_path=f"{ccc_data_path}/CCC_subsector.csv",
     )
 
-    firms_CAPEX_hook = create_firm_capex_shock_hook(country_code, firms_CAPEX, subsidy)
+    firms_CAPEX_hook = create_firm_capex_shock_hook(country_code, firms_CAPEX, firms_subsidy)
 
     # firms_energy =
 
-    households_CAPEX_hook = create_targeted_hh_inv_prehook(country_code, subsidy, households_CAPEX)
+    households_CAPEX_hook = create_targeted_hh_inv_prehook(country_code, hh_subsidy, households_CAPEX)
 
     households_energy_hook = create_hh_consumption_weights_prehook(country_code, households_energy, energy_split)
 
@@ -50,7 +51,7 @@ def ccc_hooks(
     ]
 
 
-def _worker_init(ccc_data_path, pkl_path, results_path, subsidy, energy_split, t_max):
+def _worker_init(ccc_data_path, pkl_path, results_path, firms_subsidy, hh_subsidy, energy_split, t_max):
 
     global _WORKER_DATA, _WORKER_HOOKS, _WORKER_RESULTS_FOLDER, _WORKER_T_MAX
 
@@ -64,7 +65,11 @@ def _worker_init(ccc_data_path, pkl_path, results_path, subsidy, energy_split, t
     ccc_data_path = str(Path(ccc_data_path).resolve())
 
     _WORKER_HOOKS = ccc_hooks(
-        ccc_data_path=ccc_data_path, energy_split=energy_split, subsidy=subsidy, country_code="GBR"
+        ccc_data_path=ccc_data_path,
+        energy_split=energy_split,
+        firms_subsidy=firms_subsidy,
+        hh_subsidy=hh_subsidy,
+        country_code="GBR",
     )
 
     # Load processed data
@@ -130,9 +135,15 @@ def model_run_worker(seed):
         return (seed, False, tb)
 
 
-def parallel_run(runs, data_path, results_path, subsidy, energy_split, t_max, pkl_name: str | None = None):
+def parallel_run(
+    runs, data_path, results_path, firms_subsidy, hh_subsidy, energy_split, t_max, pkl_name: str | None = None
+):
 
-    results_path = Path(results_path).resolve() / ("subsidy" if subsidy else "no_subsidy")
+    firms_str = "subsidised" if firms_subsidy else "unsubsidised"
+
+    hh_str = "subsidised" if hh_subsidy else "unsubsidised"
+
+    results_path = Path(results_path).resolve() / f"firms_{firms_str}_households_{hh_str}"
 
     os.makedirs(results_path, exist_ok=True)
 
@@ -171,6 +182,6 @@ def parallel_run(runs, data_path, results_path, subsidy, energy_split, t_max, pk
     with multiprocessing.Pool(
         processes=processes,
         initializer=_worker_init,
-        initargs=(ccc_data_path, pkl_path, results_path, subsidy, energy_split, t_max),
+        initargs=(ccc_data_path, pkl_path, results_path, firms_subsidy, hh_subsidy, energy_split, t_max),
     ) as pool:
         pool.map(model_run_worker, range(runs))
