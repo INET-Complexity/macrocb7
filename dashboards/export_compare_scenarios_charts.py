@@ -47,10 +47,10 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.dates as mdates
 import matplotlib.pyplot as plt
-from matplotlib.patches import Patch
-from matplotlib.ticker import FixedLocator, FuncFormatter
 import numpy as np
 import pandas as pd
+from matplotlib.patches import Patch
+from matplotlib.ticker import FixedLocator, FuncFormatter
 
 # Match dashboards/compare_scenarios.py
 SCENARIO_COLORS = {
