@@ -441,9 +441,7 @@ def build_sector_cb7_period_data(
         for sec in sector_codes:
             scenario_stats_by_sid[sid][sec] = calculate_statistics(df, sec)
 
-    period_data: dict[str, list[tuple[str, float, float, float]]] = {
-        sid: [] for sid in scenario_dfs
-    }
+    period_data: dict[str, list[tuple[str, float, float, float]]] = {sid: [] for sid in scenario_dfs}
     for sector in sector_codes:
         smap: dict[str, pd.DataFrame | None] = {sid_b: baseline_stats_by_sector.get(sector)}
         for sid in scenario_dfs:
@@ -457,9 +455,7 @@ def build_sector_cb7_period_data(
             if sid not in rel_multi:
                 period_data[sid].append((sector, float("nan"), float("nan"), float("nan")))
                 continue
-            t = period_averages_from_relative_df(
-                rel_multi[sid], CB7_SECTOR_YEAR_LO, CB7_SECTOR_YEAR_HI
-            )
+            t = period_averages_from_relative_df(rel_multi[sid], CB7_SECTOR_YEAR_LO, CB7_SECTOR_YEAR_HI)
             if t is None:
                 period_data[sid].append((sector, float("nan"), float("nan"), float("nan")))
             else:
@@ -682,13 +678,7 @@ def create_period_relative_bar_chart(
                     color="0.2",
                     zorder=3,
                 )
-            if (
-                show_percentile_labels
-                and i == 0
-                and p == n_periods // 2
-                and np.isfinite(lo)
-                and np.isfinite(hi)
-            ):
+            if show_percentile_labels and i == 0 and p == n_periods // 2 and np.isfinite(lo) and np.isfinite(hi):
                 y_lo_cap = m - el
                 y_hi_cap = m + eh
                 ax.annotate(
@@ -770,9 +760,7 @@ def _dates_for_time_index(time_index: pd.Index) -> pd.DatetimeIndex:
 
 def _use_quarter_start_for_first_axis(idx: pd.Index) -> bool:
     """Positional / mis-typed indices use synthetic quarters; first plotted row labels as Q1 not Q2."""
-    if isinstance(idx, pd.RangeIndex) or (
-        isinstance(idx, pd.Index) and pd.api.types.is_integer_dtype(idx)
-    ):
+    if isinstance(idx, pd.RangeIndex) or (isinstance(idx, pd.Index) and pd.api.types.is_integer_dtype(idx)):
         return True
     return bool(pd.api.types.is_float_dtype(idx))
 
@@ -1122,9 +1110,7 @@ def parse_args() -> argparse.Namespace:
     p.add_argument(
         "--shock-dir",
         type=Path,
-        default=Path(
-            r"C:\Users\reub0509\Downloads\v2\baseline_CB7_firms_subsidised_households_subsidised"
-        ),
+        default=Path(r"C:\Users\reub0509\Downloads\v2\baseline_CB7_firms_subsidised_households_subsidised"),
         help="Folder with shock/policy *shallow_output*.csv files",
     )
     p.add_argument(
@@ -1250,9 +1236,7 @@ def discover_batch_scenario_dirs(
             baseline_path = p
             break
     if baseline_path is None:
-        raise FileNotFoundError(
-            f"No baseline folder matching {baseline_subdir!r} under {batch_root}"
-        )
+        raise FileNotFoundError(f"No baseline folder matching {baseline_subdir!r} under {batch_root}")
     out_parent = (batch_root / batch_out_subdir).resolve()
     shocks: list[Path] = []
     for p in children:
@@ -1346,9 +1330,7 @@ def run_export(
                     n_exported += 1
                     print(out_rel)
             if not args.skip_period_bars and rel:
-                period_data = {
-                    sid: build_period_bar_rows_from_relative(rdf) for sid, rdf in rel.items()
-                }
+                period_data = {sid: build_period_bar_rows_from_relative(rdf) for sid, rdf in rel.items()}
                 if period_data:
                     fig_pb = create_period_relative_bar_chart(
                         period_data,
@@ -1378,9 +1360,7 @@ def run_export(
 
         industry_data: dict[str, pd.DataFrame | None] = {}
         for scenario in scenarios:
-            industry_data[scenario] = load_industry_timeseries(
-                scenarios[scenario], scenario, args.industry_variable
-            )
+            industry_data[scenario] = load_industry_timeseries(scenarios[scenario], scenario, args.industry_variable)
 
         for industry in codes:
             scenario_stats = {}
@@ -1389,9 +1369,7 @@ def run_export(
                     scenario_stats[scenario] = calculate_statistics(industry_data[scenario], industry)
                 else:
                     scenario_stats[scenario] = None
-            var_display = VARIABLE_DISPLAY_NAMES.get(
-                args.industry_variable, args.industry_variable.title()
-            )
+            var_display = VARIABLE_DISPLAY_NAMES.get(args.industry_variable, args.industry_variable.title())
             out_png = out_dir / "industry" / args.industry_variable / "level" / f"{_slug(industry)}.png"
             ok = save_comparison_png(
                 scenario_stats,
@@ -1418,9 +1396,7 @@ def run_export(
             if not args.skip_relative or not args.skip_period_bars:
                 rel = build_relative_scenario_stats(scenario_stats, sid_b)
             if not args.skip_relative and rel:
-                out_rel = (
-                    out_dir / "industry" / args.industry_variable / "relative" / f"{_slug(industry)}.png"
-                )
+                out_rel = out_dir / "industry" / args.industry_variable / "relative" / f"{_slug(industry)}.png"
                 if save_relative_comparison_png(
                     rel,
                     industry,
@@ -1437,9 +1413,7 @@ def run_export(
                     n_exported += 1
                     print(out_rel)
             if not args.skip_period_bars and rel:
-                period_data = {
-                    sid: build_period_bar_rows_from_relative(rdf) for sid, rdf in rel.items()
-                }
+                period_data = {sid: build_period_bar_rows_from_relative(rdf) for sid, rdf in rel.items()}
                 if period_data:
                     fig_pb = create_period_relative_bar_chart(
                         period_data,
@@ -1504,12 +1478,7 @@ def run_export(
             if not args.skip_relative or not args.skip_period_bars:
                 rel = build_relative_scenario_stats(scenario_stats, sid_b)
             if not args.skip_relative and rel:
-                out_rel = (
-                    out_dir
-                    / "sales"
-                    / "relative"
-                    / f"{args.sales_seller}_to_{args.sales_buyer}.png"
-                )
+                out_rel = out_dir / "sales" / "relative" / f"{args.sales_seller}_to_{args.sales_buyer}.png"
                 if save_relative_comparison_png(
                     rel,
                     col_name,
@@ -1526,9 +1495,7 @@ def run_export(
                     n_exported += 1
                     print(out_rel)
             if not args.skip_period_bars and rel:
-                period_data = {
-                    sid: build_period_bar_rows_from_relative(rdf) for sid, rdf in rel.items()
-                }
+                period_data = {sid: build_period_bar_rows_from_relative(rdf) for sid, rdf in rel.items()}
                 if period_data:
                     fig_pb = create_period_relative_bar_chart(
                         period_data,
@@ -1592,9 +1559,7 @@ def run_batch_combined_period_bars(
             rel = build_relative_scenario_stats(scenario_stats, sid_b)
             if not rel:
                 continue
-            period_data = {
-                sid: build_period_bar_rows_from_relative(rdf) for sid, rdf in rel.items()
-            }
+            period_data = {sid: build_period_bar_rows_from_relative(rdf) for sid, rdf in rel.items()}
             if not period_data:
                 continue
             fig_pb = create_period_relative_bar_chart(
@@ -1612,11 +1577,7 @@ def run_batch_combined_period_bars(
 
     # --- Industry (same layout) ---
     if not args.skip_industry:
-        ref = (
-            sid_b
-            if discover_industry_codes(baseline_dir, sid_b, args.industry_variable)
-            else shock_ids[0]
-        )
+        ref = sid_b if discover_industry_codes(baseline_dir, sid_b, args.industry_variable) else shock_ids[0]
         discovered = discover_industry_codes(scenarios[ref], ref, args.industry_variable)
         codes = args.industry_codes
         if not codes:
@@ -1625,12 +1586,8 @@ def run_batch_combined_period_bars(
                 codes = discovered[: min(2, len(discovered))]
         industry_data: dict[str, pd.DataFrame | None] = {}
         for sid in scenarios:
-            industry_data[sid] = load_industry_timeseries(
-                scenarios[sid], sid, args.industry_variable
-            )
-        var_display = VARIABLE_DISPLAY_NAMES.get(
-            args.industry_variable, args.industry_variable.title()
-        )
+            industry_data[sid] = load_industry_timeseries(scenarios[sid], sid, args.industry_variable)
+        var_display = VARIABLE_DISPLAY_NAMES.get(args.industry_variable, args.industry_variable.title())
         comb_ind = batch_out_root / "combined" / args.industry_variable / "relative_period_bars"
         for industry in codes:
             scenario_stats_i: dict[str, pd.DataFrame | None] = {}
@@ -1642,9 +1599,7 @@ def run_batch_combined_period_bars(
             rel = build_relative_scenario_stats(scenario_stats_i, sid_b)
             if not rel:
                 continue
-            period_data = {
-                sid: build_period_bar_rows_from_relative(rdf) for sid, rdf in rel.items()
-            }
+            period_data = {sid: build_period_bar_rows_from_relative(rdf) for sid, rdf in rel.items()}
             if not period_data:
                 continue
             fig_pb = create_period_relative_bar_chart(
@@ -1664,9 +1619,7 @@ def run_batch_combined_period_bars(
     if not args.skip_sales:
         sales_data: dict[str, pd.DataFrame | None] = {}
         for sid in scenarios:
-            sales_data[sid] = load_industry_sales(
-                scenarios[sid], sid, args.sales_seller, args.sales_buyer
-            )
+            sales_data[sid] = load_industry_sales(scenarios[sid], sid, args.sales_seller, args.sales_buyer)
         col_name = f"{args.sales_seller}_to_{args.sales_buyer}_sales_LCU"
         scenario_stats_s: dict[str, pd.DataFrame | None] = {}
         for sid in scenarios:
@@ -1686,9 +1639,7 @@ def run_batch_combined_period_bars(
                 scenario_stats_s[sid] = None
         rel = build_relative_scenario_stats(scenario_stats_s, sid_b)
         if rel:
-            period_data = {
-                sid: build_period_bar_rows_from_relative(rdf) for sid, rdf in rel.items()
-            }
+            period_data = {sid: build_period_bar_rows_from_relative(rdf) for sid, rdf in rel.items()}
             if period_data:
                 fig_pb = create_period_relative_bar_chart(
                     period_data,
@@ -1729,9 +1680,7 @@ def run_cb7_sector_breakdown_charts(
     if not getattr(args, "cb7_sector_bars", True):
         return 0
     variables = (
-        discovered_variables
-        if discovered_variables is not None
-        else discover_cb7_sector_variables(baseline_dir)
+        discovered_variables if discovered_variables is not None else discover_cb7_sector_variables(baseline_dir)
     )
     if not variables:
         if discovered_variables is None:
@@ -1773,9 +1722,7 @@ def run_cb7_sector_breakdown_charts(
                 file=sys.stderr,
             )
             continue
-        period_data = build_sector_cb7_period_data(
-            baseline_df, scenario_dfs, sector_codes, sid_b
-        )
+        period_data = build_sector_cb7_period_data(baseline_df, scenario_dfs, sector_codes, sid_b)
         if not period_data or sid_s not in period_data:
             continue
 
@@ -1849,9 +1796,7 @@ def main() -> int:
             )
             total += run_export(args, baseline_dir, shock_dir, out_dir, sid_b, sid_s)
         comb_root = root / args.batch_out_subdir
-        n_comb = run_batch_combined_period_bars(
-            args, baseline_dir, shock_dirs, comb_root, sid_b
-        )
+        n_comb = run_batch_combined_period_bars(args, baseline_dir, shock_dirs, comb_root, sid_b)
         total += n_comb
         if n_comb:
             print(f"Combined multi-scenario period bars -> {comb_root / 'combined'}", file=sys.stderr)
