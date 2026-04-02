@@ -32,13 +32,24 @@ VARIABLE_DISPLAY_NAMES = {
 
 
 @st.cache_data
-def _discover_industry_codes_from_outputs(base_dir: str | Path, scenario_id: str, variable: str) -> list[str]:
-    """Infer available industry codes from the first matching industry timeseries CSV."""
+def _discover_industry_codes_from_outputs(base_dir: str | Path, scenario_id: str | None, variable: str) -> list[str]:
+    """Infer available industry codes from the first matching industry timeseries CSV.
+
+    Supports both legacy naming:
+      GBR_{variable}_{scenario_id}_{timestamp}.csv
+    and CCC Monte Carlo naming:
+      {ExperimentName}_exp{seed:03d}_{variable}.csv
+    """
     output_dir = Path(base_dir)
     if not output_dir.exists():
         return []
 
-    csvs = sorted(output_dir.glob(f"GBR_{variable}_{scenario_id}_*.csv"))
+    csvs: list[Path] = []
+    if scenario_id:
+        csvs.extend(sorted(output_dir.glob(f"GBR_{variable}_{scenario_id}_*.csv")))
+    # CCC MC output (no country code, no scenario_id in filename)
+    if not csvs:
+        csvs.extend(sorted(output_dir.glob(f"*_exp*_{variable}.csv")))
     if not csvs:
         return []
 
@@ -53,29 +64,56 @@ def _discover_industry_codes_from_outputs(base_dir: str | Path, scenario_id: str
 
 
 @st.cache_data
-def _discover_sales_pairs_from_outputs(base_dir: str | Path, scenario_id: str) -> list[tuple[str, str]]:
+def _discover_sales_pairs_from_outputs(base_dir: str | Path, scenario_id: str | None) -> list[tuple[str, str]]:
     """
     Infer available (seller, buyer) industry pairs from filenames:
       GBR_{seller}_to_{buyer}_sales_{scenario_id}_{timestamp}.csv
+    and CCC Monte Carlo naming:
+      {ExperimentName}_exp{seed:03d}_{seller}_to_{buyer}_sales.csv
     """
     output_dir = Path(base_dir)
     if not output_dir.exists():
         return []
 
     pairs: set[tuple[str, str]] = set()
-    suffix = f"_sales_{scenario_id}_"
-    for file in output_dir.glob("GBR_*_sales_*.csv"):
-        stem = file.stem  # without .csv
-        if suffix not in stem:
+    if scenario_id:
+        suffix = f"_sales_{scenario_id}_"
+        for file in output_dir.glob("GBR_*_sales_*.csv"):
+            stem = file.stem  # without .csv
+            if suffix not in stem:
+                continue
+            # Example stem: GBR_c28_to_a01_sales_baseline_1774439464074
+            body = stem[4:] if stem.startswith("GBR_") else stem
+            sales_split = body.split(f"_sales_{scenario_id}_", 1)[0]
+            if "_to_" not in sales_split:
+                continue
+            seller, buyer = sales_split.split("_to_", 1)
+            if seller and buyer:
+                pairs.add((seller.upper(), buyer.upper()))
+
+    # CCC MC output
+    # Example: CB7_exp012_C27_to_D_sales.csv
+    for file in output_dir.glob("*_exp*_to_*_sales.csv"):
+        stem = file.stem
+        # take suffix after expXXX_
+        if "_exp" not in stem:
             continue
-        # Example stem: GBR_c28_to_a01_sales_baseline_1774439464074
-        body = stem[4:] if stem.startswith("GBR_") else stem
-        sales_split = body.split(f"_sales_{scenario_id}_", 1)[0]
-        if "_to_" not in sales_split:
+        try:
+            after = stem.split("_exp", 1)[1]
+            # exp012_C27_to_D_sales
+            if "_" not in after:
+                continue
+            after = after.split("_", 1)[1]
+            if not after.endswith("_sales"):
+                continue
+            pair_part = after[: -len("_sales")]
+            if "_to_" not in pair_part:
+                continue
+            seller, buyer = pair_part.split("_to_", 1)
+            if seller and buyer:
+                pairs.add((seller.upper(), buyer.upper()))
+        except Exception:
             continue
-        seller, buyer = sales_split.split("_to_", 1)
-        if seller and buyer:
-            pairs.add((seller.upper(), buyer.upper()))
 
     return sorted(pairs)
 
@@ -110,8 +148,18 @@ def _pick_reference_scenario_for_discovery(
 
 
 @st.cache_data
-def load_shallow_output(base_dir, scenario_id):
-    """Load shallow output CSV files for a scenario ID from a single output folder."""
+def load_shallow_output(base_dir: str | Path, scenario_id: str | None):
+    """Load shallow output CSV files for a scenario from a single output folder.
+
+    Supports:
+    - legacy inet-macro naming:
+        GBR_shallow_output_{scenario_id}_{timestamp}.csv
+        GBR_shallow_output_{scenario_id}.csv
+        GBR_shallow_output_{timestamp}.csv (when each scenario is in its own folder)
+    - CCC Monte Carlo naming:
+        {ExperimentName}_exp{seed:03d}_shallow_output.csv
+      (note: saved with index=False)
+    """
     output_dir = Path(base_dir)
     if not output_dir.exists():
         return None
@@ -146,6 +194,26 @@ def load_shallow_output(base_dir, scenario_id):
                 st.warning(f"Error loading {file}: {str(e)}")
                 continue
 
+    # CCC Monte Carlo naming: {ExperimentName}_exp{seed}_shallow_output.csv (index=False)
+    if not all_runs:
+        for file in sorted(output_dir.glob("*_exp*_shallow_output.csv")):
+            try:
+                run_data = pd.read_csv(file)
+                # If a time-like column exists, prefer it as index; otherwise use row number.
+                time_col = None
+                for cand in ["time", "Time", "Timestep", "Date"]:
+                    if cand in run_data.columns:
+                        time_col = cand
+                        break
+                if time_col is not None:
+                    run_data = run_data.set_index(time_col)
+                else:
+                    run_data.index = pd.RangeIndex(start=0, stop=len(run_data), name="time")
+                all_runs.append(run_data)
+            except Exception as e:
+                st.warning(f"Error loading {file}: {str(e)}")
+                continue
+
     if not all_runs:
         return None
 
@@ -154,23 +222,32 @@ def load_shallow_output(base_dir, scenario_id):
 
 
 @st.cache_data
-def load_industry_timeseries(base_dir, scenario_id, variable="production"):
-    """Load industry time series CSV files for a scenario ID from a single output folder."""
+def load_industry_timeseries(base_dir: str | Path, scenario_id: str | None, variable: str = "production"):
+    """Load industry time series CSV files for a scenario from a single output folder.
+
+    Supports both legacy and CCC MC filenames (see _discover_industry_codes_from_outputs).
+    """
     output_dir = Path(base_dir)
     if not output_dir.exists():
         return None
 
     all_runs = []
-    for file in sorted(output_dir.glob(f"GBR_{variable}_{scenario_id}_*.csv")):
-        try:
-            # Read CSV with Time as index (first column)
-            run_data = pd.read_csv(file, index_col=0)
-            # Ensure index is named 'time' for consistency
-            run_data.index.name = "time"
-            all_runs.append(run_data)
-        except Exception as e:
-            st.warning(f"Error loading {file}: {str(e)}")
-            continue
+    patterns: list[str] = []
+    if scenario_id:
+        patterns.append(f"GBR_{variable}_{scenario_id}_*.csv")
+    patterns.append(f"*_exp*_{variable}.csv")
+
+    for pat in patterns:
+        for file in sorted(output_dir.glob(pat)):
+            try:
+                # Read CSV with Time as index (first column)
+                run_data = pd.read_csv(file, index_col=0)
+                # Ensure index is named 'time' for consistency
+                run_data.index.name = "time"
+                all_runs.append(run_data)
+            except Exception as e:
+                st.warning(f"Error loading {file}: {str(e)}")
+                continue
 
     if not all_runs:
         return None
@@ -180,8 +257,18 @@ def load_industry_timeseries(base_dir, scenario_id, variable="production"):
 
 
 @st.cache_data
-def load_industry_sales(base_dir, scenario_id, seller_industry="C28", buyer_industry="A01"):
-    """Load industry-to-industry sales CSV files for a scenario ID from a single output folder."""
+def load_industry_sales(
+    base_dir: str | Path,
+    scenario_id: str | None,
+    seller_industry: str = "C28",
+    buyer_industry: str = "A01",
+):
+    """Load industry-to-industry sales CSV files for a scenario from a single output folder.
+
+    Supports:
+    - legacy: GBR_{seller}_to_{buyer}_sales_{scenario_id}_{timestamp}.csv
+    - CCC MC: {ExperimentName}_exp{seed:03d}_{seller}_to_{buyer}_sales.csv
+    """
     output_dir = Path(base_dir)
     if not output_dir.exists():
         return None
@@ -189,31 +276,36 @@ def load_industry_sales(base_dir, scenario_id, seller_industry="C28", buyer_indu
     all_runs = []
     col_name = f"{seller_industry}_to_{buyer_industry}_sales_LCU"
 
-    pattern = f"GBR_{seller_industry.lower()}_to_{buyer_industry.lower()}_sales_{scenario_id}_*.csv"
-    for file in sorted(output_dir.glob(pattern)):
-        try:
-            run_data = pd.read_csv(file, index_col=0)
+    patterns: list[str] = []
+    if scenario_id:
+        patterns.append(f"GBR_{seller_industry.lower()}_to_{buyer_industry.lower()}_sales_{scenario_id}_*.csv")
+    patterns.append(f"*_exp*_{seller_industry}_to_{buyer_industry}_sales.csv")
 
-            # Handle Date column - convert to proper datetime index
-            if run_data.index.name == "Date" or (
-                isinstance(run_data.index, pd.Index) and run_data.index.dtype == "object"
-            ):
-                # Parse dates like "2014-Q1"
-                def parse_quarterly_date(date_str):
-                    try:
-                        year, quarter = date_str.split("-Q")
-                        month = (int(quarter) - 1) * 3 + 1
-                        return pd.Timestamp(year=int(year), month=month, day=1)
-                    except:
-                        return pd.NaT
+    for pat in patterns:
+        for file in sorted(output_dir.glob(pat)):
+            try:
+                run_data = pd.read_csv(file, index_col=0)
 
-                parsed_dates = [parse_quarterly_date(str(d)) for d in run_data.index]
-                run_data.index = pd.DatetimeIndex(parsed_dates)
+                # Handle Date column - convert to proper datetime index
+                if run_data.index.name == "Date" or (
+                    isinstance(run_data.index, pd.Index) and run_data.index.dtype == "object"
+                ):
+                    # Parse dates like "2014-Q1"
+                    def parse_quarterly_date(date_str):
+                        try:
+                            year, quarter = date_str.split("-Q")
+                            month = (int(quarter) - 1) * 3 + 1
+                            return pd.Timestamp(year=int(year), month=month, day=1)
+                        except Exception:
+                            return pd.NaT
 
-            all_runs.append(run_data)
-        except Exception as e:
-            st.warning(f"Error loading {file}: {str(e)}")
-            continue
+                    parsed_dates = [parse_quarterly_date(str(d)) for d in run_data.index]
+                    run_data.index = pd.DatetimeIndex(parsed_dates)
+
+                all_runs.append(run_data)
+            except Exception as e:
+                st.warning(f"Error loading {file}: {str(e)}")
+                continue
 
     if not all_runs:
         return None
@@ -710,6 +802,13 @@ def main():
     with st.sidebar:
         st.header("Scenario folders")
 
+        root_dir_default = _get_query_param("root_results_dir") or _get_query_param("results_dir") or ""
+        root_results_dir = st.text_input(
+            "Root results folder (optional)",
+            value=root_dir_default,
+            help="If provided, the dashboard will try to auto-detect scenario subfolders (e.g. Baseline, CB7_firms_..._households_...).",
+        )
+
         baseline_dir_default = _get_query_param("baseline_dir") or ""
         shocked_dir_default = _get_query_param("shocked_dir") or ""
         subsidised_dir_default = _get_query_param("subsidised_dir") or ""
@@ -722,6 +821,29 @@ def main():
             s2 = s.strip()
             return s2 if s2 else None
 
+        def _autodetect_from_root(root_dir: str | None) -> dict[str, str]:
+            if not root_dir:
+                return {}
+            root = Path(root_dir).expanduser()
+            if not root.exists() or not root.is_dir():
+                return {}
+            out: dict[str, str] = {}
+            # Prefer the CCC Monte Carlo folder names if present
+            baseline = root / "Baseline"
+            if baseline.exists() and baseline.is_dir():
+                out["baseline"] = str(baseline)
+            for d in sorted(root.glob("CB7_firms_*_households_*")):
+                if not d.is_dir():
+                    continue
+                # Make a stable scenario key from the folder name, but keep it readable.
+                # Example:
+                #   CB7_firms_subsidised_households_unsubsidised -> firms_subsidised_households_unsubsidised
+                key = d.name.replace("CB7_", "").replace("CB7", "cb7").replace(" ", "_").lower()
+                out[key] = str(d)
+            return out
+
+        autodetected = _autodetect_from_root(_norm_dir(root_results_dir))
+
         scenario_dirs_raw: dict[str, str | None] = {
             "baseline": _norm_dir(baseline_dir),
             "shocked": _norm_dir(shocked_dir),
@@ -731,10 +853,16 @@ def main():
         for k, v in scenario_dirs_raw.items():
             scenario_dirs[k] = v
 
-        scenario_ids_csv = st.text_input("Scenario File IDs", value="baseline,shocked,subsidised")
+        # Merge in auto-detected scenarios, but don't override explicit inputs.
+        for k, v in autodetected.items():
+            if k not in scenario_dirs or scenario_dirs.get(k) in [None, ""]:
+                scenario_dirs[k] = v
+
+        default_sids = [k for k, v in scenario_dirs.items() if v] or ["baseline", "shocked", "subsidised"]
+        scenario_ids_csv = st.text_input("Scenario keys", value=",".join(default_sids))
         scenario_ids = [s.strip() for s in scenario_ids_csv.split(",") if s.strip()]
         if not scenario_ids:
-            scenario_ids = ["baseline", "shocked", "subsidised"]
+            scenario_ids = default_sids
 
         active_scenario_ids = [sid for sid in scenario_ids if scenario_dirs.get(sid)]
         if not active_scenario_ids:
@@ -813,14 +941,16 @@ def main():
         reference_scenario = None
         for sid in active_scenario_ids:
             d = scenario_dirs.get(sid)
-            if d and _discover_industry_codes_from_outputs(d, sid, industry_variable):
+            if d and _discover_industry_codes_from_outputs(d, sid if sid in ["baseline", "shocked", "subsidised"] else None, industry_variable):
                 reference_scenario = sid
                 break
         if reference_scenario is None and active_scenario_ids:
             reference_scenario = active_scenario_ids[0]
         discovered_industries = (
             _discover_industry_codes_from_outputs(
-                scenario_dirs.get(reference_scenario) or "", reference_scenario, industry_variable
+                scenario_dirs.get(reference_scenario) or "",
+                reference_scenario if reference_scenario in ["baseline", "shocked", "subsidised"] else None,
+                industry_variable,
             )
             if reference_scenario is not None
             else []
@@ -846,14 +976,15 @@ def main():
         reference_scenario_for_sales = None
         for sid in active_scenario_ids:
             d = scenario_dirs.get(sid)
-            if d and _discover_sales_pairs_from_outputs(d, sid):
+            if d and _discover_sales_pairs_from_outputs(d, sid if sid in ["baseline", "shocked", "subsidised"] else None):
                 reference_scenario_for_sales = sid
                 break
         if reference_scenario_for_sales is None and active_scenario_ids:
             reference_scenario_for_sales = active_scenario_ids[0]
         discovered_pairs = (
             _discover_sales_pairs_from_outputs(
-                scenario_dirs.get(reference_scenario_for_sales) or "", reference_scenario_for_sales
+                scenario_dirs.get(reference_scenario_for_sales) or "",
+                reference_scenario_for_sales if reference_scenario_for_sales in ["baseline", "shocked", "subsidised"] else None,
             )
             if reference_scenario_for_sales is not None
             else []
@@ -883,7 +1014,8 @@ def main():
     if shallow_vars:
         shallow_data = {}
         for scenario in scenarios.keys():
-            shallow_data[scenario] = load_shallow_output(scenario_dirs.get(scenario) or "", scenario)
+            legacy_id = scenario if scenario in ["baseline", "shocked", "subsidised"] else None
+            shallow_data[scenario] = load_shallow_output(scenario_dirs.get(scenario) or "", legacy_id)
 
         if show_pct_vs_baseline and ("baseline" not in scenarios or shallow_data.get("baseline") is None):
             st.info("Add a **Baseline** folder to compare % change for shocked/subsidised runs.")
@@ -940,8 +1072,9 @@ def main():
     if industry_codes:
         industry_data = {}
         for scenario in scenarios.keys():
+            legacy_id = scenario if scenario in ["baseline", "shocked", "subsidised"] else None
             industry_data[scenario] = load_industry_timeseries(
-                scenario_dirs.get(scenario) or "", scenario, industry_variable
+                scenario_dirs.get(scenario) or "", legacy_id, industry_variable
             )
 
         if show_pct_vs_baseline and ("baseline" not in scenarios or industry_data.get("baseline") is None):
@@ -1000,8 +1133,9 @@ def main():
 
     sales_data = {}
     for scenario in scenarios.keys():
+        legacy_id = scenario if scenario in ["baseline", "shocked", "subsidised"] else None
         sales_data[scenario] = load_industry_sales(
-            scenario_dirs.get(scenario) or "", scenario, seller_industry, buyer_industry
+            scenario_dirs.get(scenario) or "", legacy_id, seller_industry, buyer_industry
         )
 
     scenario_stats = {}
