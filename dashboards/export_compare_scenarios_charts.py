@@ -20,18 +20,20 @@ for the previous many-tick style.
 
 Requires: pip install pandas numpy matplotlib
 
-Example (single shock):
-  python export_compare_scenarios_charts.py \\
+Default: batch export (``--batch-root`` defaults to ``C:\\Users\\reub0509\\Downloads\\v2``).
+
+Example (batch, explicit root):
+  python export_compare_scenarios_charts.py --batch-root "D:\\runs\\v2"
+
+Example (single baseline vs one shock folder, not batch):
+  python export_compare_scenarios_charts.py --single-run \\
     --baseline-dir "C:\\Users\\reub0509\\Downloads\\v2\\Baseline" \\
     --shock-dir "C:\\Users\\reub0509\\Downloads\\v2\\baseline_CB7_firms_subsidised_households_subsidised" \\
     --out-dir "./scenario_charts"
 
-Example (batch: every folder under ``v2`` except ``Baseline`` and the output parent):
-  python export_compare_scenarios_charts.py --batch-root "C:\\Users\\reub0509\\Downloads\\v2"
-  # writes ``v2/scenario_comparison_charts/<each_scenario>/shallow/level/...`` etc., and
-  # ``v2/scenario_comparison_charts/combined/relative_period_bars/`` with all scenarios per chart.
-  # Sector CSVs: baseline ``Baseline_exp###_{variable}.csv``, scenarios ``CB7_exp###_{variable}.csv``
-  # → ``combined/cb7_sector_bars/`` (all sectors + top-N).
+Batch with default root (same as ``python export_compare_scenarios_charts.py``):
+  writes ``<batch-root>/<batch-out-subdir>/<scenario>/...`` and ``.../combined/...``;
+  CB7 sector CSVs → each scenario's ``cb7_sector_bars/``.
 """
 
 from __future__ import annotations
@@ -119,6 +121,12 @@ SHALLOW_VARIABLES_DEFAULT = [
     "Wages",
     "Profits",
     "Household Consumption",
+    "Government Debt",
+    "HH Debt: Total",
+    "HH Wealth: Total",
+    "Used Input Costs",
+    "Imports",
+    "Exports",
 ]
 
 # Climate pathway windows (inclusive calendar years) for period bar charts
@@ -217,6 +225,205 @@ def _coerce_shallow_run_index(run_data: pd.DataFrame) -> pd.DataFrame:
     out.index = pd.RangeIndex(len(out))
     out.index.name = "time"
     return out
+
+
+_EXP_NUM_RE = re.compile(r"exp_?(\d+)", re.IGNORECASE)
+
+
+def exp_int_from_stem(stem: str) -> int | None:
+    """Monte Carlo seed from filename stem (e.g. ``...exp042...`` → ``42``)."""
+    m = _EXP_NUM_RE.search(stem)
+    return int(m.group(1)) if m else None
+
+
+def paired_relative_ratio(baseline_run: pd.DataFrame, shock_run: pd.DataFrame) -> pd.DataFrame | None:
+    """Per seed: ``(shock / baseline) - 1`` on common index and columns; zero baseline → NaN."""
+    common_idx = baseline_run.index.intersection(shock_run.index)
+    if len(common_idx) == 0:
+        return None
+    b = baseline_run.reindex(common_idx)
+    s = shock_run.reindex(common_idx)
+    common_cols = [c for c in b.columns if c in s.columns]
+    if not common_cols:
+        return None
+    out = pd.DataFrame(index=common_idx)
+    for c in common_cols:
+        denom = pd.to_numeric(b[c], errors="coerce").astype(float)
+        denom = denom.replace(0.0, np.nan)
+        num = pd.to_numeric(s[c], errors="coerce").astype(float)
+        out[c] = num / denom - 1.0
+    return out
+
+
+def build_paired_relative_ensemble_from_maps(
+    baseline_map: dict[int, pd.DataFrame],
+    shock_map: dict[int, pd.DataFrame],
+    context: str,
+) -> pd.DataFrame | None:
+    """Concat paired per-seed relative frames as ``(run, time)`` multi-index."""
+    keys_b = set(baseline_map)
+    keys_s = set(shock_map)
+    for k in sorted(keys_b - keys_s):
+        print(
+            f"Warning: {context} drop baseline seed exp{k} (no matching shock file)",
+            file=sys.stderr,
+        )
+    for k in sorted(keys_s - keys_b):
+        print(
+            f"Warning: {context} drop shock seed exp{k} (no matching baseline file)",
+            file=sys.stderr,
+        )
+    paired_order = sorted(keys_b & keys_s)
+    if not paired_order:
+        return None
+    runs: list[pd.DataFrame] = []
+    for k in paired_order:
+        rel = paired_relative_ratio(baseline_map[k], shock_map[k])
+        if rel is not None and len(rel):
+            runs.append(rel)
+        else:
+            print(
+                f"Warning: {context} drop seed exp{k} (no overlapping index/columns)",
+                file=sys.stderr,
+            )
+    if not runs:
+        return None
+    return pd.concat(runs, keys=range(len(runs)), names=["run", "time"])
+
+
+def load_shallow_output_folder_by_exp(output_dir: Path) -> dict[int, pd.DataFrame]:
+    out: dict[int, pd.DataFrame] = {}
+    output_dir = Path(output_dir)
+    if not output_dir.exists():
+        return out
+    for file in sorted(output_dir.glob("*shallow_output*.csv")):
+        exp = exp_int_from_stem(file.stem)
+        if exp is None:
+            continue
+        if exp in out:
+            print(
+                f"Warning: duplicate exp{exp} in shallow files under {output_dir}, overwriting with {file.name}",
+                file=sys.stderr,
+            )
+        try:
+            run_data = pd.read_csv(file, index_col=0)
+            run_data = _coerce_shallow_run_index(run_data)
+            out[exp] = run_data
+        except Exception as e:
+            print(f"Warning: skip {file}: {e}", file=sys.stderr)
+    return out
+
+
+def load_industry_timeseries_by_exp(base_dir: Path, scenario_id: str, variable: str) -> dict[int, pd.DataFrame]:
+    out: dict[int, pd.DataFrame] = {}
+    output_dir = Path(base_dir)
+    if not output_dir.exists():
+        return out
+    for file in sorted(output_dir.glob(f"GBR_{variable}_{scenario_id}_*.csv")):
+        exp = exp_int_from_stem(file.stem)
+        if exp is None:
+            continue
+        if exp in out:
+            print(
+                f"Warning: duplicate exp{exp} in industry files ({variable}/{scenario_id}), overwriting with {file.name}",
+                file=sys.stderr,
+            )
+        try:
+            run_data = pd.read_csv(file, index_col=0)
+            run_data.index.name = "time"
+            out[exp] = run_data
+        except Exception as e:
+            print(f"Warning: skip {file}: {e}", file=sys.stderr)
+    return out
+
+
+def load_industry_sales_by_exp(
+    base_dir: Path, scenario_id: str, seller_industry: str, buyer_industry: str
+) -> dict[int, pd.DataFrame]:
+    out: dict[int, pd.DataFrame] = {}
+    output_dir = Path(base_dir)
+    if not output_dir.exists():
+        return out
+    pattern = f"GBR_{seller_industry.lower()}_to_{buyer_industry.lower()}_sales_{scenario_id}_*.csv"
+    for file in sorted(output_dir.glob(pattern)):
+        exp = exp_int_from_stem(file.stem)
+        if exp is None:
+            continue
+        if exp in out:
+            print(
+                f"Warning: duplicate exp{exp} in sales files ({scenario_id}), overwriting with {file.name}",
+                file=sys.stderr,
+            )
+        try:
+            run_data = pd.read_csv(file, index_col=0)
+
+            def parse_quarterly_date(date_str: str) -> pd.Timestamp:
+                try:
+                    year, quarter = str(date_str).split("-Q")
+                    month = (int(quarter) - 1) * 3 + 1
+                    return pd.Timestamp(year=int(year), month=month, day=1)
+                except Exception:
+                    return pd.NaT
+
+            if run_data.index.name == "Date" or (
+                isinstance(run_data.index, pd.Index) and run_data.index.dtype == "object"
+            ):
+                parsed_dates = [parse_quarterly_date(str(d)) for d in run_data.index]
+                run_data.index = pd.DatetimeIndex(parsed_dates)
+            out[exp] = run_data
+        except Exception as e:
+            print(f"Warning: skip {file}: {e}", file=sys.stderr)
+    return out
+
+
+def try_paired_relative_shallow(baseline_dir: Path, shock_dir: Path, var: str) -> pd.DataFrame | None:
+    bmap = load_shallow_output_folder_by_exp(baseline_dir)
+    smap = load_shallow_output_folder_by_exp(shock_dir)
+    if not bmap or not smap:
+        return None
+    ens = build_paired_relative_ensemble_from_maps(bmap, smap, f"shallow {var!r}")
+    if ens is None or var not in ens.columns:
+        return None
+    return ens
+
+
+def try_paired_relative_industry(
+    baseline_dir: Path,
+    shock_dir: Path,
+    sid_b: str,
+    sid_s: str,
+    variable: str,
+    industry: str,
+) -> pd.DataFrame | None:
+    bmap = load_industry_timeseries_by_exp(baseline_dir, sid_b, variable)
+    smap = load_industry_timeseries_by_exp(shock_dir, sid_s, variable)
+    if not bmap or not smap:
+        return None
+    ens = build_paired_relative_ensemble_from_maps(bmap, smap, f"industry {variable}/{industry}")
+    if ens is None or industry not in ens.columns:
+        return None
+    return ens
+
+
+def try_paired_relative_sales(
+    baseline_dir: Path,
+    shock_dir: Path,
+    sid_b: str,
+    sid_s: str,
+    seller_industry: str,
+    buyer_industry: str,
+    value_col: str,
+) -> pd.DataFrame | None:
+    bmap = load_industry_sales_by_exp(baseline_dir, sid_b, seller_industry, buyer_industry)
+    smap = load_industry_sales_by_exp(shock_dir, sid_s, seller_industry, buyer_industry)
+    if not bmap or not smap:
+        return None
+    ens = build_paired_relative_ensemble_from_maps(bmap, smap, f"sales {seller_industry}_to_{buyer_industry}")
+    if ens is None:
+        return None
+    if value_col not in ens.columns:
+        return None
+    return ens
 
 
 def load_shallow_output_folder(output_dir: Path) -> pd.DataFrame | None:
@@ -403,6 +610,66 @@ def load_cb7_sector_variable(output_dir: Path, variable: str) -> pd.DataFrame | 
     return pd.concat(all_runs, keys=range(len(all_runs)), names=["run", "time"])
 
 
+def load_baseline_sector_csv_by_exp(output_dir: Path, variable: str) -> dict[int, pd.DataFrame]:
+    out: dict[int, pd.DataFrame] = {}
+    output_dir = Path(output_dir)
+    if not output_dir.exists():
+        return out
+    for f in sorted(_iter_baseline_sector_csv_paths(output_dir)):
+        v = _stem_to_baseline_exp_variable(f.stem)
+        if v != variable:
+            continue
+        exp = exp_int_from_stem(f.stem)
+        if exp is None:
+            continue
+        if exp in out:
+            print(
+                f"Warning: duplicate exp{exp} for Baseline sector {variable!r}, overwriting with {f.name}",
+                file=sys.stderr,
+            )
+        try:
+            run_data = pd.read_csv(f, index_col=0)
+            run_data = _coerce_shallow_run_index(run_data)
+            out[exp] = run_data
+        except Exception as e:
+            print(f"Warning: skip {f}: {e}", file=sys.stderr)
+    return out
+
+
+def load_cb7_sector_csv_by_exp(output_dir: Path, variable: str) -> dict[int, pd.DataFrame]:
+    out: dict[int, pd.DataFrame] = {}
+    output_dir = Path(output_dir)
+    if not output_dir.exists():
+        return out
+    for f in sorted(_iter_cb7_sector_csv_paths(output_dir)):
+        v = _stem_to_cb7_exp_variable(f.stem)
+        if v != variable:
+            continue
+        exp = exp_int_from_stem(f.stem)
+        if exp is None:
+            continue
+        if exp in out:
+            print(
+                f"Warning: duplicate exp{exp} for CB7 sector {variable!r}, overwriting with {f.name}",
+                file=sys.stderr,
+            )
+        try:
+            run_data = pd.read_csv(f, index_col=0)
+            run_data = _coerce_shallow_run_index(run_data)
+            out[exp] = run_data
+        except Exception as e:
+            print(f"Warning: skip {f}: {e}", file=sys.stderr)
+    return out
+
+
+def try_paired_relative_cb7_sector(baseline_dir: Path, shock_dir: Path, var: str) -> pd.DataFrame | None:
+    bmap = load_baseline_sector_csv_by_exp(baseline_dir, var)
+    smap = load_cb7_sector_csv_by_exp(shock_dir, var)
+    if not bmap or not smap:
+        return None
+    return build_paired_relative_ensemble_from_maps(bmap, smap, f"CB7 sector {var!r}")
+
+
 def common_sector_codes(
     baseline_df: pd.DataFrame | None,
     scenario_dfs: dict[str, pd.DataFrame | None],
@@ -462,6 +729,31 @@ def build_sector_cb7_period_data(
                 cent, lo, hi = t
                 period_data[sid].append((sector, cent, lo, hi))
     if not any(len(period_data[sid]) for sid in period_data):
+        return None
+    return period_data
+
+
+def build_sector_cb7_period_data_from_paired(
+    paired_relative_df: pd.DataFrame,
+    sector_codes: list[str],
+    sid_s: str,
+) -> dict[str, list[tuple[str, float, float, float]]] | None:
+    """CB7 sector bars from per-seed ``(shock/baseline) - 1`` ensemble."""
+    if not sector_codes:
+        return None
+    period_data: dict[str, list[tuple[str, float, float, float]]] = {sid_s: []}
+    for sector in sector_codes:
+        st = calculate_statistics(paired_relative_df, sector)
+        if st is None:
+            period_data[sid_s].append((sector, float("nan"), float("nan"), float("nan")))
+            continue
+        t = period_averages_from_relative_df(st, CB7_SECTOR_YEAR_LO, CB7_SECTOR_YEAR_HI)
+        if t is None:
+            period_data[sid_s].append((sector, float("nan"), float("nan"), float("nan")))
+        else:
+            cent, lo, hi = t
+            period_data[sid_s].append((sector, cent, lo, hi))
+    if not period_data[sid_s]:
         return None
     return period_data
 
@@ -1172,13 +1464,18 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--sales-seller", default="C28")
     p.add_argument("--sales-buyer", default="A01")
     p.add_argument(
+        "--single-run",
+        action="store_true",
+        help="Export one baseline vs one shock using --baseline-dir, --shock-dir, and --out-dir "
+        "(default is batch mode via --batch-root).",
+    )
+    p.add_argument(
         "--batch-root",
         type=Path,
-        default=None,
-        help="Parent folder containing baseline + multiple scenario run folders. "
-        "Exports baseline vs each non-baseline folder; writes under "
-        "batch_root/batch_out_subdir/<scenario_folder_name>/... "
-        "Ignores --baseline-dir, --shock-dir, and --out-dir for paths (uses folder names as scenario IDs).",
+        default=Path(r"C:\Users\reub0509\Downloads\v2"),
+        help="Parent folder containing baseline + multiple scenario run folders (default batch mode). "
+        "Writes under batch_root/batch_out_subdir/<scenario_folder_name>/... "
+        "Uses folder names as scenario IDs; ignores --baseline-dir, --shock-dir, and --out-dir unless --single-run.",
     )
     p.add_argument(
         "--baseline-subdir",
@@ -1312,7 +1609,14 @@ def run_export(
             print(out_png)
             rel = None
             if not args.skip_relative or not args.skip_period_bars:
-                rel = build_relative_scenario_stats(scenario_stats, sid_b)
+                paired_rel = try_paired_relative_shallow(baseline_dir, shock_dir, var)
+                if paired_rel is not None:
+                    st_p = calculate_statistics(paired_rel, var)
+                    rel = {sid_s: st_p} if st_p is not None else build_relative_scenario_stats(
+                        scenario_stats, sid_b
+                    )
+                else:
+                    rel = build_relative_scenario_stats(scenario_stats, sid_b)
             if not args.skip_relative and rel:
                 out_rel = out_dir / "shallow" / "relative" / f"{_slug(var)}.png"
                 if save_relative_comparison_png(
@@ -1394,7 +1698,16 @@ def run_export(
             print(out_png)
             rel = None
             if not args.skip_relative or not args.skip_period_bars:
-                rel = build_relative_scenario_stats(scenario_stats, sid_b)
+                paired_rel = try_paired_relative_industry(
+                    baseline_dir, shock_dir, sid_b, sid_s, args.industry_variable, industry
+                )
+                if paired_rel is not None:
+                    st_p = calculate_statistics(paired_rel, industry)
+                    rel = {sid_s: st_p} if st_p is not None else build_relative_scenario_stats(
+                        scenario_stats, sid_b
+                    )
+                else:
+                    rel = build_relative_scenario_stats(scenario_stats, sid_b)
             if not args.skip_relative and rel:
                 out_rel = out_dir / "industry" / args.industry_variable / "relative" / f"{_slug(industry)}.png"
                 if save_relative_comparison_png(
@@ -1476,7 +1789,34 @@ def run_export(
             print(out_png)
             rel = None
             if not args.skip_relative or not args.skip_period_bars:
-                rel = build_relative_scenario_stats(scenario_stats, sid_b)
+                sales_pair_col = None
+                if sales_data[sid_b] is not None:
+                    for col in sales_data[sid_b].columns:
+                        if str(col).lower() == col_name.lower():
+                            sales_pair_col = col
+                            break
+                    if sales_pair_col is None and len(sales_data[sid_b].columns) > 0:
+                        sales_pair_col = sales_data[sid_b].columns[0]
+                paired_rel = (
+                    try_paired_relative_sales(
+                        baseline_dir,
+                        shock_dir,
+                        sid_b,
+                        sid_s,
+                        args.sales_seller,
+                        args.sales_buyer,
+                        sales_pair_col,
+                    )
+                    if sales_pair_col is not None
+                    else None
+                )
+                if paired_rel is not None and sales_pair_col is not None:
+                    st_p = calculate_statistics(paired_rel, sales_pair_col)
+                    rel = {sid_s: st_p} if st_p is not None else build_relative_scenario_stats(
+                        scenario_stats, sid_b
+                    )
+                else:
+                    rel = build_relative_scenario_stats(scenario_stats, sid_b)
             if not args.skip_relative and rel:
                 out_rel = out_dir / "sales" / "relative" / f"{args.sales_seller}_to_{args.sales_buyer}.png"
                 if save_relative_comparison_png(
@@ -1550,16 +1890,23 @@ def run_batch_combined_period_bars(
         }
         shallow_vars = list(args.shallow_vars) if args.shallow_vars else list(SHALLOW_VARIABLES_DEFAULT)
         for var in shallow_vars:
-            scenario_stats: dict[str, pd.DataFrame | None] = {}
-            for sid in scenarios:
-                if shallow_data[sid] is not None:
-                    scenario_stats[sid] = calculate_statistics(shallow_data[sid], var)
-                else:
-                    scenario_stats[sid] = None
-            rel = build_relative_scenario_stats(scenario_stats, sid_b)
-            if not rel:
-                continue
-            period_data = {sid: build_period_bar_rows_from_relative(rdf) for sid, rdf in rel.items()}
+            period_data: dict[str, list[tuple[str, float, float, float]]] = {}
+            for sid in shock_ids:
+                paired_rel = try_paired_relative_shallow(baseline_dir, scenarios[sid], var)
+                if paired_rel is not None:
+                    st_p = calculate_statistics(paired_rel, var)
+                    if st_p is not None:
+                        period_data[sid] = build_period_bar_rows_from_relative(st_p)
+                        continue
+                scenario_stats = {
+                    sid_b: calculate_statistics(shallow_data[sid_b], var)
+                    if shallow_data[sid_b] is not None
+                    else None,
+                    sid: calculate_statistics(shallow_data[sid], var) if shallow_data[sid] is not None else None,
+                }
+                rel_one = build_relative_scenario_stats(scenario_stats, sid_b)
+                if rel_one and sid in rel_one:
+                    period_data[sid] = build_period_bar_rows_from_relative(rel_one[sid])
             if not period_data:
                 continue
             fig_pb = create_period_relative_bar_chart(
@@ -1590,16 +1937,27 @@ def run_batch_combined_period_bars(
         var_display = VARIABLE_DISPLAY_NAMES.get(args.industry_variable, args.industry_variable.title())
         comb_ind = batch_out_root / "combined" / args.industry_variable / "relative_period_bars"
         for industry in codes:
-            scenario_stats_i: dict[str, pd.DataFrame | None] = {}
-            for sid in scenarios:
-                if industry_data[sid] is not None:
-                    scenario_stats_i[sid] = calculate_statistics(industry_data[sid], industry)
-                else:
-                    scenario_stats_i[sid] = None
-            rel = build_relative_scenario_stats(scenario_stats_i, sid_b)
-            if not rel:
-                continue
-            period_data = {sid: build_period_bar_rows_from_relative(rdf) for sid, rdf in rel.items()}
+            period_data: dict[str, list[tuple[str, float, float, float]]] = {}
+            for sid in shock_ids:
+                paired_rel = try_paired_relative_industry(
+                    baseline_dir, scenarios[sid], sid_b, sid, args.industry_variable, industry
+                )
+                if paired_rel is not None:
+                    st_p = calculate_statistics(paired_rel, industry)
+                    if st_p is not None:
+                        period_data[sid] = build_period_bar_rows_from_relative(st_p)
+                        continue
+                scenario_stats_i = {
+                    sid_b: calculate_statistics(industry_data[sid_b], industry)
+                    if industry_data[sid_b] is not None
+                    else None,
+                    sid: calculate_statistics(industry_data[sid], industry)
+                    if industry_data[sid] is not None
+                    else None,
+                }
+                rel_one = build_relative_scenario_stats(scenario_stats_i, sid_b)
+                if rel_one and sid in rel_one:
+                    period_data[sid] = build_period_bar_rows_from_relative(rel_one[sid])
             if not period_data:
                 continue
             fig_pb = create_period_relative_bar_chart(
@@ -1637,27 +1995,52 @@ def run_batch_combined_period_bars(
                 scenario_stats_s[sid] = calculate_statistics(sales_data[sid], actual_col)
             else:
                 scenario_stats_s[sid] = None
-        rel = build_relative_scenario_stats(scenario_stats_s, sid_b)
-        if rel:
-            period_data = {sid: build_period_bar_rows_from_relative(rdf) for sid, rdf in rel.items()}
-            if period_data:
-                fig_pb = create_period_relative_bar_chart(
-                    period_data,
-                    f"{args.sales_seller} to {args.sales_buyer} sales — all scenarios vs baseline (median), by period",
+        sales_pair_col = None
+        if sales_data[sid_b] is not None:
+            for col in sales_data[sid_b].columns:
+                if str(col).lower() == col_name.lower():
+                    sales_pair_col = col
+                    break
+            if sales_pair_col is None and len(sales_data[sid_b].columns) > 0:
+                sales_pair_col = sales_data[sid_b].columns[0]
+        period_data: dict[str, list[tuple[str, float, float, float]]] = {}
+        for sid in shock_ids:
+            if sales_pair_col is not None:
+                paired_rel = try_paired_relative_sales(
+                    baseline_dir,
+                    scenarios[sid],
+                    sid_b,
+                    sid,
+                    args.sales_seller,
+                    args.sales_buyer,
+                    sales_pair_col,
                 )
-                if fig_pb is not None:
-                    outp = (
-                        batch_out_root
-                        / "combined"
-                        / "sales"
-                        / "relative_period_bars"
-                        / f"{args.sales_seller}_to_{args.sales_buyer}.png"
-                    )
-                    outp.parent.mkdir(parents=True, exist_ok=True)
-                    fig_pb.savefig(outp, dpi=200, bbox_inches="tight")
-                    plt.close(fig_pb)
-                    n_exported += 1
-                    print(outp)
+                if paired_rel is not None:
+                    st_p = calculate_statistics(paired_rel, sales_pair_col)
+                    if st_p is not None:
+                        period_data[sid] = build_period_bar_rows_from_relative(st_p)
+                        continue
+            rel_one = build_relative_scenario_stats(scenario_stats_s, sid_b)
+            if rel_one and sid in rel_one:
+                period_data[sid] = build_period_bar_rows_from_relative(rel_one[sid])
+        if period_data:
+            fig_pb = create_period_relative_bar_chart(
+                period_data,
+                f"{args.sales_seller} to {args.sales_buyer} sales — all scenarios vs baseline (median), by period",
+            )
+            if fig_pb is not None:
+                outp = (
+                    batch_out_root
+                    / "combined"
+                    / "sales"
+                    / "relative_period_bars"
+                    / f"{args.sales_seller}_to_{args.sales_buyer}.png"
+                )
+                outp.parent.mkdir(parents=True, exist_ok=True)
+                fig_pb.savefig(outp, dpi=200, bbox_inches="tight")
+                plt.close(fig_pb)
+                n_exported += 1
+                print(outp)
 
     return n_exported
 
@@ -1705,24 +2088,29 @@ def run_cb7_sector_breakdown_charts(
     scen_label = _scenario_legend_label(sid_s)
 
     for var in variables:
-        baseline_df = load_baseline_sector_expansion_csv(baseline_dir, var)
-        if baseline_df is None:
-            continue
-        scenario_dfs: dict[str, pd.DataFrame | None] = {sid_s: load_cb7_sector_variable(shock_dir, var)}
-        if scenario_dfs[sid_s] is None:
-            print(
-                f"Warning: skip CB7 sector chart for {var!r} ({scen_label}): no CB7_exp data",
-                file=sys.stderr,
-            )
-            continue
-        sector_codes = common_sector_codes(baseline_df, scenario_dfs)
-        if not sector_codes:
-            print(
-                f"Warning: skip CB7 sector chart for {var!r} ({scen_label}): no common sector columns",
-                file=sys.stderr,
-            )
-            continue
-        period_data = build_sector_cb7_period_data(baseline_df, scenario_dfs, sector_codes, sid_b)
+        paired_rel = try_paired_relative_cb7_sector(baseline_dir, shock_dir, var)
+        if paired_rel is not None:
+            sector_codes = sorted(str(c) for c in paired_rel.columns)
+            period_data = build_sector_cb7_period_data_from_paired(paired_rel, sector_codes, sid_s)
+        else:
+            baseline_df = load_baseline_sector_expansion_csv(baseline_dir, var)
+            if baseline_df is None:
+                continue
+            scenario_dfs: dict[str, pd.DataFrame | None] = {sid_s: load_cb7_sector_variable(shock_dir, var)}
+            if scenario_dfs[sid_s] is None:
+                print(
+                    f"Warning: skip CB7 sector chart for {var!r} ({scen_label}): no CB7_exp data",
+                    file=sys.stderr,
+                )
+                continue
+            sector_codes = common_sector_codes(baseline_df, scenario_dfs)
+            if not sector_codes:
+                print(
+                    f"Warning: skip CB7 sector chart for {var!r} ({scen_label}): no common sector columns",
+                    file=sys.stderr,
+                )
+                continue
+            period_data = build_sector_cb7_period_data(baseline_df, scenario_dfs, sector_codes, sid_b)
         if not period_data or sid_s not in period_data:
             continue
 
@@ -1768,7 +2156,7 @@ def run_cb7_sector_breakdown_charts(
 
 def main() -> int:
     args = parse_args()
-    if args.batch_root is not None:
+    if not args.single_run:
         try:
             baseline_dir, shock_dirs = discover_batch_scenario_dirs(
                 args.batch_root,
