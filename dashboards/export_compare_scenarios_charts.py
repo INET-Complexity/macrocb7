@@ -123,7 +123,7 @@ SHALLOW_VARIABLES_DEFAULT = [
 
 # Climate pathway windows (inclusive calendar years) for period bar charts
 RELATIVE_PERIOD_BARS = [
-    ("CB4\n2028 Q1–2032 Q4", 2028, 2032),
+    ("CB5\n2028 Q1–2032 Q4", 2028, 2032),
     ("CB6\n2033 Q1–2037 Q4", 2033, 2037),
     ("CB7\n2038 Q1–2042 Q4", 2038, 2042),
 ]
@@ -1153,7 +1153,7 @@ def parse_args() -> argparse.Namespace:
     p.add_argument(
         "--skip-period-bars",
         action="store_true",
-        help="Do not write CB4/CB6/CB7 period bar charts under .../relative_period_bars/",
+        help="Do not write CB5/CB6/CB7 period bar charts under .../relative_period_bars/",
     )
     p.add_argument("--skip-shallow", action="store_true")
     p.add_argument("--skip-industry", action="store_true", help="Skip GBR_* industry timeseries plots")
