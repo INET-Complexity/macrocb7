@@ -1083,8 +1083,6 @@ def create_comparison_plot(
     show_mean: bool = False,
     show_median: bool = True,
     show_ci: bool = True,
-    shock_start: pd.Timestamp | None = None,
-    shock_end: pd.Timestamp | None = None,
     x_tick_step: int = 4,
 ) -> plt.Figure | None:
     """Matplotlib chart: central line is median by default; bands q10–q90 / q25–q75 across runs."""
@@ -1097,19 +1095,6 @@ def create_comparison_plot(
         dt = mdates.num2date(x)
         q = (dt.month - 1) // 3 + 1
         return f"{dt.year} Q{q}"
-
-    if shock_start is not None and shock_end is not None:
-        ax.axvspan(shock_start, shock_end, facecolor=(0.78, 0.78, 0.78), alpha=0.3, zorder=0)
-        ax.text(
-            mdates.date2num(shock_start),
-            1.02,
-            "Shock Period",
-            transform=ax.get_xaxis_transform(),
-            fontsize=11,
-            color="gray",
-            verticalalignment="bottom",
-            bbox=dict(boxstyle="round,pad=0.2", facecolor=(0.78, 0.78, 0.78), alpha=0.5, edgecolor="none"),
-        )
 
     last_x: np.ndarray | None = None
     for scenario, stats in scenario_stats.items():
@@ -1184,8 +1169,6 @@ def create_relative_comparison_plot(
     show_mean: bool = False,
     show_median: bool = True,
     show_ci: bool = True,
-    shock_start: pd.Timestamp | None = None,
-    shock_end: pd.Timestamp | None = None,
     x_tick_step: int = 4,
     percent_scale: bool = True,
 ) -> plt.Figure | None:
@@ -1207,19 +1190,6 @@ def create_relative_comparison_plot(
         return f"{dt.year} Q{q}"
 
     ax.axhline(0.0, color="0.35", linewidth=0.9, linestyle="-", zorder=1)
-
-    if shock_start is not None and shock_end is not None:
-        ax.axvspan(shock_start, shock_end, facecolor=(0.78, 0.78, 0.78), alpha=0.3, zorder=0)
-        ax.text(
-            mdates.date2num(shock_start),
-            1.02,
-            "Shock Period",
-            transform=ax.get_xaxis_transform(),
-            fontsize=11,
-            color="gray",
-            verticalalignment="bottom",
-            bbox=dict(boxstyle="round,pad=0.2", facecolor=(0.78, 0.78, 0.78), alpha=0.5, edgecolor="none"),
-        )
 
     last_x: np.ndarray | None = None
     for scenario, stats in relative_stats.items():
@@ -1300,25 +1270,6 @@ def create_relative_comparison_plot(
     return fig
 
 
-def shock_timestamps(
-    start_year: int,
-    start_q: int,
-    end_year: int,
-    end_q: int,
-) -> tuple[pd.Timestamp, pd.Timestamp]:
-    shock_start_month = (start_q - 1) * 3 + 1
-    shock_start = pd.Timestamp(year=int(start_year), month=shock_start_month, day=1)
-    if end_q == 4:
-        shock_end = pd.Timestamp(year=int(end_year), month=12, day=31)
-    elif end_q == 3:
-        shock_end = pd.Timestamp(year=int(end_year), month=9, day=30)
-    elif end_q == 2:
-        shock_end = pd.Timestamp(year=int(end_year), month=6, day=30)
-    else:
-        shock_end = pd.Timestamp(year=int(end_year), month=3, day=31)
-    return shock_start, shock_end
-
-
 def save_comparison_png(
     scenario_stats: dict[str, pd.DataFrame | None],
     variable_name: str,
@@ -1329,8 +1280,6 @@ def save_comparison_png(
     show_mean: bool = False,
     show_median: bool = True,
     show_ci: bool = True,
-    shock_start: pd.Timestamp | None = None,
-    shock_end: pd.Timestamp | None = None,
     x_tick_step: int = 4,
 ) -> bool:
     """Write PNG with matplotlib."""
@@ -1342,8 +1291,6 @@ def save_comparison_png(
         show_mean=show_mean,
         show_median=show_median,
         show_ci=show_ci,
-        shock_start=shock_start,
-        shock_end=shock_end,
         x_tick_step=x_tick_step,
     )
     if mfig is None:
@@ -1364,8 +1311,6 @@ def save_relative_comparison_png(
     show_mean: bool = False,
     show_median: bool = True,
     show_ci: bool = True,
-    shock_start: pd.Timestamp | None = None,
-    shock_end: pd.Timestamp | None = None,
     x_tick_step: int = 4,
 ) -> bool:
     mfig = create_relative_comparison_plot(
@@ -1376,8 +1321,6 @@ def save_relative_comparison_png(
         show_mean=show_mean,
         show_median=show_median,
         show_ci=show_ci,
-        shock_start=shock_start,
-        shock_end=shock_end,
         x_tick_step=x_tick_step,
     )
     if mfig is None:
@@ -1422,12 +1365,6 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--no-show-median", dest="show_median", action="store_false", help="Hide median line")
     p.add_argument("--show-ci", action="store_true", default=True)
     p.add_argument("--no-show-ci", dest="show_ci", action="store_false")
-    p.add_argument("--show-shock-period", action="store_true", default=True)
-    p.add_argument("--no-show-shock-period", dest="show_shock_period", action="store_false")
-    p.add_argument("--shock-start-year", type=int, default=2016)
-    p.add_argument("--shock-start-q", type=int, default=2)
-    p.add_argument("--shock-end-year", type=int, default=2017)
-    p.add_argument("--shock-end-q", type=int, default=2)
     p.add_argument(
         "--shallow-vars",
         nargs="*",
@@ -1562,15 +1499,6 @@ def run_export(
     """Run full export for one baseline vs one shock; return number of figures written."""
     scenarios: dict[str, Path] = {sid_b: baseline_dir, sid_s: shock_dir}
 
-    shock_start = shock_end = None
-    if args.show_shock_period:
-        shock_start, shock_end = shock_timestamps(
-            args.shock_start_year,
-            args.shock_start_q,
-            args.shock_end_year,
-            args.shock_end_q,
-        )
-
     shallow_vars = list(args.shallow_vars) if args.shallow_vars else list(SHALLOW_VARIABLES_DEFAULT)
 
     n_exported = 0
@@ -1602,8 +1530,6 @@ def run_export(
                 show_mean=args.show_mean,
                 show_median=args.show_median,
                 show_ci=args.show_ci,
-                shock_start=shock_start if args.show_shock_period else None,
-                shock_end=shock_end if args.show_shock_period else None,
                 x_tick_step=args.x_tick_step,
             )
             if not ok:
@@ -1629,8 +1555,6 @@ def run_export(
                     show_mean=args.show_mean,
                     show_median=args.show_median,
                     show_ci=args.show_ci,
-                    shock_start=shock_start if args.show_shock_period else None,
-                    shock_end=shock_end if args.show_shock_period else None,
                     x_tick_step=args.x_tick_step,
                 ):
                     n_exported += 1
@@ -1686,8 +1610,6 @@ def run_export(
                 show_mean=args.show_mean,
                 show_median=args.show_median,
                 show_ci=args.show_ci,
-                shock_start=shock_start if args.show_shock_period else None,
-                shock_end=shock_end if args.show_shock_period else None,
                 x_tick_step=args.x_tick_step,
             )
             if not ok:
@@ -1719,8 +1641,6 @@ def run_export(
                     show_mean=args.show_mean,
                     show_median=args.show_median,
                     show_ci=args.show_ci,
-                    shock_start=shock_start if args.show_shock_period else None,
-                    shock_end=shock_end if args.show_shock_period else None,
                     x_tick_step=args.x_tick_step,
                 ):
                     n_exported += 1
@@ -1780,8 +1700,6 @@ def run_export(
             show_mean=args.show_mean,
             show_median=args.show_median,
             show_ci=args.show_ci,
-            shock_start=shock_start if args.show_shock_period else None,
-            shock_end=shock_end if args.show_shock_period else None,
             x_tick_step=args.x_tick_step,
         )
         if ok:
@@ -1826,8 +1744,6 @@ def run_export(
                     show_mean=args.show_mean,
                     show_median=args.show_median,
                     show_ci=args.show_ci,
-                    shock_start=shock_start if args.show_shock_period else None,
-                    shock_end=shock_end if args.show_shock_period else None,
                     x_tick_step=args.x_tick_step,
                 ):
                     n_exported += 1
