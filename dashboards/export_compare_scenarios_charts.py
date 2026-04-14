@@ -1612,9 +1612,7 @@ def run_export(
                 paired_rel = try_paired_relative_shallow(baseline_dir, shock_dir, var)
                 if paired_rel is not None:
                     st_p = calculate_statistics(paired_rel, var)
-                    rel = {sid_s: st_p} if st_p is not None else build_relative_scenario_stats(
-                        scenario_stats, sid_b
-                    )
+                    rel = {sid_s: st_p} if st_p is not None else build_relative_scenario_stats(scenario_stats, sid_b)
                 else:
                     rel = build_relative_scenario_stats(scenario_stats, sid_b)
             if not args.skip_relative and rel:
@@ -1703,9 +1701,7 @@ def run_export(
                 )
                 if paired_rel is not None:
                     st_p = calculate_statistics(paired_rel, industry)
-                    rel = {sid_s: st_p} if st_p is not None else build_relative_scenario_stats(
-                        scenario_stats, sid_b
-                    )
+                    rel = {sid_s: st_p} if st_p is not None else build_relative_scenario_stats(scenario_stats, sid_b)
                 else:
                     rel = build_relative_scenario_stats(scenario_stats, sid_b)
             if not args.skip_relative and rel:
@@ -1812,9 +1808,7 @@ def run_export(
                 )
                 if paired_rel is not None and sales_pair_col is not None:
                     st_p = calculate_statistics(paired_rel, sales_pair_col)
-                    rel = {sid_s: st_p} if st_p is not None else build_relative_scenario_stats(
-                        scenario_stats, sid_b
-                    )
+                    rel = {sid_s: st_p} if st_p is not None else build_relative_scenario_stats(scenario_stats, sid_b)
                 else:
                     rel = build_relative_scenario_stats(scenario_stats, sid_b)
             if not args.skip_relative and rel:
@@ -1899,9 +1893,7 @@ def run_batch_combined_period_bars(
                         period_data[sid] = build_period_bar_rows_from_relative(st_p)
                         continue
                 scenario_stats = {
-                    sid_b: calculate_statistics(shallow_data[sid_b], var)
-                    if shallow_data[sid_b] is not None
-                    else None,
+                    sid_b: calculate_statistics(shallow_data[sid_b], var) if shallow_data[sid_b] is not None else None,
                     sid: calculate_statistics(shallow_data[sid], var) if shallow_data[sid] is not None else None,
                 }
                 rel_one = build_relative_scenario_stats(scenario_stats, sid_b)
@@ -1948,12 +1940,12 @@ def run_batch_combined_period_bars(
                         period_data[sid] = build_period_bar_rows_from_relative(st_p)
                         continue
                 scenario_stats_i = {
-                    sid_b: calculate_statistics(industry_data[sid_b], industry)
-                    if industry_data[sid_b] is not None
-                    else None,
-                    sid: calculate_statistics(industry_data[sid], industry)
-                    if industry_data[sid] is not None
-                    else None,
+                    sid_b: (
+                        calculate_statistics(industry_data[sid_b], industry)
+                        if industry_data[sid_b] is not None
+                        else None
+                    ),
+                    sid: calculate_statistics(industry_data[sid], industry) if industry_data[sid] is not None else None,
                 }
                 rel_one = build_relative_scenario_stats(scenario_stats_i, sid_b)
                 if rel_one and sid in rel_one:
