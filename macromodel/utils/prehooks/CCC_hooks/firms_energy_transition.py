@@ -64,9 +64,20 @@ def create_firms_energy_transition_hook(
 
         for _, row in grp.iterrows():
             y = int(row["year"])
-            year_to_elec[y] = float(row["electricity_multiplier"])
-            year_to_oil[y] = float(row["oil_multiplier"])
-            year_to_gas[y] = float(row["gas_multiplier"])
+            elec = float(row["electricity_multiplier"])
+            oil = float(row["oil_multiplier"])
+            gas = float(row["gas_multiplier"])
+
+            if elec == 0.0:
+                elec = 0.0001
+            if oil == 0.0:
+                oil = 0.0001
+            if gas == 0.0:
+                gas = 0.0001
+
+            year_to_elec[y] = elec
+            year_to_oil[y] = oil
+            year_to_gas[y] = gas
 
         elec_mult_by_industry[ind] = year_to_elec
         oil_mult_by_industry[ind] = year_to_oil
@@ -101,7 +112,7 @@ def create_firms_energy_transition_hook(
         if yearly.empty or min_year is None or max_year is None:
             return pd.Series(dtype=float)
         if year_int < min_year:
-            return pd.Series(dtype=float)
+            return pd.Series(1.0, index=yearly.columns, dtype=float)
         if year_int > max_year:
             return yearly.iloc[-1]
         return yearly.loc[year_int]
