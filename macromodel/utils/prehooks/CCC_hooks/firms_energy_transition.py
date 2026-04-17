@@ -50,21 +50,6 @@ def create_firms_energy_transition_hook(
             f"{missing}. Found columns: {list(df.columns)}"
         )
 
-    # Create a helper function to deal with negative and NaN multiplier values.
-    def _def_multiplier(value: float, *, previous: float | None) -> tuple[float, bool]:
-        """
-        Resolve a multiplier value.
-
-        If the provided value is NaN or non-positive, carry forward the previous timestep's
-        multiplier (when available). If no previous multiplier exists, default to 1.0.
-
-        Returns:
-            (resolved_value, was_value_valid)
-        """
-        if not np.isfinite(value) or value <= 0.0:
-            return (1.0 if previous is None else float(previous), False)
-        return (float(value), True)
-
     # Per-industry: industry_code -> (year -> multiplier)
     elec_mult_by_industry: dict[str, dict[int, float]] = {}
     oil_mult_by_industry: dict[str, dict[int, float]] = {}
@@ -77,37 +62,49 @@ def create_firms_energy_transition_hook(
         year_to_oil: dict[int, float] = {}
         year_to_gas: dict[int, float] = {}
 
-        prev_elec: float | None = None
-        prev_oil: float | None = None
-        prev_gas: float | None = None
-
         for _, row in grp.iterrows():
             y = int(row["year"])
-            elec_raw = float(row["electricity_multiplier"])
-            oil_raw = float(row["oil_multiplier"])
-            gas_raw = float(row["gas_multiplier"])
-
-            elec_val, elec_ok = _def_multiplier(elec_raw, previous=prev_elec)
-            oil_val, oil_ok = _def_multiplier(oil_raw, previous=prev_oil)
-            gas_val, gas_ok = _def_multiplier(gas_raw, previous=prev_gas)
-
-            year_to_elec[y] = elec_val
-            year_to_oil[y] = oil_val
-            year_to_gas[y] = gas_val
-
-            if elec_ok:
-                prev_elec = elec_val
-            if oil_ok:
-                prev_oil = oil_val
-            if gas_ok:
-                prev_gas = gas_val
+            year_to_elec[y] = float(row["electricity_multiplier"])
+            year_to_oil[y] = float(row["oil_multiplier"])
+            year_to_gas[y] = float(row["gas_multiplier"])
 
         elec_mult_by_industry[ind] = year_to_elec
         oil_mult_by_industry[ind] = year_to_oil
         gas_mult_by_industry[ind] = year_to_gas
 
-    def _desired_multiplier(mapping: dict[str, dict[int, float]], *, buyer_industry_code: str, year_int: int) -> float:
-        return float(mapping.get(buyer_industry_code, {}).get(year_int, 1.0))
+    def _make_yearly_matrix(mapping: dict[str, dict[int, float]]) -> tuple[pd.DataFrame, int | None, int | None]:
+        """
+        Build a (year x industry_code) matrix of multipliers.
+
+        Uses a dense year index so we can index by `year` like other CCC hooks and
+        ensure yearly values apply at *each timestep* within that year.
+        """
+        if not mapping:
+            empty = pd.DataFrame(dtype=float)
+            return empty, None, None
+
+        wide = pd.DataFrame.from_dict(mapping, orient="columns").sort_index()
+        if wide.empty:
+            return wide, None, None
+
+        min_year = int(wide.index.min())
+        max_year = int(wide.index.max())
+        years_full = pd.Index(np.arange(min_year, max_year + 1, dtype=int), name="year")
+        wide = wide.reindex(years_full).ffill()
+        return wide, min_year, max_year
+
+    elec_yearly, elec_min_year, elec_max_year = _make_yearly_matrix(elec_mult_by_industry)
+    oil_yearly, oil_min_year, oil_max_year = _make_yearly_matrix(oil_mult_by_industry)
+    gas_yearly, gas_min_year, gas_max_year = _make_yearly_matrix(gas_mult_by_industry)
+
+    def _row_for_year(yearly: pd.DataFrame, *, year_int: int, min_year: int | None, max_year: int | None) -> pd.Series:
+        if yearly.empty or min_year is None or max_year is None:
+            return pd.Series(dtype=float)
+        if year_int < min_year:
+            return pd.Series(dtype=float)
+        if year_int > max_year:
+            return yearly.iloc[-1]
+        return yearly.loc[year_int]
 
     def firms_energy_transition_hook(simulation: Simulation, t: int, year: int, month: int) -> None:
         country = simulation.countries[country_code]
@@ -172,48 +169,30 @@ def create_firms_energy_transition_hook(
             firms.states["intermediate_tech_intervention_multipliers"] = intervention
 
         year_int = int(year)
-        # Per-industry: apply multiplier by buyer industry_code, defaulting to 1.0 when missing.
+        # Per-industry: apply multiplier by buyer industry_code at *each timestep*.
         if electricity_idx is not None and np.any(elec_target_firms_mask):
-            intervention[:, electricity_idx] = 1.0
-            for buyer_code in resolved_elec_targets:
-                if buyer_code not in industries:
-                    continue
-                buyer_idx = industries.index(buyer_code)
-                buyer_mask = firm_industry_idx == buyer_idx
-                if not np.any(buyer_mask):
-                    continue
-                desired_electricity = _desired_multiplier(
-                    elec_mult_by_industry, buyer_industry_code=buyer_code, year_int=year_int
-                )
-                intervention[buyer_mask, electricity_idx] *= desired_electricity
+            row = _row_for_year(elec_yearly, year_int=year_int, min_year=elec_min_year, max_year=elec_max_year)
+            vec = row.reindex(industries).to_numpy(dtype=float)
+            if resolved_elec_targets:
+                target_mask = np.isin(np.array(industries, dtype=object), np.array(resolved_elec_targets, dtype=object))
+                vec = np.where(target_mask, vec, 1.0)
+            intervention[:, electricity_idx] = vec[firm_industry_idx]
 
         if oil_input_indices and np.any(oil_target_firms_mask):
+            row = _row_for_year(oil_yearly, year_int=year_int, min_year=oil_min_year, max_year=oil_max_year)
+            vec = row.reindex(industries).to_numpy(dtype=float)
+            if resolved_oil_targets:
+                target_mask = np.isin(np.array(industries, dtype=object), np.array(resolved_oil_targets, dtype=object))
+                vec = np.where(target_mask, vec, 1.0)
             for idx in oil_input_indices:
-                intervention[:, idx] = 1.0
-                for buyer_code in resolved_oil_targets:
-                    if buyer_code not in industries:
-                        continue
-                    buyer_idx = industries.index(buyer_code)
-                    buyer_mask = firm_industry_idx == buyer_idx
-                    if not np.any(buyer_mask):
-                        continue
-                    desired_oil = _desired_multiplier(
-                        oil_mult_by_industry, buyer_industry_code=buyer_code, year_int=year_int
-                    )
-                    intervention[buyer_mask, idx] *= desired_oil
+                intervention[:, idx] = vec[firm_industry_idx]
 
         if gas_input_idx is not None and np.any(gas_target_firms_mask):
-            intervention[:, gas_input_idx] = 1.0
-            for buyer_code in resolved_gas_targets:
-                if buyer_code not in industries:
-                    continue
-                buyer_idx = industries.index(buyer_code)
-                buyer_mask = firm_industry_idx == buyer_idx
-                if not np.any(buyer_mask):
-                    continue
-                desired_gas = _desired_multiplier(
-                    gas_mult_by_industry, buyer_industry_code=buyer_code, year_int=year_int
-                )
-                intervention[buyer_mask, gas_input_idx] *= desired_gas
+            row = _row_for_year(gas_yearly, year_int=year_int, min_year=gas_min_year, max_year=gas_max_year)
+            vec = row.reindex(industries).to_numpy(dtype=float)
+            if resolved_gas_targets:
+                target_mask = np.isin(np.array(industries, dtype=object), np.array(resolved_gas_targets, dtype=object))
+                vec = np.where(target_mask, vec, 1.0)
+            intervention[:, gas_input_idx] = vec[firm_industry_idx]
 
     return firms_energy_transition_hook
