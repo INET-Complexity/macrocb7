@@ -23,6 +23,7 @@ from macro_data.processing.synthetic_population.utils import (
 from macro_data.readers.default_readers import DataReaders
 from macro_data.readers.exogenous_data import ExogenousCountryData
 from macro_data.readers.population_data.was_reader import FSAVAB_BAND_TO_GBP
+from macro_data.util.imputation import apply_iterative_imputer
 from macro_data.util.regressions import fit_linear
 
 # WAS-specific column restrictions - using standard column names (matching HFCS and households.py expectations)
@@ -747,7 +748,10 @@ class SyntheticWASPopulation(SyntheticPopulation):
         self.set_household_employee_income()
 
         # Set social transfers
-        self.set_household_social_transfers(total_social_transfers, independents)
+        self.set_household_social_transfers(
+            total_social_transfers=total_social_transfers, 
+            independents=independents
+        )
 
         # Set income from financial assets
         self.set_household_income_from_financial_assets()
@@ -802,6 +806,7 @@ class SyntheticWASPopulation(SyntheticPopulation):
             biz_wealth
         )
         self.household_data["Wealth Other Real Assets"] = other_real_assets
+        self.household_data.loc[:, "Wealth Other Real Assets"] *= self.scale
 
     def set_household_total_real_assets(self) -> None:
         """Set total real assets wealth from WAS data."""
@@ -821,7 +826,7 @@ class SyntheticWASPopulation(SyntheticPopulation):
         if "Total value of savings accounts" not in self.household_data.columns:
             # Check if it already exists as "Wealth in Deposits" (might have been set earlier)
             if "Wealth in Deposits" in self.household_data.columns:
-                # Use existing value, don't overwrite
+                self.household_data.loc[:, "Wealth in Deposits"] *= self.scale
                 return
             # Savings data not available in this WAS wave/round - set to 0
             # Note: Some WAS waves (e.g., Wave 4) may not include savings account data at household level
@@ -839,6 +844,7 @@ class SyntheticWASPopulation(SyntheticPopulation):
             self.household_data["Wealth in Deposits"] = self.household_data["Wealth in Deposits"].fillna(
                 self.household_data["Total value of savings accounts"].fillna(0)
             )
+        self.household_data.loc[:, "Wealth in Deposits"] *= self.scale
 
     def set_household_other_financial_assets(self) -> None:
         """Set other financial assets wealth from WAS data."""
@@ -853,6 +859,7 @@ class SyntheticWASPopulation(SyntheticPopulation):
             self.household_data["Total value of individual pension wealth"].fillna(0)
         )
         self.household_data["Wealth in Other Financial Assets"] = other_financial_assets
+        self.household_data.loc[:, "Wealth in Other Financial Assets"] *= self.scale
 
     def set_household_financial_assets(self) -> None:
         """Set total financial assets wealth from WAS data."""
@@ -893,6 +900,7 @@ class SyntheticWASPopulation(SyntheticPopulation):
             self.household_data["Outstanding Balance of other Non-Mortgage Loans"].fillna(0)
         )
         self.household_data["Outstanding Balance of other Non-Mortgage Loans"] = other_debt
+        self.household_data.loc[:, "Outstanding Balance of other Non-Mortgage Loans"] *= self.scale
 
     def set_household_debt(self) -> None:
         """Set total household debt from WAS data."""
@@ -933,24 +941,74 @@ class SyntheticWASPopulation(SyntheticPopulation):
         self, total_social_transfers: float, independents: Optional[list[str]] = None
     ) -> None:
         """
-        Set household social transfers from WAS data.
+        Set household social transfers to match aggregate ``total_social_transfers``, following the
+        HFCS pipeline: impute benefits and pension income, merge into a single transfer measure,
+        normalize to shares, re-predict shares with ``fit_linear`` on ``independents``, then rescale.
 
-        Args:
-            total_social_transfers (float): Total social transfers.
-            independents (Optional[list[str]]): List of independent variables.
+        WAS maps ``DVBenefitAnnual*_aggr`` to ``Annual Household Income - Total benefits received``
+        and occupational/private pension income to
+        ``Annual Household Income - Gross occupational or private pension``. When those columns are
+        absent, components start at zero and the uniform-share path is used before regression.
         """
-        # Use WAS-specific social transfers data
-        if "Annual Household Income - Total benefits received" in self.household_data.columns:
-            # Use actual WAS social transfers data
-            self.household_data["Regular Social Transfers"] = self.household_data["Annual Household Income - Total benefits received"].fillna(0)
+        if independents is None:
+            independents = ["Income", "Debt"]
+
+        benefits_col = "Annual Household Income - Total benefits received"
+        pension_income_col = "Annual Household Income - Gross occupational or private pension"
+
+        if benefits_col in self.household_data.columns:
+            self.household_data["Regular Social Transfers"] = pd.to_numeric(
+                self.household_data[benefits_col], errors="coerce"
+            ).fillna(0)
         else:
-            # Fallback to proportional distribution
-            total_households = len(self.household_data)
-            self.household_data["Regular Social Transfers"] = total_social_transfers / total_households
+            self.household_data["Regular Social Transfers"] = 0.0
+
+        if pension_income_col in self.household_data.columns:
+            self.household_data["Income from Pensions"] = pd.to_numeric(
+                self.household_data[pension_income_col], errors="coerce"
+            ).fillna(0)
+        else:
+            self.household_data["Income from Pensions"] = 0.0
+
+        self.household_data = apply_iterative_imputer(
+            self.household_data,
+            [
+                "Type",
+                "Net Wealth",
+                "Regular Social Transfers",
+                "Income from Pensions",
+            ],
+            min_value=0,
+        )
+
+        self.household_data["Regular Social Transfers"] += self.household_data["Income from Pensions"].values
+        self.household_data["Income from Pensions"] = 0.0
+
+        st_sum = float(self.household_data["Regular Social Transfers"].sum())
+        n_hh = max(len(self.household_data), 1)
+        if st_sum > 0:
+            self.household_data["Regular Social Transfers"] /= st_sum
+        else:
+            self.household_data["Regular Social Transfers"] = np.full(n_hh, 1.0 / n_hh)
+
+        social_transfers = fit_linear(
+            data=self.household_data,
+            independents=independents,
+            dependent="Regular Social Transfers",
+            model=self.social_transfers_model,
+        )
+        social_transfers = np.asarray(social_transfers, dtype=float)
+        social_transfers[social_transfers < 0] = 0.0
+        self.household_data["Regular Social Transfers"] = social_transfers
+
+        pred_sum = float(self.household_data["Regular Social Transfers"].sum())
+        if pred_sum > 0:
+            self.household_data["Regular Social Transfers"] *= total_social_transfers / pred_sum
+        else:
+            self.household_data["Regular Social Transfers"] = total_social_transfers / n_hh
 
     def set_household_income_from_financial_assets(self) -> None:
-        """Set income from financial assets from WAS data."""
-        # Prefer household-level (DVGIINV_aggr); fallback to person-level if aggregated
+        """Set income from financial assets: survey income scaled like HFCS, then yield on other financial wealth."""
         hh_col = "Annual Household Income - Gross investment income"
         person_col = "Total income in £ over last 12 months received in dividends, interest or return on investments"
         if hh_col in self.household_data.columns:
@@ -958,9 +1016,18 @@ class SyntheticWASPopulation(SyntheticPopulation):
         elif person_col in self.household_data.columns:
             self.household_data["Income from Financial Assets"] = self.household_data[person_col].fillna(0)
         else:
-            self.household_data["Income from Financial Assets"] = (
-                self.household_data["Wealth in Financial Assets"] * self.coefficient_fa_income
-            )
+            self.household_data["Income from Financial Assets"] = 0.0
+
+        fa_mask = np.logical_not(
+            np.isnan(self.household_data["Income from Financial Assets"].values.astype(float))
+        )
+        self.household_data["Income from Financial Assets"] *= self.scale
+        wofa = self.household_data["Wealth in Other Financial Assets"].values.astype(float)
+        inc_scaled = self.household_data["Income from Financial Assets"].values.astype(float)
+        denom = wofa[fa_mask].sum()
+        if denom > 0 and np.any(fa_mask):
+            self.coefficient_fa_income = (inc_scaled[fa_mask].sum() / self.yearly_factor) / denom
+        self.household_data["Income from Financial Assets"] = self.coefficient_fa_income * wofa
 
     def set_household_income(self) -> None:
         """Set total household income from WAS data.
