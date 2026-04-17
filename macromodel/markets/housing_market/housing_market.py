@@ -158,16 +158,22 @@ class HousingMarket:
         property_data["Up for Rent"] = None
         property_data["Temporarily for Sale"] = False
 
-        # property_data["Corresponding Inhabitant Household ID"].loc[
-        #     :, np.isnan(property_data["Corresponding Inhabitant Household ID"])
-        # ] = -1
-        property_data["Corresponding Inhabitant Household ID"] = macromodel.util.get_histogram.fillna(-1).astype(int)
-        property_data["House ID"] = macromodel.util.get_histogram.fillna(-1).astype(int)
-        property_data["Is Owner-Occupied"] = macromodel.util.get_histogram.fillna(-1).astype(int)
+        _fill = macromodel.util.get_histogram.fillna
+        property_data["Corresponding Inhabitant Household ID"] = _fill(
+            property_data["Corresponding Inhabitant Household ID"].to_numpy(dtype=float, copy=True),
+            -1,
+        ).astype(int)
+        property_data["House ID"] = _fill(
+            property_data["House ID"].to_numpy(dtype=float, copy=True),
+            -1,
+        ).astype(int)
+        property_data["Is Owner-Occupied"] = _fill(
+            property_data["Is Owner-Occupied"].to_numpy(dtype=float, copy=True),
+            -1,
+        ).astype(int)
         property_data["Corresponding Owner Household ID"] = property_data["Corresponding Owner Household ID"].astype(
             int
         )
-        property_data["Corresponding Inhabitant Household ID"] = macromodel.util.get_histogram.fillna(-1).astype(int)
 
         ts = create_housing_market_timeseries(
             data=property_data,
@@ -248,11 +254,23 @@ class HousingMarket:
 
         # Recording the states of all homes
         states = data.copy()
-        states["Corresponding Inhabitant Household ID"][np.isnan(states["Corresponding Inhabitant Household ID"])] = -1
-        states["House ID"] = macromodel.util.get_histogram.fillna(-1).astype(int)
-        states["Is Owner-Occupied"] = macromodel.util.get_histogram.fillna(-1).astype(int)
-        states["Corresponding Owner Household ID"] = macromodel.util.get_histogram.fillna(-1).astype(int)
-        states["Corresponding Inhabitant Household ID"] = macromodel.util.get_histogram.fillna(-1).astype(int)
+        _fill = macromodel.util.get_histogram.fillna
+        states["Corresponding Inhabitant Household ID"] = _fill(
+            states["Corresponding Inhabitant Household ID"].to_numpy(dtype=float, copy=True),
+            -1,
+        ).astype(int)
+        states["House ID"] = _fill(
+            states["House ID"].to_numpy(dtype=float, copy=True),
+            -1,
+        ).astype(int)
+        states["Is Owner-Occupied"] = _fill(
+            states["Is Owner-Occupied"].to_numpy(dtype=float, copy=True),
+            -1,
+        ).astype(int)
+        states["Corresponding Owner Household ID"] = _fill(
+            states["Corresponding Owner Household ID"].to_numpy(dtype=float, copy=True),
+            -1,
+        ).astype(int)
 
         # Create the corresponding time series object
         ts = create_housing_market_timeseries(

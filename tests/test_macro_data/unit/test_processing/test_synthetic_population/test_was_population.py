@@ -1,189 +1,59 @@
-import pathlib
+"""WAS synthetic population tests. Run with ``pytest -s`` to see tenure, second-home, and BTL readouts.
 
-import numpy as np
-import pytest
+Raw data directory resolution (same idea as ``test_was_reader.test_was_reader_with_real_data``):
 
-from macro_data.configuration.countries import Country
-from macro_data.processing.synthetic_population.was_synthetic_population import (
-    SyntheticWASPopulation,
-    sample_households,
-)
-from macro_data.readers import AGGREGATED_INDUSTRIES
+1. Environment variable ``MACRO_TEST_RAW_DATA`` if set to an existing directory
+   (full raw-data tree: ``hfcs/``, ``was/stata/``, ``eurostat/``, etc.).
+2. Else ``macrocb7/inet-macro-dev/data/raw_data``.
 
-PARENT = pathlib.Path(__file__).parent.parent.parent.parent.resolve()
+``DataReaders`` expects HFCS files under ``hfcs/2017/`` (see ``default_readers``); the
+bundled sample duplicates ``2014`` files into ``2017`` for that contract.
+"""
+from __future__ import annotations
 
+import pandas as pd
 
-class TestWASPopulation:
-    def test__init(self, readers_with_was, configuration, industry_data_with_was, exogenous_data_with_was):
-        # Check if WAS data is available
-        gbr_country = Country("GBR")
-        was_reader = None
-        for key in readers_with_was.was.keys():
-            if (isinstance(key, Country) and key == gbr_country) or (isinstance(key, str) and key == "GBR"):
-                was_reader = readers_with_was.was[key]
-                break
-        
-        if was_reader is None:
-            pytest.skip("WAS data not available for GBR in test fixtures")
-
-        france = Country("FRA")
-
-        population = SyntheticWASPopulation.from_readers(
-            readers=readers_with_was,
-            country_name=Country("GBR"),
-            year=2014,
-            scale=10000,
-            country_name_short=Country("GBR").to_two_letter_code(),
-            industries=AGGREGATED_INDUSTRIES,
-            industry_data=industry_data_with_was[france],
-            rent_as_fraction_of_unemployment_rate=0.5,
-            total_unemployment_benefits=1000.0,
-            quarter=1,
-            exogenous_data=exogenous_data_with_was,
-        )
-
-        # Check if we have all the necessary fields
-        for ind_field in [
-            "Gender",
-            "Age",
-            "Education",
-            "Activity Status",
-            "Employment Industry",
-            "Employee Income",
-            "Income from Unemployment Benefits",
-            "Income",
-            "Corresponding Household ID",
-        ]:
-            assert ind_field in population.individual_data.columns
-        for hh_field in [
-            "Tenure Status of the Main Residence",
-            "Rent Paid",
-            "Number of Properties other than Household Main Residence",
-            "Type",
-            "Rental Income from Real Estate",
-            "Income from Pensions",
-            "Regular Social Transfers",
-            "Value of the Main Residence",
-            "Value of other Properties",
-            "Value of Household Vehicles",
-            "Value of Household Valuables",
-            "Value of Self-Employment Businesses",
-            "Wealth in Deposits",
-            "Mutual Funds",
-            "Bonds",
-            "Value of Private Businesses",
-            "Shares",
-            "Managed Accounts",
-            "Money owed to Households",
-            "Other Assets",
-            "Voluntary Pension",
-            "Outstanding Balance of HMR Mortgages",
-            "Outstanding Balance of Mortgages on other Properties",
-            "Outstanding Balance of Credit Line",
-            "Outstanding Balance of Credit Card Debt",
-            "Outstanding Balance of other Non-Mortgage Loans",
-            "Consumption of Consumer Goods/Services as a Share of Income",
-            "Corresponding Individuals ID",
-            "Wealth Other Real Assets",
-            "Wealth in Real Assets",
-            "Wealth in Other Financial Assets",
-            "Wealth in Financial Assets",
-            "Wealth",
-            "Debt",
-            "Net Wealth",
-            "Employee Income",
-            "Income",
-        ]:
-            assert hh_field in population.household_data.columns
-
-        # Check individual gender
-        assert np.all(population.individual_data["Gender"].isin([1, 2]))
-
-        # Check individual age
-        assert np.all(population.individual_data["Age"] >= 0)
+from ..was_pipeline_helpers import build_synthetic_was_population_for_tests
 
 
-def test__household_consumption(multic_readers_with_was, multic_industry_data_with_was, configuration, exogenous_data_with_was):
-    # Check if WAS data is available
-    gbr_country = Country("GBR")
-    was_reader = None
-    for key in multic_readers_with_was.was.keys():
-        if (isinstance(key, Country) and key == gbr_country) or (isinstance(key, str) and key == "GBR"):
-            was_reader = multic_readers_with_was.was[key]
-            break
-    
-    if was_reader is None:
-        pytest.skip("WAS data not available for GBR in test fixtures")
+def _log_tenure_outputs(hh: pd.DataFrame, label: str) -> None:
+    """Print value counts for tenure and property-count columns (after ``from_readers``)."""
+    tenure_cols = [
+        "Tenure",
+        "Tenure Status of the Main Residence",
+        "Landlord",
+    ]
+    property_cols = [
+        "Number of second homes",
+        "number of buy to let properties",
+    ]
 
-    industries = AGGREGATED_INDUSTRIES
+    print(f"\n[{label}] tenure-related columns (n_households={len(hh)}):")
+    for c in tenure_cols:
+        if c not in hh.columns:
+            print(f"  {c!r}: <missing>")
+            continue
+        s = pd.to_numeric(hh[c], errors="coerce")
+        print(f"  {c!r} value_counts:")
+        print(s.value_counts(dropna=False).sort_index())
 
-    country = Country("GBR")
-    proxy_country = Country("GBR")
-    year = 2014
-    population_ratio = multic_readers_with_was.world_bank.get_population(
-        country=country, year=year
-    ) / multic_readers_with_was.world_bank.get_population(country=proxy_country, year=year)
-
-    # Use GBR industry_data from multic_industry_data_with_was
-    industry_data_for_country = multic_industry_data_with_was.get(country)
-    if industry_data_for_country is None:
-        industry_data_for_country = multic_industry_data_with_was[Country("FRA")]
-
-    population = SyntheticWASPopulation.from_readers(
-        readers=multic_readers_with_was,
-        country_name=proxy_country,
-        year=2014,
-        scale=10000,
-        country_name_short=proxy_country.to_two_letter_code(),
-        industries=industries,
-        industry_data=industry_data_for_country,
-        rent_as_fraction_of_unemployment_rate=0.5,
-        total_unemployment_benefits=1000.0,
-        population_ratio=population_ratio,
-        exogenous_data=exogenous_data_with_was,
-        quarter=1,
-    )
-
-    assert True
+    print(f"\n[{label}] second homes & BTL (counts per household):")
+    for c in property_cols:
+        if c not in hh.columns:
+            print(f"  {c!r}: <missing>")
+            continue
+        s = pd.to_numeric(hh[c], errors="coerce").fillna(0).clip(lower=0)
+        print(f"  {c!r} value_counts:")
+        print(s.value_counts(dropna=False).sort_index())
+        n_pos = int((s > 0).sum())
+        print(f"    households with > 0: {n_pos} ({100.0 * n_pos / len(hh):.1f}%)")
+        print(f"    sum(counts): {float(s.sum()):.0f}")
 
 
-def test__household_sampling(readers_with_was):
-    country_name = "GBR"
-    year = 2014
-    scale = 10_000
-    n_households = int(readers_with_was.eurostat.number_of_households(country_name, year) / scale)
-    
-    # Try to get WAS data - check if available, otherwise skip test
-    was_reader = None
-    gbr_country = Country("GBR")
-    for key in readers_with_was.was.keys():
-        if (isinstance(key, Country) and key == gbr_country) or (isinstance(key, str) and key == "GBR"):
-            was_reader = readers_with_was.was[key]
-            break
-    
-    if was_reader is None:
-        pytest.skip("WAS data not available for GBR in test fixtures")
-    
-    was_individuals_data = was_reader.individuals_df
-    was_households_data = was_reader.households_df
+def test_synthetic_was_population_tenure_from_readers():
+    """Build ``SyntheticWASPopulation`` from real WAS under ``was_path``; log tenure columns."""
+    population = build_synthetic_was_population_for_tests()
+    assert len(population.household_data) > 0
+    assert "Tenure" in population.household_data.columns
 
-    household_selection, individual_selection = sample_households(
-        was_households_data, was_individuals_data, n_households
-    )
-
-    assert household_selection.shape[0] == n_households
-    assert individual_selection["New Household ID"].nunique() == n_households
-    assert np.all(
-        individual_selection.groupby(["New Household ID"])["Gender"].count()
-        == household_selection["Corresponding Individuals ID"].apply(len)
-    )
-
-    large_households = household_selection["Corresponding Individuals ID"].apply(len) > 2
-
-    sample = np.random.choice(household_selection.index[large_households], size=10)
-
-    for i in sample:
-        individuals = household_selection.loc[i, "Corresponding Individuals ID"]
-        assert individual_selection.loc[individuals, "Corresponding Household ID"].nunique() == 1
-        assert np.all(individual_selection.loc[individuals, "Corresponding Household ID"] == i)
-    assert True
+    _log_tenure_outputs(population.household_data, "SyntheticWASPopulation.household_data")

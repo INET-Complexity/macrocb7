@@ -168,7 +168,7 @@ household_var_mapping = {
     # Housing Characteristics
     "ten1{round}": "Tenure Status of the Main Residence",
     "llord{round}": "Landlord",
-    "dvrentpaid{round}": "How much is usual household rent",
+    "dvrentpaid{round}": "How much is usual household rent", #annual
 }
 
 def get_var_mapping(variable_suffix: str, base_mapping: dict[str, str]) -> dict[str, str]:

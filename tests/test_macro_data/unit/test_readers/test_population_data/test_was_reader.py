@@ -4,6 +4,9 @@ Tests for the WASReader class.
 
 This module tests the functionality of the Wealth and Assets Survey (WAS) data reader,
 including data loading, processing, and variable mapping.
+
+Household tenure readouts (``Tenure Status of the Main Residence``, WAS codes) print
+from ``test_was_reader_with_real_data`` when run with ``pytest -s`` and real .dta files.
 """
 
 import pytest
@@ -443,6 +446,15 @@ class TestWASReader:
             assert idx_name == "Person number"
         else:
             assert idx_name is None
+
+        # Readout: raw household tenure (WAS codes; not HFCS-mapped)
+        tc = "Tenure Status of the Main Residence"
+        if tc in was_reader.households_df.columns:
+            s = was_reader.households_df[tc]
+            print(f"\n[WAS reader] {tc} value_counts (n={len(s)}):")
+            print(s.value_counts(dropna=False).sort_index())
+        else:
+            print(f"\n[WAS reader] Column {tc!r} not in households_df")
 
     def _external_was_path(self) -> Path:
         test_file = Path(__file__).resolve()

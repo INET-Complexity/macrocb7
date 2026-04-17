@@ -37,14 +37,43 @@ Note:
     to create a consistent initial state. The actual housing market dynamics
     are implemented in the simulation package.
 
-    Tenure status in HFCS falls into 4 categories:
-    1. Own ('1')
-    2. Part own ('2')
-    3. Rent ('3')
-    4. Free use of their home ('4')
+    HFCS-style tenure codes used downstream (including after WAS is mapped to
+    the same scheme): 1 = own, 2 = part-own, 3 = private rent, 4 = free use,
+    and -1 = social rent. This module treats part-owners and free-users as
+    owner-occupiers. Private renters (3) are matched to buy-to-let stock;
+    social renters (-1) are not and should carry Corresponding Inhabited
+    House ID -1 for the macromodel rent routine.
 
-    This module treats part-owners and free-users as owner-occupiers. It adds
-    a category for social renters ('-1').
+    When household data includes both ``Number of second homes`` and a BTL count
+    column (``number of buy to let properties`` / ``Number of buy to let properties``),
+    only BTL units enter the rental matching pool and ``Corresponding Additionally
+    Owned Houses ID``; second homes are excluded from tenant matching. Surveys
+    without that split (e.g. HFCS) keep the previous behaviour: all non-primary
+    properties are treated as BTL for this step. If those columns exist but are
+    all zero while ``Number of Properties other than Household Main Residence`` is
+    positive (placeholder columns), the split is ignored so private renters are not
+    reclassified to social housing solely due to BTL summing to zero.
+
+    If the second-home and BTL count columns imply at least one non-primary property
+    but ``Number of Properties other than Household Main Residence`` is zero or too small
+    (mapping inconsistency in some WAS builds), ``_btl_allocation`` bumps ``other`` to
+    ``second homes + BTL`` so BTL stock and ``rental_df`` are not empty by construction.
+
+    **Preserving rich tenure mixes (e.g. WAS):** Survey-specific columns are respected:
+    (i) second-home vs BTL split keeps holiday homes out of the tenant-matching pool;
+    (ii) when ``Landlord`` codes are present, the overflow heuristic that reclassifies
+    private renters (tenure 3) to social (-1) is skipped, so observed landlord/tenant
+    structure is not overwritten solely because BTL stock is scarce.
+
+Matching steps emit ``logging`` messages at INFO on this module's logger
+(``macro_data.processing.synthetic_matching.matching_households_with_houses``).
+
+To trace why ``rental_df`` is empty or BTL counts drop, set this logger to DEBUG, e.g.::
+
+    import logging
+    logging.getLogger("macro_data.processing.synthetic_matching.matching_households_with_houses").setLevel(logging.DEBUG)
+
+Debug lines are prefixed with ``housing_btl_trace`` for easy grep.
 """
 
 import logging
@@ -63,6 +92,130 @@ from macro_data.util.clean_data import remove_outliers
 from macro_data.util.imputation import apply_iterative_imputer
 
 logger = logging.getLogger(__name__)
+
+_BTL_COLUMN_NAMES = ("number of buy to let properties", "Number of buy to let properties")
+
+
+def _debug_household_property_columns(household_data: pd.DataFrame, step: str) -> None:
+    """Log sums / counts for property columns as seen by this module (grep: housing_btl_trace)."""
+    cols = [
+        "Number of Properties other than Household Main Residence",
+        "Number of second homes",
+        "number of buy to let properties",
+        "Number of buy to let properties",
+        "Value of other Properties",
+        "Rental Income from Real Estate",
+    ]
+    parts: list[str] = []
+    idx = household_data.index
+    parts.append(f"index len={len(household_data)} unique={idx.nunique()} dtype={getattr(idx, 'dtype', None)}")
+    for c in cols:
+        if c not in household_data.columns:
+            parts.append(f"{c!r}: <missing>")
+            continue
+        s = pd.to_numeric(household_data[c], errors="coerce")
+        if s.dtype == object:
+            parts.append(f"{c!r}: object column (skipped numeric)")
+            continue
+        s = s.fillna(0)
+        sm = float(s.sum())
+        parts.append(f"{c!r}: sum={sm:.4g} n_gt0={int((s > 0).sum())} max={float(s.max()):.4g}")
+    logger.debug("housing_btl_trace [%s] %s", step, " | ".join(parts))
+
+
+def _tenure_series(household_data: pd.DataFrame) -> pd.Series | None:
+    """HFCS-style tenure as float (handles ``3`` vs ``3.0``). None if no tenure column."""
+    col = (
+        "Tenure"
+        if "Tenure" in household_data.columns
+        else ("Tenure Status of the Main Residence" if "Tenure Status of the Main Residence" in household_data.columns else None)
+    )
+    if col is None:
+        return None
+    return pd.to_numeric(household_data[col], errors="coerce")
+
+
+def _btl_allocation(household_data: pd.DataFrame) -> tuple[np.ndarray, np.ndarray]:
+    """BTL counts per household and value of other properties attributed to BTL.
+
+    Second homes do not receive rental rows. ``Value of other Properties`` is
+    split in proportion to (BTL / other properties) when a WAS-style split is
+    present; otherwise all of it is attributed to BTL (HFCS-style).
+
+    Returns:
+        btl_counts: int array, length ``len(household_data)``
+        value_btl: float array, BTL share of ``Value of other Properties``
+    """
+    _debug_household_property_columns(household_data, "_btl_allocation entry")
+    n = len(household_data)
+    other = (
+        pd.to_numeric(
+            household_data["Number of Properties other than Household Main Residence"],
+            errors="coerce",
+        )
+        .fillna(0)
+        .clip(lower=0)
+        .values.astype(int)
+    )
+    sh_col = "Number of second homes"
+    btl_col = next((c for c in _BTL_COLUMN_NAMES if c in household_data.columns), None)
+    if sh_col in household_data.columns and btl_col is not None:
+        logger.info(
+            "_btl_allocation: using second-home/BTL split (%r, %r), n_households=%d",
+            sh_col,
+            btl_col,
+            n,
+        )
+        second_raw = (
+            pd.to_numeric(household_data[sh_col], errors="coerce").fillna(0).clip(lower=0).values.astype(int)
+        )
+        btl_raw = (
+            pd.to_numeric(household_data[btl_col], errors="coerce").fillna(0).clip(lower=0).values.astype(int)
+        )
+        implied = second_raw + btl_raw
+        n_bump = int(np.sum((other < implied) & (implied > 0)))
+        if n_bump:
+            logger.info(
+                "_btl_allocation: raising 'other' to second+BTL where needed "
+                "(rows with inconsistent total: %d)",
+                n_bump,
+            )
+        other = np.maximum(other, implied)
+        second = np.minimum(second_raw, other)
+        btl = np.minimum(btl_raw, np.maximum(0, other - second))
+        # If both columns exist but are zero-filled while "other" counts are positive,
+        # treat as no split (HFCS-style). Otherwise sum(btl)==0 triggers
+        # set_social_housing_renters for every renter and match_renters finds no tenure==3.
+        if int(np.sum(second)) == 0 and int(np.sum(btl)) == 0 and int(np.sum(other)) > 0:
+            logger.info(
+                "_btl_allocation: placeholder split (second=0, btl=0) but sum(other)=%d; "
+                "falling back to btl=other (HFCS-style)",
+                int(np.sum(other)),
+            )
+            second = np.zeros(n, dtype=int)
+            btl = other.copy()
+    else:
+        logger.info(
+            "_btl_allocation: no second-home/BTL columns; treating all non-primary properties as BTL (n=%d)",
+            n,
+        )
+        second = np.zeros(n, dtype=int)
+        btl = other.copy()
+    v_other = pd.to_numeric(household_data["Value of other Properties"], errors="coerce").fillna(0).values.astype(
+        float
+    )
+    with np.errstate(divide="ignore", invalid="ignore"):
+        frac = np.where(other > 0, btl.astype(float) / other.astype(float), 0.0)
+    value_btl = v_other * frac
+    logger.info(
+        "_btl_allocation: sum(other)=%d sum(second)=%d sum(btl)=%d sum(value_other)=%.2f sum(value_btl)=%.2f",
+        int(np.sum(other)),
+        int(np.sum(second)),
+        int(np.sum(btl)),
+        float(np.sum(v_other)),
+        float(np.sum(value_btl)),
+    )
+    return btl, value_btl
 
 
 def set_housing_df(
@@ -106,33 +259,56 @@ def set_housing_df(
         pd.DataFrame: Harmonized housing market data with consistent
             ownership and rental relationships
     """
+    n_hh = len(synthetic_population.household_data)
+    logger.info("set_housing_df: start n_households=%d rental_income_taxes=%s total_imputed_rent=%s", n_hh, rental_income_taxes, total_imputed_rent)
+
     owners_df = create_owners_df(synthetic_population)
+    logger.info("set_housing_df: owners_df rows=%d (main-residence owner-occupied units)", len(owners_df))
 
     # Updating corresponding household data
     synthetic_population.household_data.loc[
         owners_df["Corresponding Owner Household ID"], "Corresponding Inhabited House ID"
-    ] = owners_df["House ID"].values
+    ] = owners_df["House ID"].to_numpy(dtype=np.int64, copy=False)
 
     synthetic_population.household_data.loc[
         owners_df["Corresponding Owner Household ID"], "Corresponding Property Owner"
-    ] = owners_df["Corresponding Owner Household ID"].values
+    ] = owners_df["Corresponding Owner Household ID"].to_numpy(dtype=np.int64, copy=False)
 
-    landlord_ids, num_additional_properties = housing_info_from_population(rental_income_taxes, synthetic_population)
+    landlord_ids, num_additional_properties, property_values_btl = housing_info_from_population(
+        rental_income_taxes, synthetic_population
+    )
+    logger.info(
+        "set_housing_df: after housing_info_from_population landlords=%d total_btl_units=%d",
+        len(landlord_ids),
+        int(np.sum(num_additional_properties)),
+    )
 
     rental_income = synthetic_population.household_data["Rental Income from Real Estate"].values
-    property_values = synthetic_population.household_data["Value of other Properties"].values
 
     rental_df = create_rental_df(
         num_additional_properties=num_additional_properties,
         landlord_ids=landlord_ids,
-        property_values=property_values,
+        property_values=property_values_btl,
         id_start=int(owners_df["House ID"].max()) + 1,
         rental_income=rental_income,
         rental_income_taxes=rental_income_taxes,
     )
-    additionnally_owned_house_ids = np.array_split(rental_df.index, np.cumsum(num_additional_properties))[:-1]
+    n_hh = len(synthetic_population.household_data)
+    if len(rental_df) == 0:
+        additionnally_owned_house_ids = [[] for _ in range(n_hh)]
+    else:
+        additionnally_owned_house_ids = np.array_split(rental_df.index, np.cumsum(num_additional_properties))[:-1]
 
     synthetic_population.household_data["Corresponding Additionally Owned Houses ID"] = additionnally_owned_house_ids
+
+    logger.debug(
+        "housing_btl_trace [set_housing_df after rental_df] rental_df rows=%d owners_df rows=%d "
+        "additionally_owned list lens: empty=%d nonempty=%d",
+        len(rental_df),
+        len(owners_df),
+        sum(1 for x in additionnally_owned_house_ids if len(x) == 0),
+        sum(1 for x in additionnally_owned_house_ids if len(x) > 0),
+    )
 
     if len(owners_df) == 0 or len(rental_df) == 0:
         logger.warning(
@@ -141,9 +317,18 @@ def set_housing_df(
             len(owners_df),
             len(rental_df),
         )
-    housing_df = pd.concat([owners_df, rental_df], ignore_index=True)
+    if len(rental_df) == 0:
+        housing_df = owners_df.copy()
+    else:
+        housing_df = pd.concat([owners_df, rental_df], ignore_index=True)
     # Reset index to ensure sequential indexing
     housing_df = housing_df.reset_index(drop=True)
+    logger.info(
+        "set_housing_df: housing_df total_rows=%d (owner-occupied=%d rented=%d)",
+        len(housing_df),
+        int(housing_df["Is Owner-Occupied"].sum()) if len(housing_df) and "Is Owner-Occupied" in housing_df.columns else 0,
+        int((~housing_df["Is Owner-Occupied"]).sum()) if len(housing_df) and "Is Owner-Occupied" in housing_df.columns else 0,
+    )
 
     if len(housing_df) == 0:
         logger.warning("Housing dataframe is empty; skipping harmonization and returning empty dataframe.")
@@ -151,7 +336,10 @@ def set_housing_df(
 
     # Only process if there's data
     if len(housing_df) > 0:
-        invalid_values = housing_df["Value"] < 60 * housing_df["Rent"]
+        v = pd.to_numeric(housing_df["Value"], errors="coerce")
+        r = pd.to_numeric(housing_df["Rent"], errors="coerce")
+        finite = v.notna() & r.notna() & np.isfinite(v.to_numpy()) & np.isfinite(r.to_numpy())
+        invalid_values = finite & (v < 60.0 * r)
         housing_df.loc[invalid_values, "Value"] = np.nan
         
         # Remove outliers only if there's sufficient data and no NaN/Inf values
@@ -188,7 +376,7 @@ def set_housing_df(
     if len(landlord_ids) > 0:
         restate_values = np.concatenate(
             [
-                [property_values[landlord_id] / num_additional_properties[landlord_id]]
+                [property_values_btl[landlord_id] / num_additional_properties[landlord_id]]
                 * num_additional_properties[landlord_id]
                 for landlord_id in landlord_ids
             ]
@@ -203,21 +391,37 @@ def set_housing_df(
     # owner occupied homes have imputed rents that match the total imputed rent
     owned_houses = housing_df["Is Owner-Occupied"]
     synthetic_population.household_data["Rent Imputed"] = 0.0
-    rescale_factor = total_imputed_rent / housing_df.loc[owned_houses, "Rent"].sum()
+    owned_rent_sum = housing_df.loc[owned_houses, "Rent"].sum()
+    rescale_factor = total_imputed_rent / owned_rent_sum if owned_rent_sum else 0.0
     housing_df.loc[owned_houses, "Rent"] *= rescale_factor
+    logger.info(
+        "set_housing_df: imputed rent rescale owned_rows=%d owned_rent_sum(before)=%s factor=%s",
+        int(owned_houses.sum()),
+        owned_rent_sum,
+        rescale_factor,
+    )
 
     # List of households that own ('1'), part own ('2') or have free use of their home ('4')
-    tenure_col = "Tenure" if "Tenure" in synthetic_population.household_data.columns else "Tenure Status of the Main Residence"
-    if tenure_col not in synthetic_population.household_data.columns:
+    t_own = _tenure_series(synthetic_population.household_data)
+    if t_own is None:
         owner_indices = np.ones(len(synthetic_population.household_data), dtype=bool)
     else:
-        owner_indices = np.isin(synthetic_population.household_data[tenure_col], [1, 2, 4])
+        owner_indices = t_own.isin([1, 2, 4]).fillna(False).to_numpy(dtype=bool)
     synthetic_population.household_data.loc[owner_indices, "Rent Imputed"] = housing_df.loc[owned_houses, "Rent"].values
+
+    if t_own is not None:
+        tc = "Tenure" if "Tenure" in synthetic_population.household_data.columns else "Tenure Status of the Main Residence"
+        logger.info(
+            "set_housing_df: tenure counts before match_renters (column=%r): %s",
+            tc,
+            t_own.value_counts(dropna=False).to_dict(),
+        )
 
     match_renters_to_properties(
         synthetic_population=synthetic_population, housing_market_df=housing_df, rental_income_taxes=rental_income_taxes
     )
 
+    logger.info("set_housing_df: finished len(housing_df)=%d", len(housing_df))
     return housing_df
 
 
@@ -247,13 +451,11 @@ def create_owners_df(synthetic_population: SyntheticPopulation) -> pd.DataFrame:
             - Rent: NaN (filled later with imputed rent)
     """
     # List of households that own ('1'), part own ('2') or have free use of their home ('4')
-    # Use Tenure column if available, otherwise fall back to original column name
-    tenure_col = "Tenure" if "Tenure" in synthetic_population.household_data.columns else "Tenure Status of the Main Residence"
-    if tenure_col not in synthetic_population.household_data.columns:
-        # Default to owning if column doesn't exist
+    t = _tenure_series(synthetic_population.household_data)
+    if t is None:
         households_owning = np.ones(len(synthetic_population.household_data), dtype=bool)
     else:
-        households_owning = np.isin(synthetic_population.household_data[tenure_col], [1, 2, 4])
+        households_owning = t.isin([1, 2, 4]).fillna(False).to_numpy(dtype=bool)
     owners_df = pd.DataFrame(index=range(households_owning.sum()))
     owners_df["House ID"] = owners_df.index
 
@@ -315,12 +517,19 @@ def create_rental_df(
             - Rent: Harmonized rental rate
             - Value: Reconciled property value
     """
-    number_available_properties = num_additional_properties.sum()
+    number_available_properties = int(num_additional_properties.sum())
+    logger.info(
+        "create_rental_df: n_landlords=%d total_btl_rows=%d id_start=%d",
+        len(landlord_ids),
+        number_available_properties,
+        id_start,
+    )
     rental_df = pd.DataFrame(index=range(number_available_properties))
     rental_df["House ID"] = rental_df.index + id_start
     rental_df["Is Owner-Occupied"] = False
     if len(landlord_ids) == 0:
         # No landlords, return empty DataFrame
+        logger.info("create_rental_df: no landlords; returning empty rental_df")
         return pd.DataFrame(columns=["House ID", "Is Owner-Occupied", "Value", "Rent", "Corresponding Owner Household ID"])
     
     ownership_array = np.concatenate(
@@ -351,22 +560,28 @@ def create_rental_df(
 
     rental_df.index = rental_df["House ID"]
 
+    logger.debug(
+        "housing_btl_trace [create_rental_df exit] rental_df rows=%d house_id_range=[%s..%s]",
+        len(rental_df),
+        int(rental_df["House ID"].min()) if len(rental_df) else None,
+        int(rental_df["House ID"].max()) if len(rental_df) else None,
+    )
     return rental_df
 
 
 def housing_info_from_population(rental_income_taxes: float, synthetic_population: SyntheticPopulation):
-    """Create landlord IDs and number of properties per landlord.
+    """Create landlord IDs and number of BTL properties per landlord.
 
-    This function estimates the number of properties per landlord and their IDs by:
+    This function estimates the number of buy-to-let properties per landlord and their IDs by:
     1. Counting up all the renters using HFCS data on tenure status (response '3' in the data)
-    2. Counting up all the non-primary residence properties owned by HFCS respondents
-    3. If more renters than properties, the additional renters are assumed to be social renters (using function set_social_housing_renters)
+    2. Counting up non-primary properties that are BTL (or all such properties if no second-home split)
+    3. If more renters than BTL units, the additional renters are assumed to be social renters (using function set_social_housing_renters)
     4. Rescale rent paid to match rent received minus taxes
     5. Fetch owner IDs from HFCS and assign to houses as landlord IDs
 
-    The assumes that all non-primary residence properties are rented out rather than used as holiday homes, short-term lets, etc.
-
-    In future this should be revised to first fetch number of social tenants in each country from another data source, allocate remaining renters to houses, then assume remaining properties are second homes etc.
+    When ``Number of second homes`` and a BTL column are present, second homes are
+    excluded from the rental stock. Otherwise (e.g. HFCS), all non-primary
+    properties are treated as BTL for matching.
 
     Args:
         rental_income_taxes (float): Tax rate on rental income
@@ -375,16 +590,40 @@ def housing_info_from_population(rental_income_taxes: float, synthetic_populatio
     Returns:
         tuple:
             - landlord_ids (np.ndarray): Unique landlord identifiers
-            - num_additional_properties (np.ndarray): Properties per landlord
+            - num_additional_properties (np.ndarray): BTL properties per household (positional index)
+            - property_values_btl (np.ndarray): ``Value of other Properties`` share on BTL units per household
     """
-    tenure_col = "Tenure" if "Tenure" in synthetic_population.household_data.columns else "Tenure Status of the Main Residence"
-    if tenure_col not in synthetic_population.household_data.columns:
-        num_renters = 0
-    else:
-        num_renters = int(np.sum(synthetic_population.household_data[tenure_col] == 3))
-    num_other_properties_owned = int(
-        np.sum(synthetic_population.household_data["Number of Properties other than Household Main Residence"])
+    hd = synthetic_population.household_data
+    btl_counts, property_values_btl = _btl_allocation(hd)
+
+    t = _tenure_series(hd)
+    num_renters = 0 if t is None else int(t.eq(3).sum())
+    num_other_properties_owned = int(np.sum(btl_counts))
+    n_hh = len(synthetic_population.household_data)
+    n_hh_with_btl = int(np.sum(btl_counts > 0))
+    logger.debug(
+        "housing_btl_trace [housing_info after _btl_allocation] btl_counts: dtype=%s len=%d "
+        "sum=%s n_pos=%s sample_pos=%s property_values_btl sum=%.6g",
+        getattr(btl_counts, "dtype", None),
+        len(btl_counts),
+        int(np.sum(btl_counts)) if len(btl_counts) else None,
+        int(np.sum(btl_counts > 0)) if len(btl_counts) else None,
+        np.flatnonzero(btl_counts > 0)[:24].tolist() if len(btl_counts) else [],
+        float(np.sum(property_values_btl)) if len(property_values_btl) else 0.0,
     )
+    logger.info(
+        "housing_info_from_population: n_households=%d private_renters(tenure==3)=%d "
+        "total_btl_units=%d households_with_btl>0=%d",
+        n_hh,
+        num_renters,
+        num_other_properties_owned,
+        n_hh_with_btl,
+    )
+    if t is not None:
+        logger.info(
+            "housing_info_from_population: tenure value_counts: %s",
+            t.value_counts(dropna=False).sort_index().to_dict(),
+        )
     # If survey landlord data exists, keep social/private split from data:
     # llord 1-2 => social, llord 3-7 => private. Do not reclassify via overflow heuristic.
     has_landlord_codes = (
@@ -392,7 +631,22 @@ def housing_info_from_population(rental_income_taxes: float, synthetic_populatio
         and pd.to_numeric(synthetic_population.household_data["Landlord"], errors="coerce").isin([1, 2, 3, 4, 5, 6, 7]).any()
     )
     if num_renters > num_other_properties_owned and not has_landlord_codes:
+        logger.info(
+            "housing_info_from_population: calling set_social_housing_renters "
+            "(renters=%d > btl_units=%d, has_landlord_codes=%s)",
+            num_renters,
+            num_other_properties_owned,
+            has_landlord_codes,
+        )
         set_social_housing_renters(num_other_properties_owned, num_renters, synthetic_population)
+    else:
+        logger.info(
+            "housing_info_from_population: skip set_social_housing_renters "
+            "(renters=%d btl_units=%d has_landlord_codes=%s)",
+            num_renters,
+            num_other_properties_owned,
+            has_landlord_codes,
+        )
     # Rescale total rent received to match rent paid minus taxes
     ind_curr_btl = np.flatnonzero(synthetic_population.household_data["Rental Income from Real Estate"] > 0.0)
     if len(ind_curr_btl) > 0:
@@ -404,14 +658,17 @@ def housing_info_from_population(rental_income_taxes: float, synthetic_populatio
                 / rent_income_sum
             )
             synthetic_population.household_data.loc[ind_curr_btl, "Rental Income from Real Estate"] *= rescale_variable
-    # Create all remaining properties
-    # First get information on landlords and their properties
-    num_additional_properties = synthetic_population.household_data[
-        "Number of Properties other than Household Main Residence"
-    ].values.astype(int)
-
+    num_additional_properties = btl_counts.astype(int)
     landlord_ids = np.flatnonzero(num_additional_properties > 0)
-    return landlord_ids, num_additional_properties
+    logger.debug(
+        "housing_btl_trace [housing_info return] landlord_ids len=%d head=%s "
+        "num_additional_properties sum=%d max=%d (0 means empty rental_df)",
+        len(landlord_ids),
+        landlord_ids[:32].tolist() if len(landlord_ids) else [],
+        int(np.sum(num_additional_properties)),
+        int(num_additional_properties.max()) if len(num_additional_properties) else 0,
+    )
+    return landlord_ids, num_additional_properties, property_values_btl
 
 
 def set_social_housing_renters(
@@ -436,11 +693,11 @@ def set_social_housing_renters(
         num_renters (int): Total number of renters
         synthetic_population (SyntheticPopulation): Household survey data
     """
-    tenure_col = "Tenure" if "Tenure" in synthetic_population.household_data.columns else "Tenure Status of the Main Residence"
-    if tenure_col not in synthetic_population.household_data.columns:
+    t = _tenure_series(synthetic_population.household_data)
+    if t is None:
         ind_curr_renting = np.array([], dtype=int)
     else:
-        ind_curr_renting = np.flatnonzero(synthetic_population.household_data[tenure_col] == 3)
+        ind_curr_renting = np.flatnonzero(t.eq(3).to_numpy())
     # Ensure Income column exists
     if "Income" not in synthetic_population.household_data.columns:
         # Initialize Income with 0 if not computed yet
@@ -464,6 +721,13 @@ def set_social_housing_renters(
         synthetic_population.household_data[tenure_col] = 1  # Default to owning
     synthetic_population.household_data.loc[renters_now_in_sh, tenure_col] = -1
     synthetic_population.household_data.loc[renters_now_in_sh, "Rent Paid"] = synthetic_population.social_housing_rent
+    logger.info(
+        "set_social_housing_renters: reassigned %d private renters to social (tenure=-1); "
+        "num_other_properties_owned=%d num_renters_before=%d",
+        len(renters_now_in_sh),
+        num_other_properties_owned,
+        num_renters,
+    )
 
 
 def match_renters_to_properties(
@@ -492,26 +756,52 @@ def match_renters_to_properties(
     """
     # Ensure Is Owner-Occupied is boolean, then create boolean mask
     is_owner_col = housing_market_df["Is Owner-Occupied"]
-    is_owner = is_owner_col.fillna(False).infer_objects(copy=False).astype(bool)
+    is_owner = pd.Series(is_owner_col, dtype="boolean").fillna(False).astype(bool)
     rented = ~is_owner
-    # Use iloc with boolean array to avoid index alignment issues
-    if rented.any():
-        rent_rec = housing_market_df.iloc[rented.values, housing_market_df.columns.get_loc("Rent")].values
+    rented_arr = rented.to_numpy()
+    # Use iloc with positional boolean array to avoid index alignment issues
+    if rented_arr.any():
+        rent_rec = housing_market_df.iloc[rented_arr, housing_market_df.columns.get_loc("Rent")].values
     else:
         rent_rec = np.array([])
 
-    tenure_col = "Tenure" if "Tenure" in synthetic_population.household_data.columns else "Tenure Status of the Main Residence"
-    if tenure_col not in synthetic_population.household_data.columns:
+    t = _tenure_series(synthetic_population.household_data)
+    if t is None:
         renters_ind = np.array([], dtype=int)
         renters = pd.Series(False, index=synthetic_population.household_data.index)
     else:
-        renters_ind = np.flatnonzero(synthetic_population.household_data[tenure_col] == 3)
-        renters = synthetic_population.household_data[tenure_col] == 3
+        renters = t.eq(3).fillna(False)
+        renters_ind = np.flatnonzero(renters.to_numpy())
     rent_paid = synthetic_population.household_data.loc[renters, "Rent Paid"].values
 
-    n_split = int(len(rent_rec) / max_matching_size) if len(rent_rec) > max_matching_size else 1
+    # Chunking assumes equal chunk sizes for rental rows and renters; rectangular
+    # matching (e.g. more BTL units than private renters when Landlord codes block overflow) needs one shot.
+    if len(rent_rec) != len(rent_paid):
+        n_split = 1
+        logger.info(
+            "match_renters_to_properties: len(rent_rec)=%d != len(rent_paid)=%d; single assignment chunk",
+            len(rent_rec),
+            len(rent_paid),
+        )
+    else:
+        n_split = int(len(rent_rec) / max_matching_size) if len(rent_rec) > max_matching_size else 1
     rent_rec_split = np.array_split(rent_rec, n_split)
     rent_paid_split = np.array_split(rent_paid, n_split)
+    tc_log = (
+        "Tenure"
+        if "Tenure" in synthetic_population.household_data.columns
+        else ("Tenure Status of the Main Residence" if "Tenure Status of the Main Residence" in synthetic_population.household_data.columns else None)
+    )
+    logger.info(
+        "match_renters_to_properties: tenure_col=%r n_private_renters(tenure==3)=%d "
+        "n_rental_property_rows=%d len(rent_rec)=%d len(rent_paid)=%d n_chunks=%d",
+        tc_log,
+        len(renters_ind),
+        int(rented.sum()),
+        len(rent_rec),
+        len(rent_paid),
+        len(rent_rec_split),
+    )
 
     # Initialize the variables
     split_offset_rec, split_offset_paid = 0, 0
@@ -531,11 +821,17 @@ def match_renters_to_properties(
         split_offset_paid += len(curr_rent_paid)
 
     corr_renters_by_house_id_hb = np.full(housing_market_df.shape[0], np.nan)
-    corr_renters_by_house_id_hb[rented] = corr_renters_by_house_id_rel
+    corr_renters_by_house_id_hb[rented_arr] = corr_renters_by_house_id_rel
     # add to housing_market_df
-    housing_market_df.loc[rented, "Corresponding Inhabitant Household ID"] = corr_renters_by_house_id_hb[rented]
+    housing_market_df.loc[rented, "Corresponding Inhabitant Household ID"] = corr_renters_by_house_id_hb[rented_arr]
 
     housing_market_df["Up for Rent"] = housing_market_df["Corresponding Inhabitant Household ID"].isna()
+    up_for_rent = int(housing_market_df["Up for Rent"].sum())
+    logger.info(
+        "match_renters_to_properties: rented rows with no inhabitant (Up for Rent)=%d of %d rented rows",
+        up_for_rent,
+        int(rented.sum()),
+    )
 
     housing_market_df["Corresponding Owner Household ID"] = housing_market_df[
         "Corresponding Owner Household ID"
@@ -565,15 +861,20 @@ def match_renters_to_properties(
 
     mapped_df.index.name = synthetic_population.household_data.index.name
 
-    synthetic_population.household_data["Corresponding Inhabited House ID"] = mapped_df["House ID"]
+    house_ids_mapped = pd.to_numeric(mapped_df["House ID"], errors="coerce").astype(np.int64)
+    synthetic_population.household_data.loc[mapped_df.index, "Corresponding Inhabited House ID"] = house_ids_mapped
+    t_soc = _tenure_series(synthetic_population.household_data)
+    if t_soc is not None:
+        social_mask = t_soc.eq(-1).fillna(False)
+        synthetic_population.household_data.loc[social_mask, "Corresponding Inhabited House ID"] = -1
 
     # Only reset rent for households that own ('1'), part own ('2') or have free use of their home ('4')
     # Preserve the processed HFCS rent data for renters
-    tenure_col = "Tenure" if "Tenure" in synthetic_population.household_data.columns else "Tenure Status of the Main Residence"
-    if tenure_col not in synthetic_population.household_data.columns:
+    t_reset = _tenure_series(synthetic_population.household_data)
+    if t_reset is None:
         owners = pd.Series(True, index=synthetic_population.household_data.index)
     else:
-        owners = synthetic_population.household_data[tenure_col].isin([1, 2, 4])
+        owners = t_reset.isin([1, 2, 4]).fillna(False)
     synthetic_population.household_data.loc[owners, "Rent Paid"] = 0
 
     # Update rent for renting households using housing market data where available
@@ -612,3 +913,9 @@ def match_renters_to_properties(
     synthetic_population.household_data["Rental Income from Real Estate"] = synthetic_population.household_data[
         "Rental Income from Real Estate"
     ].fillna(0)
+    n_positive_rental_income = int((synthetic_population.household_data["Rental Income from Real Estate"] > 0).sum())
+    logger.info(
+        "match_renters_to_properties: done households_with_rental_income>0=%d earned_rent_landlords=%d",
+        n_positive_rental_income,
+        len(earned_rent),
+    )

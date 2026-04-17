@@ -58,6 +58,7 @@ RESTRICT_COLS = [
     "Debt",
     "Debt Installments",
     "Tenure Status of the Main Residence",
+    "Landlord",
     "Number of Properties other than Household Main Residence",
     "Number of second homes",
     "Number of buy to let properties",
@@ -418,12 +419,16 @@ class SyntheticWASPopulation(SyntheticPopulation):
         # Aggregate Number of Properties from individuals before process_individual_data drops these columns
         _hid = "HID" if "HID" in individuals_df.columns else "Corresponding Household ID"
         _sh, _btl = "Number of second homes", "number of buy to let properties"
+        second_by_hid: pd.Series | None = None
+        btl_by_hid: pd.Series | None = None
         if _sh in individuals_df.columns and _btl in individuals_df.columns:
             # WAS uses negative special codes for missing/not-applicable; do not treat them as true counts.
             individuals_df[_sh] = pd.to_numeric(individuals_df[_sh], errors="coerce").fillna(0).clip(lower=0)
             individuals_df[_btl] = pd.to_numeric(individuals_df[_btl], errors="coerce").fillna(0).clip(lower=0)
             _agg = individuals_df.groupby(_hid)[[_sh, _btl]].sum()
             prop_total_by_hid = _agg[_sh].fillna(0) + _agg[_btl].fillna(0)
+            second_by_hid = _agg[_sh].fillna(0)
+            btl_by_hid = _agg[_btl].fillna(0)
         else:
             prop_total_by_hid = None
 
@@ -533,6 +538,13 @@ class SyntheticWASPopulation(SyntheticPopulation):
                 households_df["Number of Properties other than Household Main Residence"] = (
                     households_df[hhid].map(prop_total_by_hid).fillna(0).astype(int)
                 )
+                if second_by_hid is not None and btl_by_hid is not None:
+                    households_df["Number of second homes"] = (
+                        households_df[hhid].map(second_by_hid).fillna(0).astype(int)
+                    )
+                    households_df["number of buy to let properties"] = (
+                        households_df[hhid].map(btl_by_hid).fillna(0).astype(int)
+                    )
             else:
                 logging.warning(
                     "WAS housing: household identifier column is missing in household data; "
@@ -543,6 +555,7 @@ class SyntheticWASPopulation(SyntheticPopulation):
         household_numeric_cols = [
             "Tenure", "Tenure Status of the Main Residence", "Landlord", "Rent Paid", "Value of the Main Residence",
             "Number of Properties other than Household Main Residence",
+            "Number of second homes", "number of buy to let properties",
             "Value of other Properties", "Rental Income from Real Estate",
             "Employee Income", "Regular Social Transfers", "Income from Financial Assets",
             "Wealth in Deposits", "Outstanding Balance of HMR Mortgages",
@@ -668,6 +681,9 @@ class SyntheticWASPopulation(SyntheticPopulation):
         # Calculate coefficient for financial assets income
         coefficient_fa_income = 0.05  # Default value, can be adjusted based on WAS data
 
+        if "Landlord" not in households_df.columns:
+            households_df["Landlord"] = np.nan
+
         return cls(
             country_name="GBR",  # Hardcoded UK value
             country_name_short="GB",        # Hardcoded UK short code
@@ -749,6 +765,12 @@ class SyntheticWASPopulation(SyntheticPopulation):
         if second_homes in self.individual_data.columns and btl in self.individual_data.columns:
             agg = self.individual_data.groupby(hid_col)[[second_homes, btl]].sum()
             total = agg[second_homes].fillna(0) + agg[btl].fillna(0)
+            self.household_data["Number of second homes"] = (
+                self.household_data[hhid_col].map(agg[second_homes].fillna(0)).fillna(0).astype(int)
+            )
+            self.household_data["number of buy to let properties"] = (
+                self.household_data[hhid_col].map(agg[btl].fillna(0)).fillna(0).astype(int)
+            )
         else:
             total = pd.Series(0.0, index=self.household_data[hhid_col].unique())
         self.household_data["Number of Properties other than Household Main Residence"] = (
@@ -941,18 +963,24 @@ class SyntheticWASPopulation(SyntheticPopulation):
             )
 
     def set_household_income(self) -> None:
-        """Set total household income from WAS data."""
-        if "Income" in self.household_data.columns:
-            # Use actual WAS income data
-            self.household_data["Income"] = self.household_data["Income"].fillna(0)
-        else:
-            # Calculate total income
-            self.household_data["Income"] = (
-                self.household_data["Employee Income"] +
-                self.household_data["Regular Social Transfers"] +
-                self.household_data["Income from Financial Assets"] +
-                self.household_data["Annual Household Income - Gross rental income"].fillna(0)
-            )
+        """Set total household income from WAS data.
+
+        Match HFCS behaviour: total ``Income`` is the sum of components built in
+        ``set_household_employee_income``, ``set_household_social_transfers``, etc.
+
+        Do **not** keep ``Total gross regular household annual income`` as ``Income``
+        when that column exists: it is survey annual GBP and is not on the same
+        construction / scale as individual ``Income`` after ``fill_individual_employee_income``
+        (``* scale / 4``). Keeping it also leaves ``Income`` at 0 when the gross column
+        was missing and was defaulted to 0.0 in ``from_readers``, while individuals
+        still have positive processed incomes.
+        """
+        self.household_data["Income"] = (
+            self.household_data["Employee Income"].fillna(0)
+            + self.household_data["Regular Social Transfers"].fillna(0)
+            + self.household_data["Rental Income from Real Estate"].fillna(0)
+            + self.household_data["Income from Financial Assets"].fillna(0)
+        )
 
     def set_debt_installments(
         self, consumption_installments: np.ndarray, ce_installments: np.ndarray, mortgage_installments: np.ndarray

@@ -17,6 +17,7 @@ Key features:
 - Country-specific data processing
 """
 
+import logging
 import warnings
 from dataclasses import dataclass
 from datetime import date
