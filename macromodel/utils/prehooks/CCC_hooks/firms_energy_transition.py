@@ -3,11 +3,6 @@
 This pre-hook applies an adjustment to intermediate input coefficients
 for selected energy inputs for selected target industries.
 
-Key design:
-Create a firm state variable (`intermediate_tech_intervention_multipliers`) that is applied in
-addition to any baseline intermediate multipliers (i.e. do not override endogenous productivity
-improvements).
-
 """
 
 import logging
