@@ -45,7 +45,8 @@ def run_simulation(
 
     # Save the industry-level aggregated timeseries
     for i in [
-        "real_amount_bought_as_capital_goods",
+        "total_intermediate_inputs_bought_costs",
+        "used_intermediate_inputs",
         "demand",
         "production",
         "nominal_amount_sold_in_lcu",
