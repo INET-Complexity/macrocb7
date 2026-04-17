@@ -1,6 +1,11 @@
 """Unit tests for BTL/social/matching logic in ``matching_households_with_houses``.
 
-Run with ``pytest -s`` to see tenure and landlord readouts.
+Logging: ``conftest.py`` in this same directory enables pytest **live log** (``log_cli``) at
+**INFO** for every test collected under ``test_synthetic_matching/``. You should see a
+``-------------------------------- live log call --------------------------------`` block for each
+test, including ``housing_match_debug`` and ``_btl_allocation`` lines from
+``matching_households_with_houses``. Use ``pytest -s`` if you also want :func:`print` readouts
+uncaptured.
 
 Integration coverage: :func:`test_set_housing_df_with_was_synthetic_population_pipeline` builds
 :class:`~macro_data.processing.synthetic_population.was_synthetic_population.SyntheticWASPopulation`

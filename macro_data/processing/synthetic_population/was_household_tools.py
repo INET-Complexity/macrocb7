@@ -152,8 +152,10 @@ def fix_rent(
     Returns:
         pd.DataFrame: The updated dataframe with adjusted rental income.
     """
-    ri = pd.to_numeric(household_data["Rental Income from Real Estate"], errors="coerce").astype(float)
-    household_data.loc[:, "Rental Income from Real Estate"] = ri * scale / 12.0
+    col_ri = "Rental Income from Real Estate"
+    ri = pd.to_numeric(household_data[col_ri], errors="coerce").astype(np.float64)
+    # Column may be int64 from survey load; assign float series so dtype is not downcast (pandas 2.x warning).
+    household_data[col_ri] = ri * (scale / 12.0)
     household_data.loc[
         household_data["Rental Income from Real Estate"] < social_housing_rent,
         "Rental Income from Real Estate",
