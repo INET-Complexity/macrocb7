@@ -27,26 +27,27 @@ def create_firms_energy_transition_hook(
     target_industries_oil: list[str] | None = None,
     target_industries_gas: list[str] | None = None,
     electricity_sector_code: str = "D",
-    oil_sector_codes: tuple[str, str] = ("C19", "B05"),
+    oil_sector_codes: tuple[str, ...] = ("C19",),
     gas_sector_code: str = "B05",
 ) -> Callable[[Simulation, int, int, int], None]:
     """Create the firms energy transition pre-hook.
 
     Args:
         country_code: Country code (e.g. "GBR").
-        csv_path: Path to a CSV with columns ["year", "electricity_multiplier", "oil_multiplier", "gas_multiplier"].
+        csv_path: Path to a CSV with per-industry multipliers (applied by buyer industry_code):
+            ["industry_code", "year", "electricity_multiplier", "oil_multiplier", "gas_multiplier"]
         target_industries_electricity: List of industry codes to apply the electricity multiplier to
             (e.g. ["C25", "C26", "C27"]).
         target_industries_oil: List of industry codes to apply the oil multiplier to.
         target_industries_gas: List of industry codes to apply the gas multiplier to.
         electricity_sector_code: Industry code representing electricity inputs. Defaults to "D".
-        oil_sector_codes: Industry codes representing oil-related inputs. Defaults to ("C19", "B05").
+        oil_sector_codes: Industry codes representing oil-related inputs. Defaults to ("C19",).
         gas_sector_code: Industry code representing gas inputs. Defaults to "B05".
     """
     # Read in the csv file.
     path = Path(csv_path)
     df = pd.read_csv(path)
-    required = ["year", "electricity_multiplier", "oil_multiplier", "gas_multiplier"]
+    required = ["industry_code", "year", "electricity_multiplier", "oil_multiplier", "gas_multiplier"]
     missing = [c for c in required if c not in df.columns]
     if missing:
         raise ValueError(
@@ -69,35 +70,49 @@ def create_firms_energy_transition_hook(
             return (1.0 if previous is None else float(previous), False)
         return (float(value), True)
 
-    year_to_electricity_multiplier: dict[int, float] = {}
-    year_to_oil_multiplier: dict[int, float] = {}
-    year_to_gas_multiplier: dict[int, float] = {}
+    # Per-industry: industry_code -> (year -> multiplier)
+    elec_mult_by_industry: dict[str, dict[int, float]] = {}
+    oil_mult_by_industry: dict[str, dict[int, float]] = {}
+    gas_mult_by_industry: dict[str, dict[int, float]] = {}
 
-    df_sorted = df.sort_values("year")
-    prev_elec: float | None = None
-    prev_oil: float | None = None
-    prev_gas: float | None = None
+    df_sorted = df.sort_values(["industry_code", "year"])
+    for industry_code, grp in df_sorted.groupby("industry_code", sort=False):
+        ind = str(industry_code)
+        year_to_elec: dict[int, float] = {}
+        year_to_oil: dict[int, float] = {}
+        year_to_gas: dict[int, float] = {}
 
-    for _, row in df_sorted.iterrows():
-        y = int(row["year"])
-        elec_raw = float(row["electricity_multiplier"])
-        oil_raw = float(row["oil_multiplier"])
-        gas_raw = float(row["gas_multiplier"])
+        prev_elec: float | None = None
+        prev_oil: float | None = None
+        prev_gas: float | None = None
 
-        elec_val, elec_ok = _def_multiplier(elec_raw, previous=prev_elec)
-        oil_val, oil_ok = _def_multiplier(oil_raw, previous=prev_oil)
-        gas_val, gas_ok = _def_multiplier(gas_raw, previous=prev_gas)
+        for _, row in grp.iterrows():
+            y = int(row["year"])
+            elec_raw = float(row["electricity_multiplier"])
+            oil_raw = float(row["oil_multiplier"])
+            gas_raw = float(row["gas_multiplier"])
 
-        year_to_electricity_multiplier[y] = elec_val
-        year_to_oil_multiplier[y] = oil_val
-        year_to_gas_multiplier[y] = gas_val
+            elec_val, elec_ok = _def_multiplier(elec_raw, previous=prev_elec)
+            oil_val, oil_ok = _def_multiplier(oil_raw, previous=prev_oil)
+            gas_val, gas_ok = _def_multiplier(gas_raw, previous=prev_gas)
 
-        if elec_ok:
-            prev_elec = elec_val
-        if oil_ok:
-            prev_oil = oil_val
-        if gas_ok:
-            prev_gas = gas_val
+            year_to_elec[y] = elec_val
+            year_to_oil[y] = oil_val
+            year_to_gas[y] = gas_val
+
+            if elec_ok:
+                prev_elec = elec_val
+            if oil_ok:
+                prev_oil = oil_val
+            if gas_ok:
+                prev_gas = gas_val
+
+        elec_mult_by_industry[ind] = year_to_elec
+        oil_mult_by_industry[ind] = year_to_oil
+        gas_mult_by_industry[ind] = year_to_gas
+
+    def _desired_multiplier(mapping: dict[str, dict[int, float]], *, buyer_industry_code: str, year_int: int) -> float:
+        return float(mapping.get(buyer_industry_code, {}).get(year_int, 1.0))
 
     def firms_energy_transition_hook(simulation: Simulation, t: int, year: int, month: int) -> None:
         country = simulation.countries[country_code]
@@ -161,31 +176,49 @@ def create_firms_energy_transition_hook(
             intervention = intervention.astype(float, copy=False)
             firms.states["intermediate_tech_intervention_multipliers"] = intervention
 
-        # Apply current timestep's intervention factor only if we're in an intervention year.
         year_int = int(year)
-        is_intervention_year = year_int in year_to_electricity_multiplier
-        desired_electricity = 1.0
-        desired_oil = 1.0
-        desired_gas = 1.0
-        if is_intervention_year:
-            desired_electricity = float(year_to_electricity_multiplier[year_int])
-            desired_oil = float(year_to_oil_multiplier[year_int])
-            desired_gas = float(year_to_gas_multiplier[year_int])
-
+        # Per-industry: apply multiplier by buyer industry_code, defaulting to 1.0 when missing.
         if electricity_idx is not None and np.any(elec_target_firms_mask):
             intervention[:, electricity_idx] = 1.0
-            if is_intervention_year:
-                intervention[elec_target_firms_mask, electricity_idx] *= desired_electricity
+            for buyer_code in resolved_elec_targets:
+                if buyer_code not in industries:
+                    continue
+                buyer_idx = industries.index(buyer_code)
+                buyer_mask = firm_industry_idx == buyer_idx
+                if not np.any(buyer_mask):
+                    continue
+                desired_electricity = _desired_multiplier(
+                    elec_mult_by_industry, buyer_industry_code=buyer_code, year_int=year_int
+                )
+                intervention[buyer_mask, electricity_idx] *= desired_electricity
 
         if oil_input_indices and np.any(oil_target_firms_mask):
             for idx in oil_input_indices:
                 intervention[:, idx] = 1.0
-                if is_intervention_year:
-                    intervention[oil_target_firms_mask, idx] *= desired_oil
+                for buyer_code in resolved_oil_targets:
+                    if buyer_code not in industries:
+                        continue
+                    buyer_idx = industries.index(buyer_code)
+                    buyer_mask = firm_industry_idx == buyer_idx
+                    if not np.any(buyer_mask):
+                        continue
+                    desired_oil = _desired_multiplier(
+                        oil_mult_by_industry, buyer_industry_code=buyer_code, year_int=year_int
+                    )
+                    intervention[buyer_mask, idx] *= desired_oil
 
         if gas_input_idx is not None and np.any(gas_target_firms_mask):
             intervention[:, gas_input_idx] = 1.0
-            if is_intervention_year:
-                intervention[gas_target_firms_mask, gas_input_idx] *= desired_gas
+            for buyer_code in resolved_gas_targets:
+                if buyer_code not in industries:
+                    continue
+                buyer_idx = industries.index(buyer_code)
+                buyer_mask = firm_industry_idx == buyer_idx
+                if not np.any(buyer_mask):
+                    continue
+                desired_gas = _desired_multiplier(
+                    gas_mult_by_industry, buyer_industry_code=buyer_code, year_int=year_int
+                )
+                intervention[buyer_mask, gas_input_idx] *= desired_gas
 
     return firms_energy_transition_hook
