@@ -1,11 +1,13 @@
+import datetime as dt
 import multiprocessing
 import os
 import traceback
 from pathlib import Path
-import pandas as pd
-import datetime as dt
-from dateutil import relativedelta as rd
+
 import numpy as np
+import pandas as pd
+from dateutil import relativedelta as rd
+from tqdm import tqdm
 
 from macro_data import DataWrapper
 from macro_data.configuration_utils import default_data_configuration
@@ -22,7 +24,10 @@ from macromodel.utils.prehooks import (
     create_hh_consumption_weights_prehook,
     create_targeted_hh_inv_prehook,
 )
-from macromodel.utils.save_firm_timeseries_by_industry import extract_from_simulation, extract_from_simulation_agent
+from macromodel.utils.save_firm_timeseries_by_industry import (
+    extract_from_simulation,
+    extract_from_simulation_agent,
+)
 
 _WORKER_DATA = None
 _WORKER_HOOKS = None
@@ -171,69 +176,62 @@ def model_run_worker(seed):
             [("Global", col) for col in df_global.columns],
             names=["var_level", "var_name"],
         )
-        data.append(df_global)      # add to list for combined df
+        data.append(df_global)  # add to list for combined df
 
         # For each key industry level variable extract firm data
-        for var in [
-            "real_amount_bought_as_capital_goods",
-            "demand",
-            "production",
-            "nominal_amount_sold_in_lcu"
-        ]:  
+        for var in ["real_amount_bought_as_capital_goods", "demand", "production", "nominal_amount_sold_in_lcu"]:
             # Extract data for each variable with multiindex (industry, variable)
             df_var = extract_from_simulation(sim, "GBR", var)
             df_var.columns = pd.MultiIndex.from_tuples(
                 [(ind, var) for ind in df_var.columns],
                 names=["var_level", "var_name"],
             )
-            data.append(df_var)     # add to list for combined df
+            data.append(df_var)  # add to list for combined df
 
         # Extract household consumption industry level data with multiindex (industry, variable)
-        df_hh_cons = extract_from_simulation_agent(sim, "GBR", 'households', 'industry_consumption')
+        df_hh_cons = extract_from_simulation_agent(sim, "GBR", "households", "industry_consumption")
         df_hh_cons.columns = pd.MultiIndex.from_tuples(
-            [(ind, 'ind_hh_cons') for ind in df_hh_cons.columns],
+            [(ind, "ind_hh_cons") for ind in df_hh_cons.columns],
             names=["var_level", "var_name"],
         )
-        data.append(df_hh_cons)     # add to list for combined df
+        data.append(df_hh_cons)  # add to list for combined df
 
         # Extract industry level prices
-        df_inflation = extract_from_simulation_agent(sim, "GBR", 'economy', 'good_prices')
+        df_inflation = extract_from_simulation_agent(sim, "GBR", "economy", "good_prices")
         # Calculate industry level inflation
         df_inflation = df_inflation.div(df_inflation.iloc[0].replace(0, np.nan))
         # Save to dataframe with multindex (industry, variable)
         df_inflation.columns = pd.MultiIndex.from_tuples(
-            [(ind, 'ind_inflation') for ind in df_inflation.columns],
+            [(ind, "ind_inflation") for ind in df_inflation.columns],
             names=["var_level", "var_name"],
         )
-        data.append(df_inflation)       # add to list for combined df
+        data.append(df_inflation)  # add to list for combined df
 
         try:
             # Create an output folder if it does not exist
             industry_sales_C27_D = extract_industry_sales(
-                simulation=sim,
-                country_name="GBR",
-                seller_industry="C27",
-                buyer_industry="D"
+                simulation=sim, country_name="GBR", seller_industry="C27", buyer_industry="D"
             )
             # Save to dataframe with multindex (industry, variable)
             industry_sales_C27_D.columns = pd.MultiIndex.from_tuples(
-                [("Global", 'C27_to_D_sales_LCU')],
+                [("Global", "C27_to_D_sales_LCU")],
                 names=["var_level", "var_name"],
             )
-            data.append(industry_sales_C27_D)       # add to list for combined df
+            data.append(industry_sales_C27_D)  # add to list for combined df
 
         except Exception as e:
             print(f"Warning: Could not extract C27 to D sales: {e}")
 
         # Combine all datasources into one df
-        df = pd.concat(data, axis=1)        
-        
-        # adjust index from integer timestep to datetime 
+        df = pd.concat(data, axis=1)
+
+        # adjust index from integer timestep to datetime
         step = sim.timestep.increment
-        dates = {i: dt.date(sim.initial_year, 1, 1) + rd.relativedelta(months=i*step)
-                 for i in range(_WORKER_T_MAX+1)}
+        dates = {
+            i: dt.date(sim.initial_year, 1, 1) + rd.relativedelta(months=i * step) for i in range(_WORKER_T_MAX + 1)
+        }
         df.index = df.index.map(dates)
-        df.index.name = 'Date'
+        df.index.name = "Date"
 
         csv_path = Path(_WORKER_RESULTS_FOLDER) / f"{_WORKER_EXP_NAME}_exp{seed:03d}_combined_data.csv"
 
@@ -325,4 +323,4 @@ def parallel_run(
         initializer=_worker_init,
         initargs=(ccc_data_path, pkl_path, results_path, firms_subsidy, hh_subsidy, energy_split, t_max),
     ) as pool:
-        pool.map(model_run_worker, range(runs))
+        list(tqdm(pool.imap_unordered(model_run_worker, range(runs)), total=runs))

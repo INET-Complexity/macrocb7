@@ -25,16 +25,13 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-def extract_from_simulation_agent(
-    simulation,
-    country_name: str,
-    agent_name: str,
-    variable_name: str
-):
+
+def extract_from_simulation_agent(simulation, country_name: str, agent_name: str, variable_name: str):
     agent_data = getattr(simulation.countries[country_name], agent_name)
     industries = simulation.countries[country_name].firms.industries
 
     return pd.DataFrame(agent_data.ts.historic(variable_name), columns=industries)
+
 
 def extract_from_simulation(
     simulation,
