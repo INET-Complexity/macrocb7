@@ -149,19 +149,6 @@ def extract_from_simulation(
                 f"Invalid aggregation_method: {aggregation_method}. " f"Must be one of: sum, mean, median, min, max"
             )
 
-    # Create date index
-    try:
-        if hasattr(simulation, "timestep"):
-            # Use simulation timestep if available
-            dates = []
-            current = simulation.timestep.current
-            for i in range(n_timesteps):
-                dates.append(current)
-            if len(dates) == n_timesteps:
-                aggregated_df.index = pd.Index(dates, name="Date")
-    except Exception:
-        pass
-
     if output_path is not None:
         output_path = Path(output_path)
         output_path.parent.mkdir(parents=True, exist_ok=True)
