@@ -31,6 +31,7 @@ INDUSTRY_VARS = [
     "demand",
     "production",
     "nominal_amount_sold_in_lcu",
+    "price",
 ]
 
 SIM_START_QUARTER = "2014Q1"
