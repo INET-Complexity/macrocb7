@@ -41,6 +41,149 @@ cb_names = lambda date: (
     )
 )
 
+INDUSTRIES = {
+    'A01':'Agriculture',
+    'A03':'Fishing',
+    'B05':'Coal',
+    'B07':'Meatal Ore',
+    'B09':'Mining Support',
+    'C10T12':'Food',
+    'C13T15':'Textiles',
+    'C16':'Wood',
+    'C17':'Paper',
+    'C19':'Petroleum',
+    'C20':'Chemicals',
+    'C21':'Pharmaceutical',
+    'C22':'Plastic',
+    'C23':'Minerals',
+    'C24':'Metals Basic',
+    'C25':'Metals Fab.',
+    'C26':'Electronics',
+    'C27':'Electricals',
+    'C28':'Machinery',
+    'C29':'Vehicles',
+    'C30':'Transport',
+    'C31T33':'Furniture',
+    'D':'Electricity & Gas',
+    'E':'Water & Waste',
+    'F':'Construction',
+    'G':'Retail',
+    'H49':'Transp. Land',
+    'H50':'Transp. Water',
+    'H51':'Transp. Air',
+    'H52':'Warehousing',
+    'H53':'Postal',
+    'I':'Hospitality',
+    'J58T60':'Publishing',
+    'J61':'Telecomms',
+    'J62':'IT',
+    'K':'Finance',
+    'L':'Real Estate',
+    'M':'Professional',
+    'N':'Admin',
+    'O':'Public & Defence',
+    'P':'Education',
+    'Q':'Medicine & Social',
+    'R_S':'Entertainment'
+
+}
+
+VAR_PREFIX = {
+    "GDP": "£",
+    # 'Employment Rate',
+    "Unemployment Rate": "",
+    # 'Inequality (Gini)',
+    "Imports": "£",
+    "Exports": "£",
+    # 'PPI',
+    "CPI": "",
+    # 'CFPI',
+    "Sales": "£",
+    "Production": "£",
+    # 'Taxes Paid on Production',
+    # 'Used Input Costs',
+    # 'Bought Input Costs',
+    # 'Operating Surplus',
+    # 'Wages',
+    # 'Inventory Changes',
+    "Profits": "£",
+    "Capital Bought": "£",
+    "Household Consumption": "£",
+    # 'Government Consumption',
+    # 'Taxes on Products',
+    "Gross Output": "£",
+    # "Consumption Expansion Loan Debt": "£",
+    # 'Mortgage Debt',
+    # 'Central Bank Policy Rate',
+    "Government Debt": "£",
+    "Government Revenue": "£",
+    "Government Deficit": "£",
+    "Household Income": "£",
+    "Household Investment": "£",
+    # 'HH Consumption',
+    "Household Debt Total": "£",
+    "Household Wealth Total": "£",
+    # 'HH Wealth: Property',
+    "Household Real Assets": "£",
+    "Household Savings": "£",
+    "C27_to_D_sales_LCU": "£",
+    "real_amount_bought_as_capital_goods": "£",
+    "demand": "£",
+    "production": "£",
+    "nominal_amount_sold_in_lcu": "£",
+    "inflation": "",
+    "prices": "£",
+    "ind_hh_cons": "£",
+}
+
+VAR_SUFFIX = {
+    "GDP": "B",
+    # 'Employment Rate',
+    "Unemployment Rate": "",
+    # 'Inequality (Gini)',
+    "Imports": "B",
+    "Exports": "B",
+    # 'PPI',
+    "CPI": "%",
+    # 'CFPI',
+    "Sales": "B",
+    "Production": "B",
+    # 'Taxes Paid on Production',
+    # 'Used Input Costs',
+    # 'Bought Input Costs',
+    # 'Operating Surplus',
+    # 'Wages',
+    # 'Inventory Changes',
+    "Profits": "B",
+    "Capital Bought": "B",
+    "Household Consumption": "B",
+    # 'Government Consumption',
+    # 'Taxes on Products',
+    "Gross Output": "B",
+    # "Consumption Expansion Loan Debt": "£",
+    # 'Mortgage Debt',
+    # 'Central Bank Policy Rate',
+    "Government Debt": "B",
+    "Government Revenue": "B",
+    "Government Deficit": "B",
+    "Household Income": "B",
+    "Household Investment": "B",
+    # 'HH Consumption',
+    "Household Debt Total": "B",
+    "Household Wealth Total": "B",
+    # 'HH Wealth: Property',
+    "Household Real Assets": "B",
+    "Household Savings": "B",
+    "C27_to_D_sales_LCU": "M",
+    "real_amount_bought_as_capital_goods": "M",
+    "demand": "B",
+    "production": "B",
+    "nominal_amount_sold_in_lcu": "B",
+    "inflation": "%",
+    "prices": "",
+    "ind_hh_cons": "B",
+}
+
 COL_RELATIVE_FUNCTION_MAPPING = {
     "GDP": rate_difference,
     # 'Employment Rate',
@@ -65,7 +208,7 @@ COL_RELATIVE_FUNCTION_MAPPING = {
     # 'Government Consumption',
     # 'Taxes on Products',
     "Gross Output": rate_difference,
-    "Consumption Expansion Loan Debt": rate_difference,
+    # "Consumption Expansion Loan Debt": rate_difference,
     # 'Mortgage Debt',
     # 'Central Bank Policy Rate',
     "Government Debt": rate_difference,
@@ -112,16 +255,8 @@ READABLE_SCENARIOS = {
 
 def relative_str(var_name):
     agg_func = inspect.getsource(COL_RELATIVE_FUNCTION_MAPPING[var_name])
-    rel_str = "difference from Baseline" if agg_func.startswith("absolute") else "% change from Baseline"
+    rel_str = f"difference from Baseline ({VAR_PREFIX[var_name]}{VAR_SUFFIX[var_name]})" if agg_func.startswith("absolute") else "% change from Baseline"
     return rel_str
-
-def relative_fmt(var_name, relative):
-    if relative:
-        agg_func = inspect.getsource(COL_RELATIVE_FUNCTION_MAPPING[var_name])
-        rel_fmt = '%.1f' if agg_func.startswith("absolute") else '%.1f%%'
-        return rel_fmt
-    else:
-        return '%.1f'
 
 
 SCENARIO_COLOURS = {
@@ -400,12 +535,16 @@ def plot_line(
 
     if relative:
         # add readable description of shock relative to baseline
-        rel_str = relative_str(var_name)
-        var_str += f" ({rel_str})"
+        rel_str = relative_str('prices')
+        y_axis = var_str + f" ({rel_str})"
+        var_str += ' relative to Baseline'
+    else:
+        y_axis = var_str + f" ({VAR_PREFIX['prices']}{VAR_SUFFIX['prices']})"
+
 
     title = f"{var_str}\n{scenario_name}"
 
-    g.set(xlim=(dt.datetime(2014, 1, 1), dt.datetime(2051, 1, 1)), xlabel="Date", ylabel=var_str, title=title)
+    g.set(xlim=(dt.datetime(2014, 1, 1), dt.datetime(2051, 1, 1)), xlabel="Date", ylabel=y_axis, title=title)
 
     fig.savefig(results_path / f"{var_name}.png")
     plt.close()
@@ -440,6 +579,7 @@ def plot_price_lines(
         col_level=0,
     # Reindex & drop differentiating 'Seed' for seaborn estimator func
     ).reset_index().drop('Seed', axis=1)
+    scenario_data['Industry'] = scenario_data['Industry'].replace(INDUSTRIES)
 
     if confidence_intervals==None:
         confidence_intervals = [25, 75]
@@ -467,8 +607,8 @@ def plot_price_lines(
         x="Time",
         y="value",
         hue="Industry",
-        palette=sns.color_palette(['blue','black','green']),
-        hue_order=['B05','C19', 'D'],
+        palette=sns.color_palette(['black','blue','green']),
+        hue_order=['Coal','Petroleum', 'Electricity & Gas'],
         errorbar=seaborn_ci,
         estimator=central_line,
         ax=ax,
@@ -507,11 +647,14 @@ def plot_price_lines(
     if relative:
         # add readable description of shock relative to baseline
         rel_str = relative_str('prices')
-        var_str += f" ({rel_str})"
+        y_axis = var_str + f" ({rel_str})"
+        var_str += ' relative to Baseline'
+    else:
+        y_axis = var_str + f" ({VAR_PREFIX['prices']}{VAR_SUFFIX['prices']})"
 
     title = f"{var_str}\n{scenario_name}"
 
-    g.set(xlim=(dt.datetime(2014, 1, 1), dt.datetime(2051, 1, 1)), xlabel="Date", ylabel=var_str, title=title)
+    g.set(xlim=(dt.datetime(2014, 1, 1), dt.datetime(2051, 1, 1)), xlabel="Date", ylabel=y_axis, title=title)
 
     fig.savefig(results_path / "B05_C19_D_prices.png")
     plt.close()
@@ -576,17 +719,31 @@ def plot_comparison_bar(
         ax=ax,
     )
 
-    for container in g.containers:
-        g.bar_label(container, fmt=relative_fmt(var_name, relative=True), fontsize=10, label_type='center')
+    ax.axhline(0.0, color="0.4", linewidth=0.9, zorder=1)
+    scale = 1e-6 if VAR_SUFFIX[var_name]=='M' else 1e-9 if VAR_SUFFIX[var_name]=='B' else 1
+    fmt = '%.1f%%'
+    for c in g.containers:
+        for i, r in enumerate(c):
+            val = c.datavalues[i]
+            if np.isnan(val):
+                continue
+            display_val = val * scale
+            label = VAR_PREFIX[var_name] + (fmt % display_val) + VAR_SUFFIX[var_name]
+            y_offset = 5 if val >= 0 else -5
+            va = "bottom" if val >= 0 else "top"
+            ax.annotate(label, (r.get_center()[0], 0), (0, y_offset),
+                        textcoords="offset points", va=va, ha="center",
+                        fontsize=10, color="white")
 
     # Create labels
     var_str = READABLE_GLOBAL_VARIABLES(var_name)  # readable variable info
-    var_str += f" ({relative_str(var_name)})"  # readable description of shock relative to baseline
+    var_str += ' relative to Baseline'
+    y_axis = var_str + f" ({relative_str(var_name)})"
 
     # Create title from readable strings
     title = f"{var_str}\nComparison of Scenarios at each Carbon Budget Period"
 
-    g.set(xlabel="Carbon Budget Period", ylabel=var_str, title=title)
+    g.set(xlabel="Carbon Budget Period", ylabel=y_axis, title=title)
 
     fig.savefig(results_path / f"{var_name}.png")
     plt.close()
@@ -618,6 +775,7 @@ def plot_cb7_industry_bar(
         .reset_index()
         .drop("Seed", axis=1)
     )
+    seaborn_data['Industry']=seaborn_data['Industry'].replace(INDUSTRIES)
 
     if confidence_intervals==None:
         confidence_intervals = [25, 75]
@@ -634,6 +792,7 @@ def plot_cb7_industry_bar(
         .abs()
         .sort_values(ascending=False)  # sort by meadian CB7 values
         .index  # get industry codes
+        .map(INDUSTRIES)
     )
 
     if n_industries:
@@ -653,8 +812,25 @@ def plot_cb7_industry_bar(
         ax=ax,
     )
 
-    for container in g.containers:
-        g.bar_label(container, fmt=relative_fmt(var_name, relative), fontsize=10, label_type='center')
+    ax.axhline(0.0, color="0.4", linewidth=0.9, zorder=1)
+
+    if relative:
+        label_func = lambda v: ('%.1f%%' % v)
+    else:
+        scale = 1e-6 if VAR_SUFFIX[var_name]=='M' else 1e-9 if VAR_SUFFIX[var_name]=='B' else 1
+        label_func = lambda v: VAR_PREFIX[var_name] + ('%.1f' % (v*scale)) + VAR_SUFFIX[var_name]
+    
+    for c in g.containers:
+        for i, r in enumerate(c):
+            val = c.datavalues[i]
+            if np.isnan(val):
+                continue
+            label = label_func(val)
+            y_offset = 5 if val >= 0 else -5
+            va = "bottom" if val >= 0 else "top"
+            ax.annotate(label, (r.get_center()[0], 0), (0, y_offset),
+                        textcoords="offset points", va=va, ha="center",
+                        fontsize=10, color="white")
 
     # Create labels
     var_str = f"{READABLE_INDUSTRY_VARIABLES[var_name]}"  # readable variable info
@@ -662,14 +838,20 @@ def plot_cb7_industry_bar(
     if relative:
         # add readable description of shock relative to baseline
         rel_str = relative_str(var_name)
-        var_str += f" ({rel_str})"
+        y_axis = var_str + f" ({rel_str})"
+        var_str += ' relative to Baseline'
+    else:
+        y_axis = var_str + f" ({VAR_PREFIX[var_name]}{VAR_SUFFIX[var_name]})"
 
     ind_str = "industries" if n_industries is None else f"top {n_industries} industries"
     # Create title
     title = f"{var_str}\nCB7 period average, across {ind_str} for {scenario_name}"
 
-    g.set(xlabel="Industry Code", ylabel=var_str, title=title)
+    g.set(xlabel="Industry", ylabel=y_axis, title=title)
+    ax.tick_params(axis='x', rotation=45)
+    plt.setp(ax.get_xticklabels(), ha='right')
 
+    fig.tight_layout()
     fig.savefig(results_path / f"{var_name}.png")
     plt.close()
 
