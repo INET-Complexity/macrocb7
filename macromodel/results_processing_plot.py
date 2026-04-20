@@ -304,7 +304,7 @@ def plot_line(
     var_name: str,
     relative: bool = False,
     central_line: str = "median",
-    confidence_intervals: list = [10, 25, 75, 90],
+    confidence_intervals: list|None = None,
 ):
     """
     Produce & Save Line chart of single scenario (absolute/relative to baseline)
@@ -325,8 +325,10 @@ def plot_line(
     scenario_data.columns = pd.Index(["variable"])
 
     # Reindex & drop differentiating 'Seed' for seaborn estimator func
-    seaborn_data = scenario_data.copy()
-    seaborn_data = seaborn_data.reset_index().drop("Seed", axis=1)
+    seaborn_data = scenario_data.copy().drop("Seed", axis=1)
+
+    if confidence_intervals==None:
+        confidence_intervals = [25,75]
 
     # define seaborn errorbars method
     seaborn_ci = ("pi", max(confidence_intervals) - min(confidence_intervals))
@@ -339,9 +341,8 @@ def plot_line(
         # calculate upper and lower quantiles for manual CIs from raw data
         ci_data = (
             scenario_data.copy()
-            .reset_index()
-            .groupby("Time")["variable"]
-            .agg([(f"q{i}", lambda x: x.quantile(i / 100)) for i in manual_ci])
+            .groupby("Time")["value"]
+            .agg([(f"q{i}", lambda x, _i=i: x.quantile(_i / 100)) for i in manual_ci])
         )
 
     fig, ax = plt.subplots(figsize=(12, 5))
@@ -511,6 +512,7 @@ def plot_comparison_bar(
     scenarios_data: dict[str, pd.DataFrame],
     var_name: str,
     central_line="median",
+    confidence_intervals:list|None = None,
 ):
     """
     Plot & save bar chart of all scenarios (relative to baseline) side by side for CB5, CB6, CB7 periods
@@ -534,6 +536,12 @@ def plot_comparison_bar(
     # Reindex & drop differentiating 'Seed' for seaborn estimator func
     seaborn_data = scenarios_data.reset_index().drop("Seed", axis=1)
 
+    if confidence_intervals==None:
+        confidence_intervals = [25,75]
+
+    # define seaborn errorbars method
+    seaborn_ci = ("pi", max(confidence_intervals) - min(confidence_intervals))
+
     # Create colour variables from scenario colours
     hue_order = sorted(seaborn_data["Scenario"].unique(), reverse=True)
     palette = sns.color_palette([SCENARIO_COLOURS[scenario] for scenario in hue_order])
@@ -548,7 +556,7 @@ def plot_comparison_bar(
         hue="Scenario",
         hue_order=hue_order,
         palette=palette,
-        errorbar=("pi", 80),
+        errorbar=seaborn_ci,
         estimator=central_line,
         ax=ax,
     )
@@ -573,6 +581,7 @@ def plot_cb7_industry_bar(
     var_name: str,
     relative: bool = True,
     central_line="median",
+    confidence_intervals:list|None = None,
     n_industries=10,
 ):
     # filter by variable name and CB7
@@ -591,6 +600,12 @@ def plot_cb7_industry_bar(
         .reset_index()
         .drop("Seed", axis=1)
     )
+
+    if confidence_intervals==None:
+        confidence_intervals = [25, 75]
+        
+    # define seaborn errorbars method
+    seaborn_ci = ("pi", max(confidence_intervals) - min(confidence_intervals))
 
     fig, ax = plt.subplots(figsize=(12, 5))
 
@@ -614,7 +629,7 @@ def plot_cb7_industry_bar(
         x="Industry",
         y="value",
         color=SCENARIO_COLOURS[scenario_name],
-        errorbar=("pi", 80),
+        errorbar=seaborn_ci,
         order=ordered_industries,
         estimator=central_line,
         ax=ax,
@@ -639,7 +654,10 @@ def plot_cb7_industry_bar(
 
 
 def all_line_plots(
-    scenario_plots_folder: Path, scenarios_data: dict[str, pd.DataFrame], scenario_name: str, relative: bool
+    scenario_plots_folder: Path, 
+    scenarios_data: dict[str, pd.DataFrame], 
+    scenario_name: str, relative: bool,
+    confidence_intervals:list|None = None,
 ):
     if scenario_name not in scenarios_data:
         return
@@ -652,11 +670,15 @@ def all_line_plots(
             scenario_name=READABLE_SCENARIOS[scenario_name],
             var_name=var_name,
             relative=relative,
+            confidence_intervals=confidence_intervals,
         )
 
 
 def all_industry_bar_plots(
-    scenario_plots_folder: Path, scenarios_data: dict[str, pd.DataFrame], scenario_name: str, relative: bool
+    scenario_plots_folder: Path, 
+    scenarios_data: dict[str, pd.DataFrame], 
+    scenario_name: str, relative: bool,
+    confidence_intervals:list|None = None,
 ):
     if scenario_name not in scenarios_data:
         return
@@ -669,6 +691,7 @@ def all_industry_bar_plots(
             scenario_name=READABLE_SCENARIOS[scenario_name],
             var_name=var_name,
             relative=relative,
+            confidence_intervals=confidence_intervals,
         )
 
 
