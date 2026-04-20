@@ -577,7 +577,7 @@ def plot_comparison_bar(
     )
 
     for container in g.containers:
-        g.bar_label(container, fmt=relative_fmt(var_name, relative=True), fontsize=10)
+        g.bar_label(container, fmt=relative_fmt(var_name, relative=True), fontsize=10, label_type='center')
 
     # Create labels
     var_str = READABLE_GLOBAL_VARIABLES(var_name)  # readable variable info
@@ -654,7 +654,7 @@ def plot_cb7_industry_bar(
     )
 
     for container in g.containers:
-        g.bar_label(container, fmt=relative_fmt(var_name, relative), fontsize=10)
+        g.bar_label(container, fmt=relative_fmt(var_name, relative), fontsize=10, label_type='center')
 
     # Create labels
     var_str = f"{READABLE_INDUSTRY_VARIABLES[var_name]}"  # readable variable info
