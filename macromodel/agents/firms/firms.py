@@ -1317,9 +1317,7 @@ class Firms(Agent):
         banned_codes = self.states.get("ban_increasing_intermediate_inputs_by_code")
         if banned_codes:
             banned_codes = [str(c) for c in banned_codes]
-            banned_indices = [
-                self.industries.index(code) for code in banned_codes if code in self.industries
-            ]
+            banned_indices = [self.industries.index(code) for code in banned_codes if code in self.industries]
             if banned_indices:
                 prev_used = self.ts.current("used_intermediate_inputs")
                 curr_target = self.ts.dicts["target_intermediate_inputs"][-1]
