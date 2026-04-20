@@ -118,30 +118,17 @@ def create_firms_energy_transition_hook(
         industries = firms.industries
 
         # The simulation typically advances quarterly (months 1, 4, 7, 10).
-        #
-        # Empirically, changing intermediate coefficients right at Q1 can create a one-quarter
-        # "stock adjustment" dip that shows up in Q2 (because intermediate input stocks were
-        # accumulated under the previous coefficients). To avoid this artifact, we preload
-        # next year's intervention multipliers at Q4 (month 10), so firms have one quarter
-        # to adjust stocks before the year starts.
-        #
-        # - At Q1 (month 1): apply the current year's schedule (covers simulation start).
-        # - At Q4 (month 10): apply the *next* year's schedule (preload).
-        # - Otherwise: no-op.
+        # We update intervention matrices only on quarter starts.
         month_int = int(month)
-        year_int = int(year)
-        if month_int == 10:
-            effective_year = year_int + 1
-        elif month_int == 1:
-            effective_year = year_int
-        else:
+        if month_int not in (1, 4, 7, 10):
             return
 
         resolved_elec_targets = target_industries_electricity
         resolved_oil_targets = target_industries_oil if target_industries_oil is not None else []
         resolved_gas_targets = target_industries_gas if target_industries_gas is not None else []
 
-        year_int = effective_year
+        year_int = int(year)
+        planning_year_int = year_int + 1 if month_int == 10 else year_int
 
         # Define the electricity, oil, and gas producers
         electricity_idx = industries.index(electricity_sector_code) if electricity_sector_code in industries else None
@@ -163,104 +150,87 @@ def create_firms_energy_transition_hook(
         if not elec_target_indices and not oil_target_indices and not gas_target_indices:
             return
 
-        intervention = firms.states.get("intermediate_tech_intervention_multipliers")
         n_firms = len(firms.states["Industry"])
         n_industries = len(industries)
-        # Ensure the intervention multipliers matrix exists in a correct shape.
-        if intervention is None or intervention.shape != (n_firms, n_industries):
-            intervention = np.ones((n_firms, n_industries), dtype=float)
-            firms.states["intermediate_tech_intervention_multipliers"] = intervention
-        elif not np.issubdtype(intervention.dtype, np.floating):
-            intervention = intervention.astype(float, copy=False)
-            firms.states["intermediate_tech_intervention_multipliers"] = intervention
-
-        # Outside intervention years: explicitly neutralize the energy columns we own,
-        # so multipliers from a previous intervention year can't leak forward.
-        if year_int not in years_in_csv:
-            for idx in touched_input_indices:
-                intervention[:, idx] = 1.0
-            return
-
         firm_industry_idx = firms.states["Industry"]
-        if elec_target_indices:
-            elec_target_firms_mask = np.isin(
-                firm_industry_idx, np.array(elec_target_indices, dtype=firm_industry_idx.dtype)
+
+        def _ensure_matrix(state_key: str) -> np.ndarray:
+            mat = firms.states.get(state_key)
+            if mat is None or mat.shape != (n_firms, n_industries):
+                mat = np.ones((n_firms, n_industries), dtype=float)
+                firms.states[state_key] = mat
+            elif not np.issubdtype(mat.dtype, np.floating):
+                mat = mat.astype(float, copy=False)
+                firms.states[state_key] = mat
+            return mat
+
+        def _apply_for_year(mat: np.ndarray, apply_year: int) -> None:
+            # Start from neutral on the energy columns we own each call.
+            for idx in touched_input_indices:
+                mat[:, idx] = 1.0
+
+            if apply_year not in years_in_csv:
+                return
+
+            # Masks: which firms are in target buyer industries?
+            elec_target_firms_mask = (
+                np.isin(firm_industry_idx, np.array(elec_target_indices, dtype=firm_industry_idx.dtype))
+                if elec_target_indices
+                else np.zeros_like(firm_industry_idx, dtype=bool)
             )
-        else:
-            elec_target_firms_mask = np.zeros_like(firm_industry_idx, dtype=bool)
-
-        if oil_target_indices:
-            oil_target_firms_mask = np.isin(
-                firm_industry_idx, np.array(oil_target_indices, dtype=firm_industry_idx.dtype)
+            oil_target_firms_mask = (
+                np.isin(firm_industry_idx, np.array(oil_target_indices, dtype=firm_industry_idx.dtype))
+                if oil_target_indices
+                else np.zeros_like(firm_industry_idx, dtype=bool)
             )
-        else:
-            oil_target_firms_mask = np.zeros_like(firm_industry_idx, dtype=bool)
-
-        if gas_target_indices:
-            gas_target_firms_mask = np.isin(
-                firm_industry_idx, np.array(gas_target_indices, dtype=firm_industry_idx.dtype)
+            gas_target_firms_mask = (
+                np.isin(firm_industry_idx, np.array(gas_target_indices, dtype=firm_industry_idx.dtype))
+                if gas_target_indices
+                else np.zeros_like(firm_industry_idx, dtype=bool)
             )
-        else:
-            gas_target_firms_mask = np.zeros_like(firm_industry_idx, dtype=bool)
 
-        if (
-            not np.any(elec_target_firms_mask)
-            and not np.any(oil_target_firms_mask)
-            and not np.any(gas_target_firms_mask)
-        ):
-            return
+            if (
+                not np.any(elec_target_firms_mask)
+                and not np.any(oil_target_firms_mask)
+                and not np.any(gas_target_firms_mask)
+            ):
+                return
 
-        # Intervention year: start from neutral on the energy columns we own each call,
-        # then layer in the intended multipliers. This prevents stale quarter-to-quarter values.
-        # Additionally, rescale *current intermediate input stocks* to avoid a one-quarter
-        # "adjustment dip" when coefficients change discretely. Coefficients enter the
-        # limiting-input calculation multiplicatively, so we keep stock × multiplier
-        # approximately invariant at the moment of the policy change:
-        #
-        #   stock_new * mult_new = stock_old * mult_old  =>  stock_new = stock_old * (mult_old / mult_new)
-        #
-        # This avoids creating an artificial within-year seasonal pattern purely from
-        # the timing of the hook, while still changing the effective coefficients for
-        # subsequent targeting and buying decisions.
-        current_stock = firms.ts.current("intermediate_inputs_stock")
-        for idx in touched_input_indices:
-            old_mult = intervention[:, idx].copy()
-            intervention[:, idx] = 1.0
-            # Apply the neutralisation consistently to stocks too (no change implied).
-            # (old_mult / 1.0) leaves stock unchanged.
-            if current_stock is not None:
-                current_stock[:, idx] *= old_mult  # old_mult / 1.0
+            if electricity_idx is not None and np.any(elec_target_firms_mask):
+                vec = _vector_for_year(elec_yearly, year_int=apply_year, industries_list=industries)
+                if resolved_elec_targets:
+                    target_mask = np.isin(
+                        np.array(industries, dtype=object), np.array(resolved_elec_targets, dtype=object)
+                    )
+                    vec = np.where(target_mask, vec, 1.0)
+                mat[:, electricity_idx] = vec[firm_industry_idx]
 
-        # Apply multipliers during intervention years (explicitly present in CSV).
-        if electricity_idx is not None and np.any(elec_target_firms_mask):
-            vec = _vector_for_year(elec_yearly, year_int=year_int, industries_list=industries)
-            if resolved_elec_targets:
-                target_mask = np.isin(np.array(industries, dtype=object), np.array(resolved_elec_targets, dtype=object))
-                vec = np.where(target_mask, vec, 1.0)
-            new_mult = vec[firm_industry_idx]
-            if current_stock is not None:
-                current_stock[:, electricity_idx] /= new_mult
-            intervention[:, electricity_idx] = new_mult
+            if oil_input_indices and np.any(oil_target_firms_mask):
+                vec = _vector_for_year(oil_yearly, year_int=apply_year, industries_list=industries)
+                if resolved_oil_targets:
+                    target_mask = np.isin(
+                        np.array(industries, dtype=object), np.array(resolved_oil_targets, dtype=object)
+                    )
+                    vec = np.where(target_mask, vec, 1.0)
+                for idx in oil_input_indices:
+                    mat[:, idx] = vec[firm_industry_idx]
 
-        if oil_input_indices and np.any(oil_target_firms_mask):
-            vec = _vector_for_year(oil_yearly, year_int=year_int, industries_list=industries)
-            if resolved_oil_targets:
-                target_mask = np.isin(np.array(industries, dtype=object), np.array(resolved_oil_targets, dtype=object))
-                vec = np.where(target_mask, vec, 1.0)
-            for idx in oil_input_indices:
-                new_mult = vec[firm_industry_idx]
-                if current_stock is not None:
-                    current_stock[:, idx] /= new_mult
-                intervention[:, idx] = new_mult
+            if gas_input_idx is not None and np.any(gas_target_firms_mask):
+                vec = _vector_for_year(gas_yearly, year_int=apply_year, industries_list=industries)
+                if resolved_gas_targets:
+                    target_mask = np.isin(
+                        np.array(industries, dtype=object), np.array(resolved_gas_targets, dtype=object)
+                    )
+                    vec = np.where(target_mask, vec, 1.0)
+                mat[:, gas_input_idx] = vec[firm_industry_idx]
 
-        if gas_input_idx is not None and np.any(gas_target_firms_mask):
-            vec = _vector_for_year(gas_yearly, year_int=year_int, industries_list=industries)
-            if resolved_gas_targets:
-                target_mask = np.isin(np.array(industries, dtype=object), np.array(resolved_gas_targets, dtype=object))
-                vec = np.where(target_mask, vec, 1.0)
-            new_mult = vec[firm_industry_idx]
-            if current_stock is not None:
-                current_stock[:, gas_input_idx] /= new_mult
-            intervention[:, gas_input_idx] = new_mult
+        # "Current" intervention layer: used for current-period feasibility/production.
+        current_mat = _ensure_matrix("intermediate_tech_intervention_multipliers")
+        _apply_for_year(current_mat, year_int)
+
+        # "Planning" intervention layer: used to plan intermediate input purchases.
+        # At Q4 (month 10) we look ahead one year so firms can adjust stocks in advance.
+        planning_mat = _ensure_matrix("intermediate_tech_intervention_multipliers_planning")
+        _apply_for_year(planning_mat, planning_year_int)
 
     return firms_energy_transition_hook
