@@ -99,10 +99,10 @@ def ccc_hooks(
 
     firms_energy_hook = create_firms_energy_transition_hook(
         country_code,
-        csv_path=f"{ccc_data_path}/firms_energy_linear_transition.csv",
+        csv_path=f"{ccc_data_path}/firms_energy_linear_transition_v1.csv",
         target_industries_electricity=target_industries_elec_oil,
         target_industries_oil=target_industries_elec_oil,
-        target_industries_gas=["D"],
+        target_industries_gas=target_industries_elec_oil,
     )
 
     households_CAPEX_hook = create_targeted_hh_inv_prehook(country_code, hh_subsidy, households_CAPEX)
