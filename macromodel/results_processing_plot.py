@@ -236,8 +236,9 @@ def relative_runs(
         shock = shocks[run].apply(pd.to_numeric, errors="coerce").astype(float)
 
         # Must have matching indices - Time 2014-2050
-        if any(baseline.index != shock.index):
+        if not baseline.index.equals(shock.index):
             raise ValueError("Mismatching Indices")
+
 
         columns_to_plot = set(col_mapping.keys())
         baseline_cols = set(baseline.columns.get_level_values(level=1))
@@ -330,7 +331,8 @@ def plot_line(
 
     # filter data to relevant variable & rename (var_level, var_name) = 'variable'
     scenario_data = scenario_data.loc[:, [pd.IndexSlice["Global", var_name]]]
-    scenario_data.columns = pd.Index(["variable"])
+    scenario_data.columns = pd.Index(["value"])
+    scenario_data = scenario_data.reset_index()
 
     # Reindex & drop differentiating 'Seed' for seaborn estimator func
     seaborn_data = scenario_data.copy().drop("Seed", axis=1)
@@ -359,7 +361,7 @@ def plot_line(
     g = sns.lineplot(
         data=seaborn_data,
         x="Time",
-        y="variable",
+        y="value",
         color=SCENARIO_COLOURS[scenario_name],
         errorbar=seaborn_ci,
         estimator=central_line,
@@ -537,9 +539,9 @@ def plot_comparison_bar(
         [*scenarios_data.values()],
         keys=[READABLE_SCENARIOS[s] for s in scenarios_data.keys()],
         names=["Scenario", "Seed", "Carbon Budget Period"],
-        # filter data by variable & rename (var_level, var_name)='variable'
+    # filter data by variable & rename (var_level, var_name)='value'
     ).loc[:, [pd.IndexSlice["Global", var_name]]]
-    scenarios_data.columns = pd.Index(["variable"])
+    scenarios_data.columns = pd.Index(["value"])
 
     # Reindex & drop differentiating 'Seed' for seaborn estimator func
     seaborn_data = scenarios_data.reset_index().drop("Seed", axis=1)
@@ -565,7 +567,7 @@ def plot_comparison_bar(
     g = sns.barplot(
         seaborn_data,
         x="Carbon Budget Period",
-        y="variable",
+        y="value",
         hue="Scenario",
         hue_order=hue_order,
         palette=palette,
