@@ -35,13 +35,15 @@ def create_firms_energy_transition_hook(
             (e.g. ["C25", "C26", "C27"]).
         target_industries_oil: List of industry codes to apply the oil multiplier to.
         target_industries_gas: List of industry codes to apply the gas multiplier to.
-        electricity_sector_code: Industry code representing electricity inputs. Defaults to "D".
+        electricity_sector_code: Industry codes representing electricity inputs. Defaults to "D".
         oil_sector_codes: Industry codes representing oil-related inputs. Defaults to ("C19",).
-        gas_sector_code: Industry code representing gas inputs. Defaults to "B05".
+        gas_sector_code: Industry codes representing gas inputs. Defaults to "B05".
     """
     # Read in the csv file.
     path = Path(csv_path)
     df = pd.read_csv(path)
+
+    # Check for required columns
     required = ["industry_code", "year", "electricity_multiplier", "oil_multiplier", "gas_multiplier"]
     missing = [c for c in required if c not in df.columns]
     if missing:
@@ -50,66 +52,37 @@ def create_firms_energy_transition_hook(
             f"{missing}. Found columns: {list(df.columns)}"
         )
 
-    # If the simulation year isn't explicitly present in the CSV, this hook should no-op.
-    years_in_csv: set[int] = {int(y) for y in df["year"].dropna().unique()}
+    # Normalise types
+    df = df.copy()
+    df["industry_code"] = df["industry_code"].astype(str)
+    df["year"] = df["year"].astype(int)
 
-    # Per-industry: industry_code -> (year -> multiplier)
-    elec_mult_by_industry: dict[str, dict[int, float]] = {}
-    oil_mult_by_industry: dict[str, dict[int, float]] = {}
-    gas_mult_by_industry: dict[str, dict[int, float]] = {}
+    # Avoid zero multipliers (hard zeros can cause degenerate behavior downstream)
+    eps = 1e-5
+    for col in ["electricity_multiplier", "oil_multiplier", "gas_multiplier"]:
+        df[col] = df[col].astype(float)
+        df.loc[df[col] == 0.0, col] = eps
 
-    df_sorted = df.sort_values(["industry_code", "year"])
-    for industry_code, grp in df_sorted.groupby("industry_code", sort=False):
-        ind = str(industry_code)
-        year_to_elec: dict[int, float] = {}
-        year_to_oil: dict[int, float] = {}
-        year_to_gas: dict[int, float] = {}
+    # Find the years in the CSV file
+    years_in_csv: set[int] = set(df["year"].unique().tolist())
 
-        for _, row in grp.iterrows():
-            y = int(row["year"])
-            elec = float(row["electricity_multiplier"])
-            oil = float(row["oil_multiplier"])
-            gas = float(row["gas_multiplier"])
-
-            if elec == 0.0:
-                elec = 0.0001
-            if oil == 0.0:
-                oil = 0.0001
-            if gas == 0.0:
-                gas = 0.0001
-
-            year_to_elec[y] = elec
-            year_to_oil[y] = oil
-            year_to_gas[y] = gas
-
-        elec_mult_by_industry[ind] = year_to_elec
-        oil_mult_by_industry[ind] = year_to_oil
-        gas_mult_by_industry[ind] = year_to_gas
-
-    def _make_yearly_matrix(mapping: dict[str, dict[int, float]]) -> pd.DataFrame:
-        """Build a (year x industry_code) matrix of multipliers, indexed by year."""
-        if not mapping:
-            return pd.DataFrame(dtype=float)
-        wide = pd.DataFrame.from_dict(mapping, orient="columns")
-        if wide.empty:
-            return wide
+    # Build (year x industry_code) matrices
+    def _yearly_matrix(value_col: str) -> pd.DataFrame:
+        wide = df.pivot(index="year", columns="industry_code", values=value_col)
         wide.index = wide.index.astype(int)
         wide.index.name = "year"
         return wide.sort_index()
 
-    elec_yearly = _make_yearly_matrix(elec_mult_by_industry)
-    oil_yearly = _make_yearly_matrix(oil_mult_by_industry)
-    gas_yearly = _make_yearly_matrix(gas_mult_by_industry)
+    elec_yearly = _yearly_matrix("electricity_multiplier")
+    oil_yearly = _yearly_matrix("oil_multiplier")
+    gas_yearly = _yearly_matrix("gas_multiplier")
 
+    # Return a NumPy vector of multipliers for the intervention year
     def _vector_for_year(yearly: pd.DataFrame, *, year_int: int, industries_list: list[str]) -> np.ndarray:
-        """Get a multiplier vector for a specific intervention year.
-
-        This hook only applies during intervention years (explicitly listed in the CSV),
-        so this function assumes the year exists; missing values default to 1.0.
-        """
         if yearly.empty:
-            return np.ones(len(industries_list), dtype=float)
-        row = yearly.loc[year_int]
+            return np.ones(len(industries_list), dtype=float)  # Missing values default to 1.0
+        row = yearly.loc[year_int]  # Select the row corresponding to the intervention year
+        # If the CSV does not provide a multiplier for some industry, default to 1.0
         return row.reindex(industries_list).fillna(1.0).to_numpy(dtype=float)
 
     def firms_energy_transition_hook(simulation: Simulation, t: int, year: int, month: int) -> None:
@@ -117,8 +90,7 @@ def create_firms_energy_transition_hook(
         firms = country.firms
         industries = firms.industries
 
-        # The simulation typically advances quarterly (months 1, 4, 7, 10).
-        # We update intervention matrices only on quarter starts.
+        # Update intervention matrices only on quarter starts (months 1, 4, 7, 10).
         month_int = int(month)
         if month_int not in (1, 4, 7, 10):
             return
@@ -135,6 +107,7 @@ def create_firms_energy_transition_hook(
         oil_input_indices = [industries.index(c) for c in oil_sector_codes if c in industries]
         gas_input_idx = industries.index(gas_sector_code) if gas_sector_code in industries else None
 
+        # Define which inputs are modified
         touched_input_indices: list[int] = []
         if electricity_idx is not None:
             touched_input_indices.append(electricity_idx)
@@ -154,6 +127,7 @@ def create_firms_energy_transition_hook(
         n_industries = len(industries)
         firm_industry_idx = firms.states["Industry"]
 
+        # Make sure that firms.states[state_key] exists and has the correct shape
         def _ensure_matrix(state_key: str) -> np.ndarray:
             mat = firms.states.get(state_key)
             if mat is None or mat.shape != (n_firms, n_industries):
@@ -165,14 +139,15 @@ def create_firms_energy_transition_hook(
             return mat
 
         def _apply_for_year(mat: np.ndarray, apply_year: int) -> None:
-            # Start from neutral on the energy columns we own each call.
+            # Reset to one before applying any new multipliers
             for idx in touched_input_indices:
                 mat[:, idx] = 1.0
 
+            # If the year does not exist in the CSV file, do nothing
             if apply_year not in years_in_csv:
                 return
 
-            # Masks: which firms are in target buyer industries?
+            # Create masks to define which firms are in target buyer industries
             elec_target_firms_mask = (
                 np.isin(firm_industry_idx, np.array(elec_target_indices, dtype=firm_industry_idx.dtype))
                 if elec_target_indices
@@ -224,12 +199,12 @@ def create_firms_energy_transition_hook(
                     vec = np.where(target_mask, vec, 1.0)
                 mat[:, gas_input_idx] = vec[firm_industry_idx]
 
-        # "Current" intervention layer: used for current-period feasibility/production.
+        # Modify coefficients used for current production.
         current_mat = _ensure_matrix("intermediate_tech_intervention_multipliers")
         _apply_for_year(current_mat, year_int)
 
-        # "Planning" intervention layer: used to plan intermediate input purchases.
-        # At Q4 (month 10) we look ahead one year so firms can adjust stocks in advance.
+        # Modify coefficients used to plan intermediate input purchases.
+        # At Q4 (month 10), look ahead one year so firms can adjust stocks in advance.
         planning_mat = _ensure_matrix("intermediate_tech_intervention_multipliers_planning")
         _apply_for_year(planning_mat, planning_year_int)
 
