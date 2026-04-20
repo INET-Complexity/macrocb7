@@ -115,9 +115,17 @@ def relative_str(var_name):
     rel_str = "difference from Baseline" if agg_func.startswith("absolute") else "% change from Baseline"
     return rel_str
 
+def relative_fmt(var_name, relative):
+    if relative:
+        agg_func = inspect.getsource(COL_RELATIVE_FUNCTION_MAPPING[var_name])
+        rel_fmt = '%.1f%' if agg_func.startswith("absolute") else '%.1f%%'
+        return rel_fmt
+    else:
+        return '%.1f%'
+
 
 SCENARIO_COLOURS = {
-    "Baseline": (254 / 255, 50 / 255, 2 / 255),  # red
+    "Baseline": (0, 0, 0),  # black
     "CB7: No Subsidies": (213 / 255, 147 / 255, 153 / 255),  # pink
     "CB7: Firms Subsidy": (113 / 255, 66 / 255, 255 / 255),  # dark purple
     "CB7: Households Subsidy": (184 / 255, 160 / 255, 255 / 255),  # light purple
@@ -368,7 +376,7 @@ def plot_line(
             alpha=0.2,
             linewidth=0,
             label=f"{abs(manual_ci[0]-manual_ci[1])}% CI",
-            zorder=1,
+            zorder=3,
         )
 
     if scenario_name != "Baseline":
@@ -543,7 +551,12 @@ def plot_comparison_bar(
     seaborn_ci = ("pi", max(confidence_intervals) - min(confidence_intervals))
 
     # Create colour variables from scenario colours
-    hue_order = sorted(seaborn_data["Scenario"].unique(), reverse=True)
+    hue_order = [
+        'CB7: No Subsidies',
+        'CB7: Firms Subsidy',
+        'CB7: Households Subsidy',
+        'CB7: Firms & Households Subsidies',
+    ]
     palette = sns.color_palette([SCENARIO_COLOURS[scenario] for scenario in hue_order])
 
     fig, ax = plt.subplots(figsize=(12, 5))
@@ -560,6 +573,9 @@ def plot_comparison_bar(
         estimator=central_line,
         ax=ax,
     )
+
+    for container in g.containers:
+        g.bar_label(container, fmt=relative_fmt(var_name, relative=True), fontsize=10)
 
     # Create labels
     var_str = READABLE_GLOBAL_VARIABLES(var_name)  # readable variable info
@@ -635,8 +651,11 @@ def plot_cb7_industry_bar(
         ax=ax,
     )
 
+    for container in g.containers:
+        g.bar_label(container, fmt=relative_fmt(var_name, relative), fontsize=10)
+
     # Create labels
-    var_str = f"{READABLE_INDUSTRY_VARIABLES[var_name]}, average for CB7 period"  # readable variable info
+    var_str = f"{READABLE_INDUSTRY_VARIABLES[var_name]}"  # readable variable info
 
     if relative:
         # add readable description of shock relative to baseline
@@ -645,7 +664,7 @@ def plot_cb7_industry_bar(
 
     ind_str = "industries" if n_industries is None else f"top {n_industries} industries"
     # Create title
-    title = f"{var_str}\nacross {ind_str} for {scenario_name}"
+    title = f"{var_str}\nCB7 period average, across {ind_str} for {scenario_name}"
 
     g.set(xlabel="Industry Code", ylabel=var_str, title=title)
 
