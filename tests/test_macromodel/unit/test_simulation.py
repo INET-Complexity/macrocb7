@@ -750,14 +750,19 @@ def test_firms_energy_transition_hook(datawrapper, tmp_path):
     oil_factor = 1.3
     gas_factor = 1.1
     schedule_path = tmp_path / "energy_multipliers.csv"
+    # The hook interprets CSV values as input-requirement multipliers and stores their
+    # reciprocal as productivity multipliers.  Write 1/factor so that after the
+    # reciprocal transform the stored value equals the factor used in assertions.
     pd.DataFrame(
         [
             {
+                "industry_code": ind,
                 "year": year,
-                "electricity_multiplier": extra_factor,
-                "oil_multiplier": oil_factor,
-                "gas_multiplier": gas_factor,
+                "electricity_multiplier": 1.0 / extra_factor,
+                "oil_multiplier": 1.0 / oil_factor,
+                "gas_multiplier": 1.0 / gas_factor,
             }
+            for ind in target_industries
         ]
     ).to_csv(schedule_path, index=False)
 
@@ -789,6 +794,10 @@ def test_firms_energy_transition_hook(datawrapper, tmp_path):
     intervention = firms.states.get("intermediate_tech_intervention_multipliers")
     assert intervention is not None, "Expected intervention multipliers to be created"
     assert intervention.shape == (len(firms.states["Industry"]), len(industries))
+
+    planning = firms.states.get("intermediate_tech_intervention_multipliers_planning")
+    assert planning is not None, "Expected planning intervention multipliers to be created"
+    assert planning.shape == (len(firms.states["Industry"]), len(industries))
 
     target_indices = [industries.index(c) for c in target_industries]
     firm_industry_idx = firms.states["Industry"]
@@ -839,9 +848,11 @@ def test_firms_energy_transition_hook(datawrapper, tmp_path):
     simulation.run_prehooks(t=1, year=simulation.timestep.year, month=simulation.timestep.month)
     multipliers_2 = firms.states.get("intermediate_tech_multipliers")
     intervention_2 = firms.states.get("intermediate_tech_intervention_multipliers")
+    planning_2 = firms.states.get("intermediate_tech_intervention_multipliers_planning")
     assert np.allclose(multipliers_2, existing), "Hook should still not mutate intermediate_tech_multipliers"
     assert np.allclose(intervention_2[target_firms_mask, d_idx], extra_factor)
     assert np.allclose(intervention_2[~target_firms_mask, d_idx], 1.0)
+    assert planning_2 is not None
     for oil_idx in oil_input_indices:
         assert np.allclose(intervention_2[target_firms_mask, oil_idx], oil_factor)
         assert np.allclose(intervention_2[~target_firms_mask, oil_idx], 1.0)
