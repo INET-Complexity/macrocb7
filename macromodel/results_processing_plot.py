@@ -42,50 +42,49 @@ cb_names = lambda date: (
 )
 
 INDUSTRIES = {
-    'A01':'Agriculture',
-    'A03':'Fishing',
-    'B05':'Coal',
-    'B07':'Meatal Ore',
-    'B09':'Mining Support',
-    'C10T12':'Food',
-    'C13T15':'Textiles',
-    'C16':'Wood',
-    'C17':'Paper',
-    'C19':'Petroleum',
-    'C20':'Chemicals',
-    'C21':'Pharmaceutical',
-    'C22':'Plastic',
-    'C23':'Minerals',
-    'C24':'Metals Basic',
-    'C25':'Metals Fab.',
-    'C26':'Electronics',
-    'C27':'Electricals',
-    'C28':'Machinery',
-    'C29':'Vehicles',
-    'C30':'Transport',
-    'C31T33':'Furniture',
-    'D':'Electricity & Gas',
-    'E':'Water & Waste',
-    'F':'Construction',
-    'G':'Retail',
-    'H49':'Transp. Land',
-    'H50':'Transp. Water',
-    'H51':'Transp. Air',
-    'H52':'Warehousing',
-    'H53':'Postal',
-    'I':'Hospitality',
-    'J58T60':'Publishing',
-    'J61':'Telecomms',
-    'J62':'IT',
-    'K':'Finance',
-    'L':'Real Estate',
-    'M':'Professional',
-    'N':'Admin',
-    'O':'Public & Defence',
-    'P':'Education',
-    'Q':'Medicine & Social',
-    'R_S':'Entertainment'
-
+    "A01": "Agriculture",
+    "A03": "Fishing",
+    "B05": "Coal",
+    "B07": "Meatal Ore",
+    "B09": "Mining Support",
+    "C10T12": "Food",
+    "C13T15": "Textiles",
+    "C16": "Wood",
+    "C17": "Paper",
+    "C19": "Petroleum",
+    "C20": "Chemicals",
+    "C21": "Pharmaceutical",
+    "C22": "Plastic",
+    "C23": "Minerals",
+    "C24": "Metals Basic",
+    "C25": "Metals Fab.",
+    "C26": "Electronics",
+    "C27": "Electricals",
+    "C28": "Machinery",
+    "C29": "Vehicles",
+    "C30": "Transport",
+    "C31T33": "Furniture",
+    "D": "Electricity & Gas",
+    "E": "Water & Waste",
+    "F": "Construction",
+    "G": "Retail",
+    "H49": "Transp. Land",
+    "H50": "Transp. Water",
+    "H51": "Transp. Air",
+    "H52": "Warehousing",
+    "H53": "Postal",
+    "I": "Hospitality",
+    "J58T60": "Publishing",
+    "J61": "Telecomms",
+    "J62": "IT",
+    "K": "Finance",
+    "L": "Real Estate",
+    "M": "Professional",
+    "N": "Admin",
+    "O": "Public & Defence",
+    "P": "Education",
+    "Q": "Medicine & Social",
+    "R_S": "Entertainment",
 }
 
 VAR_PREFIX = {
@@ -255,12 +254,16 @@ READABLE_SCENARIOS = {
 
 def relative_str(var_name):
     agg_func = inspect.getsource(COL_RELATIVE_FUNCTION_MAPPING[var_name])
-    rel_str = f"difference from Baseline ({VAR_PREFIX[var_name]}{VAR_SUFFIX[var_name]})" if agg_func.startswith("absolute") else "% change from Baseline"
+    rel_str = (
+        f"difference from Baseline ({VAR_PREFIX[var_name]}{VAR_SUFFIX[var_name]})"
+        if agg_func.startswith("absolute")
+        else "% change from Baseline"
+    )
     return rel_str
 
 
 SCENARIO_COLOURS = {
-    "Baseline": (90/250, 90/250, 90/250),  # grey
+    "Baseline": (90 / 250, 90 / 250, 90 / 250),  # grey
     "CB7: No Subsidies": (213 / 255, 147 / 255, 153 / 255),  # pink
     "CB7: Firms Subsidy": (113 / 255, 66 / 255, 255 / 255),  # dark purple
     "CB7: Households Subsidy": (184 / 255, 160 / 255, 255 / 255),  # light purple
@@ -374,7 +377,6 @@ def relative_runs(
         if not baseline.index.equals(shock.index):
             raise ValueError("Mismatching Indices")
 
-
         columns_to_plot = set(col_mapping.keys())
         baseline_cols = set(baseline.columns.get_level_values(level=1))
         shock_cols = set(shock.columns.get_level_values(level=1))
@@ -448,7 +450,7 @@ def plot_line(
     var_name: str,
     relative: bool = False,
     central_line: str = "median",
-    confidence_intervals: list|None = None,
+    confidence_intervals: list | None = None,
 ):
     """
     Produce & Save Line chart of single scenario (absolute/relative to baseline)
@@ -472,8 +474,8 @@ def plot_line(
     # Reindex & drop differentiating 'Seed' for seaborn estimator func
     seaborn_data = scenario_data.copy().drop("Seed", axis=1)
 
-    if confidence_intervals==None:
-        confidence_intervals = [25,75]
+    if confidence_intervals == None:
+        confidence_intervals = [25, 75]
 
     # define seaborn errorbars method
     seaborn_ci = ("pi", max(confidence_intervals) - min(confidence_intervals))
@@ -535,12 +537,11 @@ def plot_line(
 
     if relative:
         # add readable description of shock relative to baseline
-        rel_str = relative_str('prices')
+        rel_str = relative_str("prices")
         y_axis = var_str + f" ({rel_str})"
-        var_str += ' relative to Baseline'
+        var_str += " relative to Baseline"
     else:
         y_axis = var_str + f" ({VAR_PREFIX['prices']}{VAR_SUFFIX['prices']})"
-
 
     title = f"{var_str}\n{scenario_name}"
 
@@ -556,7 +557,7 @@ def plot_price_lines(
     scenario_name: str,
     relative: bool = False,
     central_line: str = "median",
-    confidence_intervals: list|None = None,
+    confidence_intervals: list | None = None,
 ):
     """
     Produce & Save Line chart of single scenario (absolute/relative to baseline)
@@ -572,18 +573,22 @@ def plot_price_lines(
     """
 
     # filter data to prices for industryies: C19, B05, D and convert to long format
-    scenario_data = scenario_data.loc[:, pd.IndexSlice[['C19','B05','D'], 'prices']]
-    scenario_data = scenario_data.melt(
-        var_name='Industry',
-        ignore_index=False,
-        col_level=0,
-    # Reindex & drop differentiating 'Seed' for seaborn estimator func
-    ).reset_index().drop('Seed', axis=1)
-    scenario_data['Industry'] = scenario_data['Industry'].replace(INDUSTRIES)
+    scenario_data = scenario_data.loc[:, pd.IndexSlice[["C19", "B05", "D"], "prices"]]
+    scenario_data = (
+        scenario_data.melt(
+            var_name="Industry",
+            ignore_index=False,
+            col_level=0,
+            # Reindex & drop differentiating 'Seed' for seaborn estimator func
+        )
+        .reset_index()
+        .drop("Seed", axis=1)
+    )
+    scenario_data["Industry"] = scenario_data["Industry"].replace(INDUSTRIES)
 
-    if confidence_intervals==None:
+    if confidence_intervals == None:
         confidence_intervals = [25, 75]
-        
+
     # define seaborn errorbars method
     seaborn_ci = ("pi", max(confidence_intervals) - min(confidence_intervals))
 
@@ -593,10 +598,8 @@ def plot_price_lines(
         # get remaining CI limits
         manual_ci = sorted(confidence_intervals)[1:-1]  # inner two quantiles
         # calculate upper and lower quantiles for manual CIs from raw data
-        ci_data = (
-            scenario_data
-            .groupby("Time", "Industry")["value"]
-            .agg([(f"q{i}", lambda x, _i=i: x.quantile(_i / 100)) for i in manual_ci])
+        ci_data = scenario_data.groupby("Time", "Industry")["value"].agg(
+            [(f"q{i}", lambda x, _i=i: x.quantile(_i / 100)) for i in manual_ci]
         )
 
     fig, ax = plt.subplots(figsize=(12, 5))
@@ -607,8 +610,8 @@ def plot_price_lines(
         x="Time",
         y="value",
         hue="Industry",
-        palette=sns.color_palette(['black','blue','green']),
-        hue_order=['Coal','Petroleum', 'Electricity & Gas'],
+        palette=sns.color_palette(["black", "blue", "green"]),
+        hue_order=["Coal", "Petroleum", "Electricity & Gas"],
         errorbar=seaborn_ci,
         estimator=central_line,
         ax=ax,
@@ -616,12 +619,12 @@ def plot_price_lines(
 
     # Add optional second set of error_bars
     if manual_ci:
-        for i, industry in enumerate(['B05','C19', 'D']):
+        for i, industry in enumerate(["B05", "C19", "D"]):
             ax.fill_between(
                 ci_data.index,
-                ci_data.loc[ci_data['Industry']==industry, f"q{manual_ci[0]}"],
-                ci_data[ci_data['Industry']==industry, f"q{manual_ci[1]}"],
-                color=sns.color_palette(['blue','black','green'])[i],
+                ci_data.loc[ci_data["Industry"] == industry, f"q{manual_ci[0]}"],
+                ci_data[ci_data["Industry"] == industry, f"q{manual_ci[1]}"],
+                color=sns.color_palette(["blue", "black", "green"])[i],
                 alpha=0.2,
                 linewidth=0,
                 zorder=3,
@@ -642,13 +645,13 @@ def plot_price_lines(
         )
 
     # Create Labels
-    var_str = READABLE_INDUSTRY_VARIABLES['prices']  # readable variable info
+    var_str = READABLE_INDUSTRY_VARIABLES["prices"]  # readable variable info
 
     if relative:
         # add readable description of shock relative to baseline
-        rel_str = relative_str('prices')
+        rel_str = relative_str("prices")
         y_axis = var_str + f" ({rel_str})"
-        var_str += ' relative to Baseline'
+        var_str += " relative to Baseline"
     else:
         y_axis = var_str + f" ({VAR_PREFIX['prices']}{VAR_SUFFIX['prices']})"
 
@@ -665,7 +668,7 @@ def plot_comparison_bar(
     scenarios_data: dict[str, pd.DataFrame],
     var_name: str,
     central_line="median",
-    confidence_intervals:list|None = None,
+    confidence_intervals: list | None = None,
 ):
     """
     Plot & save bar chart of all scenarios (relative to baseline) side by side for CB5, CB6, CB7 periods
@@ -682,25 +685,25 @@ def plot_comparison_bar(
         [*scenarios_data.values()],
         keys=[READABLE_SCENARIOS[s] for s in scenarios_data.keys()],
         names=["Scenario", "Seed", "Carbon Budget Period"],
-    # filter data by variable & rename (var_level, var_name)='value'
+        # filter data by variable & rename (var_level, var_name)='value'
     ).loc[:, [pd.IndexSlice["Global", var_name]]]
     scenarios_data.columns = pd.Index(["value"])
 
     # Reindex & drop differentiating 'Seed' for seaborn estimator func
     seaborn_data = scenarios_data.reset_index().drop("Seed", axis=1)
 
-    if confidence_intervals==None:
-        confidence_intervals = [25,75]
+    if confidence_intervals == None:
+        confidence_intervals = [25, 75]
 
     # define seaborn errorbars method
     seaborn_ci = ("pi", max(confidence_intervals) - min(confidence_intervals))
 
     # Create colour variables from scenario colours
     hue_order = [
-        'CB7: No Subsidies',
-        'CB7: Firms Subsidy',
-        'CB7: Households Subsidy',
-        'CB7: Firms & Households Subsidies',
+        "CB7: No Subsidies",
+        "CB7: Firms Subsidy",
+        "CB7: Households Subsidy",
+        "CB7: Firms & Households Subsidies",
     ]
     palette = sns.color_palette([SCENARIO_COLOURS[scenario] for scenario in hue_order])
 
@@ -720,8 +723,8 @@ def plot_comparison_bar(
     )
 
     ax.axhline(0.0, color="0.4", linewidth=0.9, zorder=1)
-    scale = 1e-6 if VAR_SUFFIX[var_name]=='M' else 1e-9 if VAR_SUFFIX[var_name]=='B' else 1
-    fmt = '%.1f%%'
+    scale = 1e-6 if VAR_SUFFIX[var_name] == "M" else 1e-9 if VAR_SUFFIX[var_name] == "B" else 1
+    fmt = "%.1f%%"
     for c in g.containers:
         for i, r in enumerate(c):
             val = c.datavalues[i]
@@ -731,13 +734,20 @@ def plot_comparison_bar(
             label = VAR_PREFIX[var_name] + (fmt % display_val) + VAR_SUFFIX[var_name]
             y_offset = 5 if val >= 0 else -5
             va = "bottom" if val >= 0 else "top"
-            ax.annotate(label, (r.get_center()[0], 0), (0, y_offset),
-                        textcoords="offset points", va=va, ha="center",
-                        fontsize=10, color="white")
+            ax.annotate(
+                label,
+                (r.get_center()[0], 0),
+                (0, y_offset),
+                textcoords="offset points",
+                va=va,
+                ha="center",
+                fontsize=10,
+                color="white",
+            )
 
     # Create labels
     var_str = READABLE_GLOBAL_VARIABLES(var_name)  # readable variable info
-    var_str += ' relative to Baseline'
+    var_str += " relative to Baseline"
     y_axis = var_str + f" ({relative_str(var_name)})"
 
     # Create title from readable strings
@@ -756,7 +766,7 @@ def plot_cb7_industry_bar(
     var_name: str,
     relative: bool = True,
     central_line="median",
-    confidence_intervals:list|None = None,
+    confidence_intervals: list | None = None,
     n_industries=10,
 ):
     # filter by variable name and CB7
@@ -775,11 +785,11 @@ def plot_cb7_industry_bar(
         .reset_index()
         .drop("Seed", axis=1)
     )
-    seaborn_data['Industry']=seaborn_data['Industry'].replace(INDUSTRIES)
+    seaborn_data["Industry"] = seaborn_data["Industry"].replace(INDUSTRIES)
 
-    if confidence_intervals==None:
+    if confidence_intervals == None:
         confidence_intervals = [25, 75]
-        
+
     # define seaborn errorbars method
     seaborn_ci = ("pi", max(confidence_intervals) - min(confidence_intervals))
 
@@ -791,8 +801,7 @@ def plot_cb7_industry_bar(
         .median(axis=0)  # series of meadian CB7 values indexed by industry code
         .abs()
         .sort_values(ascending=False)  # sort by meadian CB7 values
-        .index  # get industry codes
-        .map(INDUSTRIES)
+        .index.map(INDUSTRIES)  # get industry codes
     )
 
     if n_industries:
@@ -815,11 +824,11 @@ def plot_cb7_industry_bar(
     ax.axhline(0.0, color="0.4", linewidth=0.9, zorder=1)
 
     if relative:
-        label_func = lambda v: ('%.1f%%' % v)
+        label_func = lambda v: ("%.1f%%" % v)
     else:
-        scale = 1e-6 if VAR_SUFFIX[var_name]=='M' else 1e-9 if VAR_SUFFIX[var_name]=='B' else 1
-        label_func = lambda v: VAR_PREFIX[var_name] + ('%.1f' % (v*scale)) + VAR_SUFFIX[var_name]
-    
+        scale = 1e-6 if VAR_SUFFIX[var_name] == "M" else 1e-9 if VAR_SUFFIX[var_name] == "B" else 1
+        label_func = lambda v: VAR_PREFIX[var_name] + ("%.1f" % (v * scale)) + VAR_SUFFIX[var_name]
+
     for c in g.containers:
         for i, r in enumerate(c):
             val = c.datavalues[i]
@@ -828,9 +837,16 @@ def plot_cb7_industry_bar(
             label = label_func(val)
             y_offset = 5 if val >= 0 else -5
             va = "bottom" if val >= 0 else "top"
-            ax.annotate(label, (r.get_center()[0], 0), (0, y_offset),
-                        textcoords="offset points", va=va, ha="center",
-                        fontsize=10, color="white")
+            ax.annotate(
+                label,
+                (r.get_center()[0], 0),
+                (0, y_offset),
+                textcoords="offset points",
+                va=va,
+                ha="center",
+                fontsize=10,
+                color="white",
+            )
 
     # Create labels
     var_str = f"{READABLE_INDUSTRY_VARIABLES[var_name]}"  # readable variable info
@@ -839,7 +855,7 @@ def plot_cb7_industry_bar(
         # add readable description of shock relative to baseline
         rel_str = relative_str(var_name)
         y_axis = var_str + f" ({rel_str})"
-        var_str += ' relative to Baseline'
+        var_str += " relative to Baseline"
     else:
         y_axis = var_str + f" ({VAR_PREFIX[var_name]}{VAR_SUFFIX[var_name]})"
 
@@ -848,8 +864,8 @@ def plot_cb7_industry_bar(
     title = f"{var_str}\nCB7 period average, across {ind_str} for {scenario_name}"
 
     g.set(xlabel="Industry", ylabel=y_axis, title=title)
-    ax.tick_params(axis='x', rotation=45)
-    plt.setp(ax.get_xticklabels(), ha='right')
+    ax.tick_params(axis="x", rotation=45)
+    plt.setp(ax.get_xticklabels(), ha="right")
 
     fig.tight_layout()
     fig.savefig(results_path / f"{var_name}.png")
@@ -857,10 +873,11 @@ def plot_cb7_industry_bar(
 
 
 def all_line_plots(
-    scenario_plots_folder: Path, 
-    scenarios_data: dict[str, pd.DataFrame], 
-    scenario_name: str, relative: bool,
-    confidence_intervals:list|None = None,
+    scenario_plots_folder: Path,
+    scenarios_data: dict[str, pd.DataFrame],
+    scenario_name: str,
+    relative: bool,
+    confidence_intervals: list | None = None,
 ):
     if scenario_name not in scenarios_data:
         return
@@ -878,15 +895,16 @@ def all_line_plots(
 
 
 def all_industry_bar_plots(
-    scenario_plots_folder: Path, 
-    scenarios_data: dict[str, pd.DataFrame], 
-    scenario_name: str, relative: bool,
-    confidence_intervals:list|None = None,
+    scenario_plots_folder: Path,
+    scenarios_data: dict[str, pd.DataFrame],
+    scenario_name: str,
+    relative: bool,
+    confidence_intervals: list | None = None,
 ):
     if scenario_name not in scenarios_data:
         return
     df = scenarios_data[scenario_name]
-    industry_cols = [var_name for var_level, var_name in df.columns if (var_level != "Global") & (var_name!='prices')]
+    industry_cols = [var_name for var_level, var_name in df.columns if (var_level != "Global") & (var_name != "prices")]
     for var_name in industry_cols:
         plot_cb7_industry_bar(
             results_path=scenario_plots_folder,

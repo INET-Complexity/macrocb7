@@ -207,7 +207,7 @@ def model_run_worker(seed):
         # Calculate inflation industry level data with multiindex (industry, variable)
         initial_prices = df_prices.iloc[0].replace(0, np.nan)
         df_inflation = df_prices.div(initial_prices)
-        df_inflation.columns = df_inflation.columns.set_levels(['inflation'], level=1)
+        df_inflation.columns = df_inflation.columns.set_levels(["inflation"], level=1)
         data.append(df_inflation)
 
         try:
