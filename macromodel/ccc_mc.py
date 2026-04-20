@@ -196,16 +196,19 @@ def model_run_worker(seed):
         )
         data.append(df_hh_cons)  # add to list for combined df
 
-        # Extract industry level prices
-        df_inflation = extract_from_simulation_agent(sim, "GBR", "economy", "good_prices")
-        # Calculate industry level inflation
-        df_inflation = df_inflation.div(df_inflation.iloc[0].replace(0, np.nan))
-        # Save to dataframe with multindex (industry, variable)
-        df_inflation.columns = pd.MultiIndex.from_tuples(
-            [(ind, "ind_inflation") for ind in df_inflation.columns],
+        # Extract prices industry level data with multiindex (industry, variable)
+        df_prices = extract_from_simulation_agent(sim, "GBR", "economy", "good_prices")
+        df_prices.columns = pd.MultiIndex.from_tuples(
+            [(ind, "prices") for ind in df_prices.columns],
             names=["var_level", "var_name"],
         )
-        data.append(df_inflation)  # add to list for combined df
+        data.append(df_prices)
+
+        # Calculate inflation industry level data with multiindex (industry, variable)
+        initial_prices = df_prices.iloc[0].replace(0, np.nan)
+        df_inflation = df_prices.div(initial_prices)
+        df_inflation.columns = df_inflation.columns.set_levels(['inflation'], level=1)
+        data.append(df_inflation)
 
         try:
             # Create an output folder if it does not exist
