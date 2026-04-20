@@ -57,11 +57,20 @@ def create_firms_energy_transition_hook(
     df["industry_code"] = df["industry_code"].astype(str)
     df["year"] = df["year"].astype(int)
 
-    # Avoid zero multipliers (hard zeros can cause degenerate behavior downstream)
+    # IMPORTANT: In this model, "intermediate_inputs_productivity_matrix" is used as a productivity term:
+    # - required inputs are computed as production / productivity
+    # - feasible production from stocks is productivity * stock
+    #
+    # Therefore, if the CCC CSV multipliers represent "input requirement multipliers"
+    # (e.g. 0.5 means you need half as much of that input per unit output),
+    # we must apply the RECIPROCAL when mapping them onto productivity.
+    #
+    # Hard zeros (or negative values) would imply infinite productivity; we clip at eps.
     eps = 1e-5
     for col in ["electricity_multiplier", "oil_multiplier", "gas_multiplier"]:
         df[col] = df[col].astype(float)
-        df.loc[df[col] == 0.0, col] = eps
+        df.loc[df[col] <= 0.0, col] = eps
+        df[col] = 1.0 / np.clip(df[col], eps, None)
 
     # Find the years in the CSV file
     years_in_csv: set[int] = set(df["year"].unique().tolist())
