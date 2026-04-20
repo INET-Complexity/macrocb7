@@ -3,6 +3,7 @@ from typing import Optional
 
 import numpy as np
 import pandas as pd
+
 from sklearn.linear_model import LinearRegression
 
 from macro_data.configuration.countries import Country
@@ -462,6 +463,20 @@ class SyntheticWASPopulation(SyntheticPopulation):
         # Ensure minimum workers in industries
         individuals_df = ensure_minimum_workers_in_industries(individuals_df, len(industries))
 
+        # Benefits base used for social_housing_rent and the rent floor.
+        # Matches hfcs_synthetic_population.py: divide total benefits by the number
+        # of unemployed individuals (not the total population).
+        n_unemployed = int(np.sum(individuals_df["Activity Status"] == 2))
+        if n_unemployed <= 0:
+            logging.warning(
+                "WAS: no unemployed individuals detected (Activity Status == 2); "
+                "falling back to scale=%d as divisor for unemployment benefits.",
+                scale,
+            )
+            unemployment_benefits_per_unemployed = total_unemployment_benefits / max(scale, 1)
+        else:
+            unemployment_benefits_per_unemployed = total_unemployment_benefits / n_unemployed
+
         # Initialize required household columns before processing
         if "Type" not in households_df.columns:
             households_df["Type"] = np.nan
@@ -596,7 +611,7 @@ class SyntheticWASPopulation(SyntheticPopulation):
             tenure = pd.to_numeric(households_df["Tenure"], errors="coerce").fillna(1)
             income = households_df["Income"].fillna(0)
             social_housing_rent = (
-                total_unemployment_benefits / scale * rent_as_fraction_of_unemployment_rate
+                rent_as_fraction_of_unemployment_rate * unemployment_benefits_per_unemployed
             )
             # Renters: social (landlord 1-2) use social_housing_rent; private use 0.3 * income
             is_renter = tenure.isin(detected_renter_codes)
@@ -621,14 +636,26 @@ class SyntheticWASPopulation(SyntheticPopulation):
                     "Check tenure coding and landlord coding for this wave."
                 )
 
-        # Set housing data using WAS-specific tools
+        # Per-household adult count (age >= 18), matching the runtime definition in
+        # households.py so the t=0 social-rent floor uses the same multiplier as t=1.
+        _ind_ages = pd.to_numeric(individuals_df["Age"], errors="coerce").fillna(0).to_numpy()
+        hh_adult_count = households_df["Corresponding Individuals ID"].apply(
+            lambda ids: int(np.sum(_ind_ages[np.asarray(ids, dtype=int)] >= 18))
+            if isinstance(ids, (list, np.ndarray)) and len(ids) > 0
+            else 0
+        )
+
+        # Set housing data using WAS-specific tools.
+        # ``unemployment_benefits_by_capita`` is misnamed in the HFCS tool signature:
+        # it is actually benefits per unemployed individual (see hfcs_synthetic_population.py).
         households_df = set_household_housing_data(
             household_data=households_df,
             scale=scale,
             rent_as_fraction_of_unemployment_rate=rent_as_fraction_of_unemployment_rate,
-            unemployment_benefits_by_capita=total_unemployment_benefits / scale,
+            unemployment_benefits_by_capita=unemployment_benefits_per_unemployed,
             skip_rent_floor=not has_rent_data,
             renter_codes=detected_renter_codes,
+            hh_adult_count=hh_adult_count,
         )
 
         # Convert WAS tenure to HFCS codes for downstream compatibility
@@ -672,12 +699,51 @@ class SyntheticWASPopulation(SyntheticPopulation):
         investment_weights = industry_data["industry_vectors"]["Household Capital Inputs in LCU"].values
         investment_weights = investment_weights / investment_weights.sum()
 
-        # Calculate social housing rent (for class; fallback case already set Rent Paid above)
-        rent_col = "Rent Paid" if "Rent Paid" in households_df.columns else "How much is usual household rent"
-        if not has_rent_data or rent_col not in households_df.columns:
-            social_housing_rent = total_unemployment_benefits / scale * rent_as_fraction_of_unemployment_rate
+        # Recompute ``unemployment_benefits_per_unemployed`` on the SAMPLED individuals so
+        # it matches the runtime divisor in ``central_government_ts.py`` (which uses
+        # ``number_of_unemployed_individuals`` from the sampled model population). The
+        # pre-sampling figure used inside ``set_household_housing_data`` differs because
+        # sampling drops a substantial share of the raw WAS frame.
+        n_unemployed_sampled = int(np.sum(individuals_df["Activity Status"] == 2))
+        if n_unemployed_sampled <= 0:
+            unemployment_benefits_per_unemployed = total_unemployment_benefits / max(scale, 1)
         else:
-            social_housing_rent = households_df[rent_col].mean() * rent_as_fraction_of_unemployment_rate
+            unemployment_benefits_per_unemployed = total_unemployment_benefits / n_unemployed_sampled
+
+        # Class-level per-adult social housing rent. Used by
+        # ``synthetic_central_government`` as a fallback and by downstream calibration.
+        social_housing_rent = (
+            rent_as_fraction_of_unemployment_rate * unemployment_benefits_per_unemployed
+        )
+
+        # Align social renters' ``Rent Paid`` with the runtime rule in
+        # ``households.compute_rent`` / ``DefaultSocialHousing.compute_social_housing_rent``:
+        # ``rate * benefit_per_unemployed * Number_of_Adults``. WAS survey rent for social
+        # tenants often exceeds this formula, which caused ``Total Social Housing Rent``
+        # received by central government to differ markedly between t=0 and t=1 (the
+        # runtime always uses the formula, ignoring any survey rent stored on the household).
+        _ages_sampled = pd.to_numeric(individuals_df["Age"], errors="coerce").fillna(0).to_numpy()
+        hh_adult_count_sampled = households_df["Corresponding Individuals ID"].apply(
+            lambda ids: int(np.sum(_ages_sampled[np.asarray(ids, dtype=int)] >= 18))
+            if isinstance(ids, (list, np.ndarray)) and len(ids) > 0
+            else 0
+        ).clip(lower=1)
+        is_social_hh = households_df["Tenure"] == -1
+        social_rent_per_hh = social_housing_rent * hh_adult_count_sampled
+        households_df.loc[is_social_hh, "Rent Paid"] = social_rent_per_hh.loc[is_social_hh].astype(float)
+
+        logging.info(
+            "WAS social-rent alignment at t=0: n_social=%d n_unemployed_sampled=%d "
+            "benefit_per_unemployed=%.4g rate=%.4f per-adult_rent=%.4g "
+            "sum(social_rent_paid)=%.4g avg_adults_in_social=%.3f",
+            int(is_social_hh.sum()),
+            n_unemployed_sampled,
+            float(unemployment_benefits_per_unemployed),
+            float(rent_as_fraction_of_unemployment_rate),
+            float(social_housing_rent),
+            float(social_rent_per_hh.loc[is_social_hh].sum()),
+            float(hh_adult_count_sampled.loc[is_social_hh].mean()) if int(is_social_hh.sum()) > 0 else 0.0,
+        )
 
         # Calculate coefficient for financial assets income
         coefficient_fa_income = 0.05  # Default value, can be adjusted based on WAS data
@@ -1124,29 +1190,59 @@ class SyntheticWASPopulation(SyntheticPopulation):
         capital_formation_taxrate: float,
         default_investment_rates: np.ndarray | float = 0.2,
     ) -> None:
-        """
-        Set household investment rates from WAS data.
+        """Set household investment rates from WAS data.
+
+        Builds a cross-sectional rate with income/wealth heterogeneity and then
+        anchors the aggregate to IOT (matching the first pass in
+        ``SyntheticHFCSPopulation.set_household_investment_rates``). Without this
+        anchor the ad-hoc 0.15-based rate is disconnected from IOT household capital
+        formation, forcing ``normalise_household_investment`` to apply a large
+        factor that compresses the distribution and makes t=0/t=1 GFCF sensitive
+        to the rescale. ``default_investment_rates`` is kept only for signature
+        compatibility with the HFCS version.
 
         Args:
             capital_formation_taxrate (float): Capital formation tax rate.
-            default_investment_rates (np.ndarray | float): Default investment rates.
+            default_investment_rates (np.ndarray | float): Unused; retained for API
+                compatibility with the HFCS pipeline.
         """
-        # Use WAS-specific investment rate calculation
+        _ = default_investment_rates  # signature compatibility only
         income = self.household_data["Income"]
         wealth = self.household_data["Wealth"]
-        
-        # Calculate investment rate based on income and wealth
-        # Higher income and wealth households tend to invest more
+
         income_ratio = income / (income.mean() + 1e-6)
         wealth_ratio = wealth / (wealth.mean() + 1e-6)
-        
-        base_investment_rate = 0.15  # Base investment rate of 15%
+
+        base_investment_rate = 0.15
         income_effect = 0.1 * np.log(income_ratio + 1)
         wealth_effect = 0.05 * np.log(wealth_ratio + 1)
-        
+
         investment_rate = base_investment_rate + income_effect + wealth_effect
-        investment_rate = np.clip(investment_rate, 0, 0.4)  # Cap at 40%
-        
+        investment_rate = np.clip(investment_rate, 0, 0.4).astype(float)
+
+        # First-pass IOT anchoring: rescale the heterogeneous rate so that the
+        # implied aggregate household investment matches ``self.investment.sum()``
+        # (the IOT household capital-inputs total). This mirrors the HFCS path and
+        # leaves ``normalise_household_investment`` with a near-unit correction.
+        investment_weights = self.investment_weights
+        income_vals = income.values
+        implied_investment = np.outer(investment_weights, investment_rate.values * income_vals) / (
+            1 + capital_formation_taxrate
+        )
+        iot_total = float(self.investment.sum())
+        implied_total = float(implied_investment.sum())
+        if implied_total > 0 and iot_total > 0:
+            anchor_factor = iot_total / implied_total
+            investment_rate = investment_rate * anchor_factor
+            logging.info(
+                "WAS set_household_investment_rates: IOT anchor factor=%.4f "
+                "rate_after[min/mean/max]=[%.4g, %.4g, %.4g]",
+                anchor_factor,
+                float(investment_rate.min()),
+                float(investment_rate.mean()),
+                float(investment_rate.max()),
+            )
+
         self.household_data["Investment Rate"] = investment_rate
 
     @property
@@ -1294,37 +1390,58 @@ class SyntheticWASPopulation(SyntheticPopulation):
     def normalise_household_investment(
         self, tau_cf: float, iot_hh_investment: np.ndarray | pd.Series, positive_investment_rates: bool = True
     ):
-        """
-        Normalize household investment from WAS data.
+        """Normalize household investment from WAS data to match IOT aggregate.
+
+        Mirrors ``SyntheticHFCSPopulation.normalise_household_investment``: we rescale
+        ``Investment Rate`` (and the industry-level ``self.investment`` vector) by the
+        ratio of IOT total to current implied total, then re-derive the per-household
+        ``Investment`` column from the rescaled rate. This matters because the runtime
+        (``households.py``) recomputes household investment at t=1 from ``Investment
+        Rate * Income / (1 + tau_cf)`` and ignores the ``Investment`` column; if we
+        only scaled ``Investment`` here the t=0 (scaled) and t=1 (unscaled-rate) GFCF
+        totals would diverge.
 
         Args:
             tau_cf (float): Capital formation tax rate.
             iot_hh_investment (np.ndarray | pd.Series): IOT household investment.
-            positive_investment_rates (bool): Whether to use only positive investment rates.
+            positive_investment_rates (bool): Unused; kept for API compatibility with
+                the HFCS version and the abstract parent.
         """
-        # Calculate desired investment based on income and investment rates
+        inv_weights = np.asarray(iot_hh_investment) / np.asarray(iot_hh_investment).sum()
         income = self.household_data["Income"].values
-        investment_rates = self.household_data["Investment Rate"].values
-        investment_weights = self.investment_weights
-        
-        # Calculate desired investment
-        desired_investment = default_target_investment(
+        investment_rate = self.household_data["Investment Rate"].values
+
+        current_hh_investment = default_target_investment(
             income_=income,
-            investment_weights_=investment_weights,
-            investment_rate=investment_rates,
+            investment_rate=investment_rate,
             tau_cf_=tau_cf,
+            investment_weights_=inv_weights,
         )
-        
-        # Normalize to match IOT investment
-        total_desired = desired_investment.sum()
-        total_iot = iot_hh_investment.sum()
-        scaling_factor = total_iot / (total_desired + 1e-6)
-        
-        # Apply scaling
-        # Sum across industries to get total investment per household
+
+        iot_total = float(np.asarray(iot_hh_investment).sum())
+        current_total = float(current_hh_investment.sum())
+        factor = iot_total / (current_total + 1e-12)
+
+        self.household_data["Investment Rate"] = factor * investment_rate
+        self.investment = self.investment * factor
+
         self.household_data["Investment"] = (
-            desired_investment * scaling_factor
-        ).sum(axis=1) if len(desired_investment.shape) > 1 else (desired_investment * scaling_factor)
+            self.household_data["Income"] * self.household_data["Investment Rate"]
+        ) / (1 + tau_cf)
+
+        logging.info(
+            "WAS investment normalisation: iot_total=%.6g current_total=%.6g factor=%.4f "
+            "rate_before[min/mean/max]=[%.4g, %.4g, %.4g] rate_after[min/mean/max]=[%.4g, %.4g, %.4g]",
+            iot_total,
+            current_total,
+            factor,
+            float(np.nanmin(investment_rate)) if len(investment_rate) else float("nan"),
+            float(np.nanmean(investment_rate)) if len(investment_rate) else float("nan"),
+            float(np.nanmax(investment_rate)) if len(investment_rate) else float("nan"),
+            float(self.household_data["Investment Rate"].min()),
+            float(self.household_data["Investment Rate"].mean()),
+            float(self.household_data["Investment Rate"].max()),
+        )
 
     def match_consumption_weights_by_income(
         self,

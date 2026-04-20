@@ -90,6 +90,7 @@ def set_household_housing_data(
     unemployment_benefits_by_capita: float,
     skip_rent_floor: bool = False,
     renter_codes: tuple[int, ...] = (4,),
+    hh_adult_count: pd.Series | np.ndarray | None = None,
 ) -> pd.DataFrame:
     """
     Sets the housing data for each household in the given DataFrame.
@@ -114,11 +115,15 @@ def set_household_housing_data(
     households_renting = household_data["Tenure"].isin(renter_codes)
     households_owning = ~households_renting
 
-    # Rent paid and value of the household main residence
+    # Rent paid and value of the household main residence.
+    # ``social_housing_rent`` here is the per-adult base; ``fill_rent`` scales it by
+    # ``hh_adult_count`` so the t=0 floor matches the runtime rule in
+    # ``DefaultSocialHousing.compute_social_housing_rent`` (rate * benefit * Number of Adults).
     social_housing_rent = rent_as_fraction_of_unemployment_rate * unemployment_benefits_by_capita
     household_data = fill_rent(
         household_data, households_owning, households_renting, scale, social_housing_rent,
         skip_rent_floor=skip_rent_floor,
+        hh_adult_count=hh_adult_count,
     )
 
     # Number of additional properties
@@ -204,6 +209,7 @@ def fill_rent(
     scale: int,
     social_housing_rent: float,
     skip_rent_floor: bool = False,
+    hh_adult_count: pd.Series | np.ndarray | None = None,
 ) -> pd.DataFrame:
     """
     Fill in missing values for rent paid and value of the main residence in the household data.
@@ -237,7 +243,18 @@ def fill_rent(
         ],
     )
     if not skip_rent_floor:
-        household_data.loc[household_data["Rent Paid"] < social_housing_rent, "Rent Paid"] = social_housing_rent
+        # Per-household floor: rate * benefit_per_unemployed * Number of Adults.
+        # Matches ``DefaultSocialHousing.compute_social_housing_rent`` so the t=0
+        # social-housing rent paid matches the t=1 runtime value.
+        if hh_adult_count is None:
+            per_household_floor = pd.Series(
+                social_housing_rent, index=household_data.index, dtype=float
+            )
+        else:
+            adults = pd.Series(hh_adult_count, index=household_data.index).astype(float).clip(lower=1.0)
+            per_household_floor = adults * social_housing_rent
+        floor_binds = household_data["Rent Paid"] < per_household_floor
+        household_data.loc[floor_binds, "Rent Paid"] = per_household_floor.loc[floor_binds]
     household_data.loc[
         households_owning,
         "Rent Paid",

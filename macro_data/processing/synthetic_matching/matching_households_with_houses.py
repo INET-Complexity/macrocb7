@@ -1026,6 +1026,34 @@ def match_renters_to_properties(
 
     earned_rent.index.name = synthetic_population.household_data.index.name
 
+    # Track how many households reported rental income from properties outside the BTL
+    # pool (e.g. second-home / holiday lets) before we zero them below. This is purely
+    # for logging/diagnostics.
+    if rented_arr.any():
+        btl_landlord_ids = np.unique(
+            housing_market_df.iloc[
+                rented_arr,
+                housing_market_df.columns.get_loc("Corresponding Owner Household ID"),
+            ].values
+        )
+    else:
+        btl_landlord_ids = np.array([], dtype=synthetic_population.household_data.index.dtype)
+    n_non_btl_landlords_zeroed = int(
+        (
+            (synthetic_population.household_data["Rental Income from Real Estate"] > 0)
+            & ~synthetic_population.household_data.index.isin(btl_landlord_ids)
+        ).sum()
+    )
+
+    # Zero rental income for EVERY household before reassigning earned rent to matched
+    # BTL landlords. Households with rental income from properties outside the BTL pool
+    # (e.g. second homes / holiday lets) have no tenant counterpart inside the model,
+    # so keeping their income would inflate the GDP income side without a matching flow
+    # on the output side and break the rent-accounting identity
+    # ``real_rent_paid == hh_rental_income + cg_rent_received + taxes_rental_income``.
+    # Accepting the loss of realism for these ~hundreds of households is the simpler
+    # trade-off; modelling external rent flows properly would require adding them to
+    # the output side as well.
     synthetic_population.household_data["Rental Income from Real Estate"] = 0.0
 
     synthetic_population.household_data.loc[earned_rent.index.values, "Rental Income from Real Estate"] = (
@@ -1042,8 +1070,10 @@ def match_renters_to_properties(
     ].fillna(0)
     n_positive_rental_income = int((synthetic_population.household_data["Rental Income from Real Estate"] > 0).sum())
     logger.info(
-        "match_renters_to_properties: done households_with_rental_income>0=%d earned_rent_landlords=%d",
+        "match_renters_to_properties: done households_with_rental_income>0=%d earned_rent_landlords=%d "
+        "non_btl_landlords_zeroed=%d",
         n_positive_rental_income,
         len(earned_rent),
+        n_non_btl_landlords_zeroed,
     )
     _housing_match_debug_snapshot(synthetic_population.household_data, "match_renters_to_properties (exit)")
