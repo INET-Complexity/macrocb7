@@ -790,6 +790,10 @@ def test_firms_energy_transition_hook(datawrapper, tmp_path):
     assert intervention is not None, "Expected intervention multipliers to be created"
     assert intervention.shape == (len(firms.states["Industry"]), len(industries))
 
+    planning = firms.states.get("intermediate_tech_intervention_multipliers_planning")
+    assert planning is not None, "Expected planning intervention multipliers to be created"
+    assert planning.shape == (len(firms.states["Industry"]), len(industries))
+
     target_indices = [industries.index(c) for c in target_industries]
     firm_industry_idx = firms.states["Industry"]
     target_firms_mask = np.isin(firm_industry_idx, np.array(target_indices, dtype=firm_industry_idx.dtype))
@@ -839,9 +843,11 @@ def test_firms_energy_transition_hook(datawrapper, tmp_path):
     simulation.run_prehooks(t=1, year=simulation.timestep.year, month=simulation.timestep.month)
     multipliers_2 = firms.states.get("intermediate_tech_multipliers")
     intervention_2 = firms.states.get("intermediate_tech_intervention_multipliers")
+    planning_2 = firms.states.get("intermediate_tech_intervention_multipliers_planning")
     assert np.allclose(multipliers_2, existing), "Hook should still not mutate intermediate_tech_multipliers"
     assert np.allclose(intervention_2[target_firms_mask, d_idx], extra_factor)
     assert np.allclose(intervention_2[~target_firms_mask, d_idx], 1.0)
+    assert planning_2 is not None
     for oil_idx in oil_input_indices:
         assert np.allclose(intervention_2[target_firms_mask, oil_idx], oil_factor)
         assert np.allclose(intervention_2[~target_firms_mask, oil_idx], 1.0)
