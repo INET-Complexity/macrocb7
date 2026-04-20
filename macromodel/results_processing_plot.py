@@ -84,7 +84,7 @@ COL_RELATIVE_FUNCTION_MAPPING = {
     "production": rate_difference,
     "nominal_amount_sold_in_lcu": rate_difference,
     "prices": rate_difference,
-    "ind_inflation": absolute_difference,
+    "inflation": absolute_difference,
     "ind_hh_cons": rate_difference,
     "C27_to_D_sales_LCU": rate_difference,
 }
@@ -94,7 +94,7 @@ READABLE_INDUSTRY_VARIABLES = {
     "demand": "Demand",
     "production": "Production",
     "nominal_amount_sold_in_lcu": "Sales",
-    "ind_inflation": "Price Inflation",
+    "inflation": "Price Inflation",
     "prices": "Average Price",
     "ind_hh_cons": "Household Consumption",
 }
@@ -118,14 +118,14 @@ def relative_str(var_name):
 def relative_fmt(var_name, relative):
     if relative:
         agg_func = inspect.getsource(COL_RELATIVE_FUNCTION_MAPPING[var_name])
-        rel_fmt = '%.1f%' if agg_func.startswith("absolute") else '%.1f%%'
+        rel_fmt = '%.1f' if agg_func.startswith("absolute") else '%.1f%%'
         return rel_fmt
     else:
-        return '%.1f%'
+        return '%.1f'
 
 
 SCENARIO_COLOURS = {
-    "Baseline": (0, 0, 0),  # black
+    "Baseline": (90/250, 90/250, 90/250),  # grey
     "CB7: No Subsidies": (213 / 255, 147 / 255, 153 / 255),  # pink
     "CB7: Firms Subsidy": (113 / 255, 66 / 255, 255 / 255),  # dark purple
     "CB7: Households Subsidy": (184 / 255, 160 / 255, 255 / 255),  # light purple
