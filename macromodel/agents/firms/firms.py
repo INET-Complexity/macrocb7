@@ -166,9 +166,8 @@ class Firms(Agent):
         This mirrors :meth:`get_effective_intermediate_coefficients`, but optionally applies a
         separate intervention layer intended for forward-looking purchasing decisions:
 
-        - ``intermediate_tech_intervention_multipliers_planning`` (if present), else
-        - ``intermediate_tech_intervention_multipliers`` (fallback), else
-        - no intervention layer.
+        - ``intermediate_tech_intervention_multipliers_planning`` (if present), else no
+          intervention layer.
         """
         base_coefficients = self.base_intermediate_inputs_productivity_matrix[:, self.states["Industry"]].T
         effective = base_coefficients
@@ -178,8 +177,6 @@ class Firms(Agent):
             effective = effective * multipliers
 
         planning_layer = self.states.get("intermediate_tech_intervention_multipliers_planning")
-        if planning_layer is None:
-            planning_layer = self.states.get("intermediate_tech_intervention_multipliers")
         if planning_layer is not None:
             effective = effective * planning_layer
 
@@ -1309,6 +1306,25 @@ class Firms(Agent):
                     expected_inflation=expected_inflation,
                 )
             )
+
+        # Optional policy constraint: ban increases in selected intermediate input purchases
+        # relative to the previous period's *used* quantities.
+        #
+        # Usage:
+        #   firms.states["ban_increasing_intermediate_inputs_by_code"] = ["B05", "C19"]
+        #
+        # This caps target purchases; it does not directly cap *use* if firms already hold large stocks.
+        banned_codes = self.states.get("ban_increasing_intermediate_inputs_by_code")
+        if banned_codes:
+            banned_codes = [str(c) for c in banned_codes]
+            banned_indices = [
+                self.industries.index(code) for code in banned_codes if code in self.industries
+            ]
+            if banned_indices:
+                prev_used = self.ts.current("used_intermediate_inputs")
+                curr_target = self.ts.dicts["target_intermediate_inputs"][-1]
+                for j in banned_indices:
+                    curr_target[:, j] = np.minimum(curr_target[:, j], prev_used[:, j])
 
         # Target capital inputs
         if assume_zero_growth:
