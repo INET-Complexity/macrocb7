@@ -750,14 +750,19 @@ def test_firms_energy_transition_hook(datawrapper, tmp_path):
     oil_factor = 1.3
     gas_factor = 1.1
     schedule_path = tmp_path / "energy_multipliers.csv"
+    # The hook interprets CSV values as input-requirement multipliers and stores their
+    # reciprocal as productivity multipliers.  Write 1/factor so that after the
+    # reciprocal transform the stored value equals the factor used in assertions.
     pd.DataFrame(
         [
             {
+                "industry_code": ind,
                 "year": year,
-                "electricity_multiplier": extra_factor,
-                "oil_multiplier": oil_factor,
-                "gas_multiplier": gas_factor,
+                "electricity_multiplier": 1.0 / extra_factor,
+                "oil_multiplier": 1.0 / oil_factor,
+                "gas_multiplier": 1.0 / gas_factor,
             }
+            for ind in target_industries
         ]
     ).to_csv(schedule_path, index=False)
 
