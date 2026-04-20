@@ -33,6 +33,7 @@ dependencies = [
     "cvxpy",
     "torch",
     "joblib",
+    "seaborn",
     "sbi",
     "black>=25.1.0",
     "isort>=6.0.1",

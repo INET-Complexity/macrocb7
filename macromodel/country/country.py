@@ -268,7 +268,7 @@ class Country:
 
         initial_consumption_by_industry = synthetic_country.industry_data["industry_vectors"][
             "Household Consumption in LCU"
-        ]
+        ].values
         households = Households.from_pickled_agent(
             synthetic_population=synthetic_population,
             synthetic_country=synthetic_country,

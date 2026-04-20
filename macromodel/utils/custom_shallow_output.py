@@ -82,14 +82,14 @@ REPORTING_VARIABLES = {
     "Government Debt": _r_gov_debt,
     "Government Revenue": _r_gov_revenue,
     "Government Deficit": _r_gov_deficit,
-    "HH Income": _r_hh_income,
-    "HH Investment": _r_hh_investment,
-    "HH Consumption": _r_hh_consumption,
-    "HH Debt: Total": _r_hh_debt_total,
-    "HH Wealth: Total": _r_hh_wealth_total,
-    "HH Wealth: Property": _r_hh_wealth_property,
-    "HH Wealth: Investment": _r_hh_wealth_investment,
-    "HH Wealth: Savings": _r_hh_wealth_savings,
+    "Household Income": _r_hh_income,
+    "Household Investment": _r_hh_investment,
+    "Household Consumption": _r_hh_consumption,
+    "Household Debt Total": _r_hh_debt_total,
+    "Household Wealth Total": _r_hh_wealth_total,
+    "Household Property Wealth": _r_hh_wealth_property,
+    "Household Real Assets": _r_hh_wealth_investment,
+    "Household Savings": _r_hh_wealth_savings,
 }
 
 

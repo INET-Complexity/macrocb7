@@ -1,7 +1,13 @@
+import datetime as dt
 import multiprocessing
 import os
 import traceback
 from pathlib import Path
+
+import numpy as np
+import pandas as pd
+from dateutil import relativedelta as rd
+from tqdm import tqdm
 
 from macro_data import DataWrapper
 from macro_data.configuration_utils import default_data_configuration
@@ -18,7 +24,10 @@ from macromodel.utils.prehooks import (
     create_hh_consumption_weights_prehook,
     create_targeted_hh_inv_prehook,
 )
-from macromodel.utils.save_firm_timeseries_by_industry import extract_from_simulation
+from macromodel.utils.save_firm_timeseries_by_industry import (
+    extract_from_simulation,
+    extract_from_simulation_agent,
+)
 
 _WORKER_DATA = None
 _WORKER_HOOKS = None
@@ -90,10 +99,10 @@ def ccc_hooks(
 
     firms_energy_hook = create_firms_energy_transition_hook(
         country_code,
-        csv_path=f"{ccc_data_path}/firms_energy_linear_transition.csv",
+        csv_path=f"{ccc_data_path}/firms_energy_linear_transition_v1.csv",
         target_industries_electricity=target_industries_elec_oil,
         target_industries_oil=target_industries_elec_oil,
-        target_industries_gas=["D"],
+        target_industries_gas=target_industries_elec_oil,
     )
 
     households_CAPEX_hook = create_targeted_hh_inv_prehook(country_code, hh_subsidy, households_CAPEX)
@@ -158,33 +167,78 @@ def model_run_worker(seed):
 
         sim.run()
 
-        df = custom_shallow_output(sim, "GBR")
+        # initialise list of data sources
+        data = []
 
-        csv_path = Path(_WORKER_RESULTS_FOLDER) / f"{_WORKER_EXP_NAME}_exp{seed:03d}_shallow_output.csv"
-        df.to_csv(csv_path, index=False)
+        # Extract simulation level ('global') variables to df with multiindex ('Global',variable)
+        df_global = custom_shallow_output(sim, "GBR")
+        df_global.columns = pd.MultiIndex.from_tuples(
+            [("Global", col) for col in df_global.columns],
+            names=["var_level", "var_name"],
+        )
+        data.append(df_global)  # add to list for combined df
 
-        for var in [
-            "real_amount_bought_as_capital_goods",
-            "demand",
-            "production",
-            "nominal_amount_sold_in_lcu",
-        ]:
-            extract_from_simulation(
-                sim, "GBR", var, _WORKER_RESULTS_FOLDER / f"{_WORKER_EXP_NAME}_exp{seed:03d}_{var}.csv"
+        # For each key industry level variable extract firm data
+        for var in ["real_amount_bought_as_capital_goods", "demand", "production", "nominal_amount_sold_in_lcu"]:
+            # Extract data for each variable with multiindex (industry, variable)
+            df_var = extract_from_simulation(sim, "GBR", var)
+            df_var.columns = pd.MultiIndex.from_tuples(
+                [(ind, var) for ind in df_var.columns],
+                names=["var_level", "var_name"],
             )
+            data.append(df_var)  # add to list for combined df
+
+        # Extract household consumption industry level data with multiindex (industry, variable)
+        df_hh_cons = extract_from_simulation_agent(sim, "GBR", "households", "industry_consumption")
+        df_hh_cons.columns = pd.MultiIndex.from_tuples(
+            [(ind, "ind_hh_cons") for ind in df_hh_cons.columns],
+            names=["var_level", "var_name"],
+        )
+        data.append(df_hh_cons)  # add to list for combined df
+
+        # Extract prices industry level data with multiindex (industry, variable)
+        df_prices = extract_from_simulation_agent(sim, "GBR", "economy", "good_prices")
+        df_prices.columns = pd.MultiIndex.from_tuples(
+            [(ind, "prices") for ind in df_prices.columns],
+            names=["var_level", "var_name"],
+        )
+        data.append(df_prices)
+
+        # Calculate inflation industry level data with multiindex (industry, variable)
+        initial_prices = df_prices.iloc[0].replace(0, np.nan)
+        df_inflation = df_prices.div(initial_prices)
+        df_inflation.columns = df_inflation.columns.set_levels(["inflation"], level=1)
+        data.append(df_inflation)
 
         try:
             # Create an output folder if it does not exist
-            industry_pair = f"{_WORKER_EXP_NAME}_exp{seed:03d}_C27_to_D_sales.csv"
-            extract_industry_sales(
-                simulation=sim,
-                country_name="GBR",
-                seller_industry="C27",
-                buyer_industry="D",
-                output_path=_WORKER_RESULTS_FOLDER / industry_pair,
+            industry_sales_C27_D = extract_industry_sales(
+                simulation=sim, country_name="GBR", seller_industry="C27", buyer_industry="D"
             )
+            # Save to dataframe with multindex (industry, variable)
+            industry_sales_C27_D.columns = pd.MultiIndex.from_tuples(
+                [("Global", "C27_to_D_sales_LCU")],
+                names=["var_level", "var_name"],
+            )
+            data.append(industry_sales_C27_D)  # add to list for combined df
+
         except Exception as e:
             print(f"Warning: Could not extract C27 to D sales: {e}")
+
+        # Combine all datasources into one df
+        df = pd.concat(data, axis=1)
+
+        # adjust index from integer timestep to datetime
+        step = sim.timestep.increment
+        dates = {
+            i: dt.date(sim.initial_year, 1, 1) + rd.relativedelta(months=i * step) for i in range(_WORKER_T_MAX + 1)
+        }
+        df.index = df.index.map(dates)
+        df.index.name = "Date"
+
+        csv_path = Path(_WORKER_RESULTS_FOLDER) / f"{_WORKER_EXP_NAME}_exp{seed:03d}_combined_data.csv"
+
+        df.to_csv(csv_path)
 
         return (seed, True, csv_path)
 
@@ -225,11 +279,10 @@ def parallel_run(
         creator.save(path=pkl_path)
 
     else:
-        print(pkl_name)
         pkl_path = Path(data_path).resolve() / "processed_data" / pkl_name
         if not Path.exists(pkl_path):
             raise FileNotFoundError(
-                f"File {pkl_name} not found in {data_path}/proceesed_data. "
+                f"File {pkl_name} not found in {data_path}/processed_data. "
                 f"If data has not yet been processed, please leave pkl_path=None and a new GBR.pkl will be generated"
             )
 
@@ -273,4 +326,4 @@ def parallel_run(
         initializer=_worker_init,
         initargs=(ccc_data_path, pkl_path, results_path, firms_subsidy, hh_subsidy, energy_split, t_max),
     ) as pool:
-        pool.map(model_run_worker, range(runs))
+        list(tqdm(pool.imap_unordered(model_run_worker, range(runs)), total=runs))

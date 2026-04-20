@@ -114,7 +114,7 @@ def test_households(datawrapper):
     industries = datawrapper.industries
     country = datawrapper.synthetic_countries["FRA"]
     population = country.population
-    initial_consumption_by_industry = country.industry_data["industry_vectors"]["Household Consumption in LCU"]
+    initial_consumption_by_industry = country.industry_data["industry_vectors"]["Household Consumption in LCU"].values
     scale = data_config.country_configs["FRA"].scale
 
     households = Households.from_pickled_agent(
