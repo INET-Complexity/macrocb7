@@ -83,6 +83,7 @@ COL_RELATIVE_FUNCTION_MAPPING = {
     "demand": rate_difference,
     "production": rate_difference,
     "nominal_amount_sold_in_lcu": rate_difference,
+    "prices": rate_difference,
     "ind_inflation": absolute_difference,
     "ind_hh_cons": rate_difference,
     "C27_to_D_sales_LCU": rate_difference,
@@ -94,6 +95,7 @@ READABLE_INDUSTRY_VARIABLES = {
     "production": "Production",
     "nominal_amount_sold_in_lcu": "Sales",
     "ind_inflation": "Price Inflation",
+    "prices": "Average Price",
     "ind_hh_cons": "Household Consumption",
 }
 
@@ -398,6 +400,112 @@ def plot_line(
     plt.close()
 
 
+def plot_price_lines(
+    results_path: Path,
+    scenario_data: pd.DataFrame,
+    scenario_name: str,
+    relative: bool = False,
+    central_line: str = "median",
+    confidence_intervals: list|None = None,
+):
+    """
+    Produce & Save Line chart of single scenario (absolute/relative to baseline)
+        with confidence intervals & descriptive labels & title.
+
+    Args:
+        results_path: Path - Path for relevant plot folder
+        scenario_data: dataframe of all runs and all vars
+        scenario_name: str - name for labels/title
+        relative: bool - whether the data being passed is relative to baseline or absolute
+        central_line: str - name of estimator function to use for plotting central line
+        confidence_intervals: list of integers used as quantiles for confidence intervals
+    """
+
+    # filter data to prices for industryies: C19, B05, D and convert to long format
+    scenario_data = scenario_data.loc[:, pd.IndexSlice[['C19','B05','D'], 'prices']]
+    scenario_data = scenario_data.melt(
+        var_name='Industry',
+        ignore_index=False,
+        col_level=0,
+    # Reindex & drop differentiating 'Seed' for seaborn estimator func
+    ).reset_index().drop('Seed', axis=1)
+
+    if confidence_intervals==None:
+        confidence_intervals = [25, 75]
+        
+    # define seaborn errorbars method
+    seaborn_ci = ("pi", max(confidence_intervals) - min(confidence_intervals))
+
+    manual_ci = None
+    # define optional second set of error bars
+    if len(confidence_intervals) == 4:
+        # get remaining CI limits
+        manual_ci = sorted(confidence_intervals)[1:-1]  # inner two quantiles
+        # calculate upper and lower quantiles for manual CIs from raw data
+        ci_data = (
+            scenario_data
+            .groupby("Time", "Industry")["value"]
+            .agg([(f"q{i}", lambda x, _i=i: x.quantile(_i / 100)) for i in manual_ci])
+        )
+
+    fig, ax = plt.subplots(figsize=(12, 5))
+
+    # plot seaborn line with automated estimator & CIs
+    g = sns.lineplot(
+        data=scenario_data,
+        x="Time",
+        y="value",
+        hue="Industry",
+        palette=sns.color_palette(['blue','black','green']),
+        hue_order=['B05','C19', 'D'],
+        errorbar=seaborn_ci,
+        estimator=central_line,
+        ax=ax,
+    )
+
+    # Add optional second set of error_bars
+    if manual_ci:
+        for i, industry in enumerate(['B05','C19', 'D']):
+            ax.fill_between(
+                ci_data.index,
+                ci_data.loc[ci_data['Industry']==industry, f"q{manual_ci[0]}"],
+                ci_data[ci_data['Industry']==industry, f"q{manual_ci[1]}"],
+                color=sns.color_palette(['blue','black','green'])[i],
+                alpha=0.2,
+                linewidth=0,
+                zorder=3,
+            )
+
+    if scenario_name != "Baseline":
+        # Add Shock start line
+        ax.axvline(x=dt.datetime(2025, 1, 1), linestyle="--", color="grey")
+        ax.text(
+            dt.datetime(2025, 1, 1),
+            0.97,
+            " CCC shock start",
+            color="grey",
+            rotation=0,
+            va="top",
+            ha="left",
+            transform=ax.get_xaxis_transform(),
+        )
+
+    # Create Labels
+    var_str = READABLE_INDUSTRY_VARIABLES['prices']  # readable variable info
+
+    if relative:
+        # add readable description of shock relative to baseline
+        rel_str = relative_str('prices')
+        var_str += f" ({rel_str})"
+
+    title = f"{var_str}\n{scenario_name}"
+
+    g.set(xlim=(dt.datetime(2014, 1, 1), dt.datetime(2051, 1, 1)), xlabel="Date", ylabel=var_str, title=title)
+
+    fig.savefig(results_path / "B05_C19_D_prices.png")
+    plt.close()
+
+
 def plot_comparison_bar(
     results_path: Path,
     scenarios_data: dict[str, pd.DataFrame],
@@ -582,7 +690,7 @@ def produce_plots(results_folder: str):
     for scenario in scenario_data.keys():
         scenario_plots_folder = results_folder / "plots" / scenario
 
-        plot_folders = ["line", "industry_bars"]
+        plot_folders = ["global", "industry"]
         data_folders = ["absolute"]
         if scenario != "Baseline":
             data_folders.append("relative")
@@ -593,7 +701,7 @@ def produce_plots(results_folder: str):
         print(f"Generating plots for scenario: {scenario}")
         # Absolute Line Charts
         all_line_plots(
-            scenario_plots_folder=scenario_plots_folder / "absolute" / "line",
+            scenario_plots_folder=scenario_plots_folder / "absolute" / "global",
             scenarios_data=absolute_scenarios,
             scenario_name=scenario,
             relative=False,
@@ -601,15 +709,30 @@ def produce_plots(results_folder: str):
         print("Absolute Line Charts: Done")
         # Relative Line charts
         all_line_plots(
-            scenario_plots_folder=scenario_plots_folder / "relative" / "line",
+            scenario_plots_folder=scenario_plots_folder / "relative" / "global",
             scenarios_data=relative_scenarios,
             scenario_name=scenario,
             relative=True,
         )
         print("Relative Line Charts: Done")
+        # Absolute Industry Price line chart
+        plot_price_lines(
+            results_path=scenario_plots_folder / "absolute" / "industry",
+            scenario_data=absolute_scenarios[scenario],
+            scenario_name=READABLE_SCENARIOS[scenario],
+        )
+        if scenario != "Baseline":
+            # Relative Industry Price line chart
+            plot_price_lines(
+                results_path=scenario_plots_folder / "relative" / "industry",
+                scenario_data=relative_scenarios[scenario],
+                scenario_name=READABLE_SCENARIOS[scenario],
+                relative=True,
+            )
+        print("Fuel Prices Line Charts: Done")
         # Absolute Industry Bar Charts
         all_industry_bar_plots(
-            scenario_plots_folder=scenario_plots_folder / "absolute" / "industry_bars",
+            scenario_plots_folder=scenario_plots_folder / "absolute" / "industry",
             scenarios_data=absolute_scenarios_by_period,
             scenario_name=scenario,
             relative=False,
@@ -617,7 +740,7 @@ def produce_plots(results_folder: str):
         print("Absolute Bar Charts: Done")
         # Relative Industry Bar Charts
         all_industry_bar_plots(
-            scenario_plots_folder=scenario_plots_folder / "relative" / "industry_bars",
+            scenario_plots_folder=scenario_plots_folder / "relative" / "industry",
             scenarios_data=relative_scenarios_by_period,
             scenario_name=scenario,
             relative=True,
