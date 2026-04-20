@@ -661,7 +661,7 @@ def all_industry_bar_plots(
     if scenario_name not in scenarios_data:
         return
     df = scenarios_data[scenario_name]
-    industry_cols = [var_name for var_level, var_name in df.columns if var_level != "Global"]
+    industry_cols = [var_name for var_level, var_name in df.columns if (var_level != "Global") & (var_name!='prices')]
     for var_name in industry_cols:
         plot_cb7_industry_bar(
             results_path=scenario_plots_folder,
