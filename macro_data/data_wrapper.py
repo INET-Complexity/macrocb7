@@ -265,8 +265,7 @@ class DataWrapper:
         # both non-microdata countries (proxy required) and has-microdata countries
         # whose caller explicitly overrode the native source via proxy_country_dict.
         countries_needing_proxy = [
-            country for country in country_names
-            if configuration.country_configs[country].eu_proxy_country is not None
+            country for country in country_names if configuration.country_configs[country].eu_proxy_country is not None
         ]
 
         for country in countries_needing_proxy:

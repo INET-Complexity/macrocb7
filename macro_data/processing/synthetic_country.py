@@ -104,11 +104,11 @@ from macro_data.processing.synthetic_matching.matching_individuals_with_firms im
 from macro_data.processing.synthetic_population.hfcs_synthetic_population import (
     SyntheticHFCSPopulation,
 )
-from macro_data.processing.synthetic_population.was_synthetic_population import (
-    SyntheticWASPopulation,
-)
 from macro_data.processing.synthetic_population.synthetic_population import (
     SyntheticPopulation,
+)
+from macro_data.processing.synthetic_population.was_synthetic_population import (
+    SyntheticWASPopulation,
 )
 from macro_data.readers import AGGREGATED_INDUSTRIES, ALL_INDUSTRIES, DataReaders
 from macro_data.readers.emissions.emissions_reader import EmissionsData
@@ -423,10 +423,10 @@ class SyntheticCountry:
         # If not found, try to find any Country object in the dictionary that represents UK
         if was_reader is None:
             for country_key in readers.was.keys():
-                if (hasattr(country_key, 'value') and country_key.value == "GBR"):
+                if hasattr(country_key, "value") and country_key.value == "GBR":
                     was_reader = readers.was[country_key]
                     break
-        
+
         # Use WAS population if available, otherwise fall back to HFCS
         if was_reader is not None:
             population: SyntheticWASPopulation = SyntheticWASPopulation.from_readers(
@@ -474,7 +474,7 @@ class SyntheticCountry:
         else:
             # Default to France if no proxy specified
             proxy_eu_country = Country.FRANCE
-        
+
         banks = DefaultSyntheticBanks.from_readers(
             readers=readers,
             country_name=country,

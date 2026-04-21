@@ -3,23 +3,22 @@ from typing import Optional
 
 import numpy as np
 import pandas as pd
-
 from sklearn.linear_model import LinearRegression
 
 from macro_data.configuration.countries import Country
-from macro_data.processing.synthetic_population.was_household_tools import (
-    set_household_housing_data,
-    set_household_types,
-)
-from macro_data.processing.synthetic_population.was_individual_tools import (
-    process_individual_data,
-)
 from macro_data.processing.synthetic_population.synthetic_population import (
     SyntheticPopulation,
     default_target_investment,
 )
 from macro_data.processing.synthetic_population.utils import (
     ensure_minimum_workers_in_industries,
+)
+from macro_data.processing.synthetic_population.was_household_tools import (
+    set_household_housing_data,
+    set_household_types,
+)
+from macro_data.processing.synthetic_population.was_individual_tools import (
+    process_individual_data,
 )
 from macro_data.readers.default_readers import DataReaders
 from macro_data.readers.exogenous_data import ExogenousCountryData
@@ -67,13 +66,14 @@ RESTRICT_COLS = [
     "Consumption",
 ]
 
+
 class SyntheticWASPopulation(SyntheticPopulation):
     """
     A class representing a synthetic population generated from WAS (Wealth and Assets Survey) data.
 
     This class extends the base SyntheticPopulation class to handle WAS-specific data processing,
     including UK-specific household characteristics, wealth patterns, and housing data.
-    
+
     Note: WAS data is UK-specific. While the interface maintains country_name parameters for
     compatibility with the base class, all instances will use UK data regardless of input.
 
@@ -126,7 +126,7 @@ class SyntheticWASPopulation(SyntheticPopulation):
         # WAS data is UK-specific, so UK values hardcoded regardless of input
         uk_country_name = "GBR"
         uk_country_name_short = "GB"
-        
+
         saving_rates_model = LinearRegression()
         social_transfers_model = LinearRegression()
         wealth_distribution_model = LinearRegression()
@@ -169,7 +169,7 @@ class SyntheticWASPopulation(SyntheticPopulation):
     ) -> "SyntheticWASPopulation":
         """
         Creates a synthetic population from WAS data readers.
-        
+
         Note: WAS data is UK-specific. The country_name parameter is maintained for interface
         compatibility but only UK/GBR data will be used regardless of the input.
 
@@ -196,19 +196,20 @@ class SyntheticWASPopulation(SyntheticPopulation):
         """
         # WAS data is UK-specific - hardcode UK country for data retrieval
         uk_country = Country.UNITED_KINGDOM  # Use UNITED_KINGDOM enum value for UK
-        
+
         # Get WAS data for UK (regardless of input country_name)
         # Try looking up by Country object first
         was_reader = readers.was.get(uk_country)
-        
+
         # If not found, try to find any Country object in the dictionary that represents UK
         if was_reader is None:
             for country_key in readers.was.keys():
-                if (hasattr(country_key, 'value') and country_key.value == "GBR") or \
-                   (hasattr(country_key, 'to_two_letter_code') and country_key.to_two_letter_code() == "GB"):
+                if (hasattr(country_key, "value") and country_key.value == "GBR") or (
+                    hasattr(country_key, "to_two_letter_code") and country_key.to_two_letter_code() == "GB"
+                ):
                     was_reader = readers.was[country_key]
                     break
-        
+
         if was_reader is None:
             raise ValueError(f"No WAS data available for UK (WAS is UK-specific)")
 
@@ -228,19 +229,19 @@ class SyntheticWASPopulation(SyntheticPopulation):
                 """Convert WAS grouped age categories to continuous ages."""
                 if pd.isna(grouped_age):
                     return np.nan
-                
+
                 # WAS uses 17 age categories (typically 5-year bands up to 80+)
                 # Map category number to midpoint of age range
                 age_midpoints = {
-                    1: 2.5,    # 0-4
-                    2: 7.5,    # 5-9
-                    3: 12.5,   # 10-14
-                    4: 17.5,   # 15-19
-                    5: 22.5,   # 20-24
-                    6: 27.5,   # 25-29
-                    7: 32.5,   # 30-34
-                    8: 37.5,   # 35-39
-                    9: 42.5,   # 40-44
+                    1: 2.5,  # 0-4
+                    2: 7.5,  # 5-9
+                    3: 12.5,  # 10-14
+                    4: 17.5,  # 15-19
+                    5: 22.5,  # 20-24
+                    6: 27.5,  # 25-29
+                    7: 32.5,  # 30-34
+                    8: 37.5,  # 35-39
+                    9: 42.5,  # 40-44
                     10: 47.5,  # 45-49
                     11: 52.5,  # 50-54
                     12: 57.5,  # 55-59
@@ -250,7 +251,7 @@ class SyntheticWASPopulation(SyntheticPopulation):
                     16: 77.5,  # 75-79
                     17: 85.0,  # 80+ (using 85 as midpoint estimate)
                 }
-                
+
                 # If it's already a numeric value, use it directly
                 if isinstance(grouped_age, (int, float)):
                     category = int(grouped_age)
@@ -261,11 +262,13 @@ class SyntheticWASPopulation(SyntheticPopulation):
                             return base_age + np.random.uniform(-5, 10)
                         else:
                             return base_age + np.random.uniform(-2.5, 2.5)
-                
+
                 return np.nan
-            
-            individuals_df["Age"] = individuals_df["Grouped age (17 categories)"].apply(convert_grouped_age_to_continuous)
-        
+
+            individuals_df["Age"] = individuals_df["Grouped age (17 categories)"].apply(
+                convert_grouped_age_to_continuous
+            )
+
         # Ensure Age column exists (rename if present with different name, or create if missing)
         if "Age" not in individuals_df.columns:
             # Check for other possible age column names
@@ -288,7 +291,7 @@ class SyntheticWASPopulation(SyntheticPopulation):
             "Number of second homes": "Number of second homes",
             "number of buy to let properties": "number of buy to let properties",
         }
-        
+
         # Apply column mappings (only if source column exists and target doesn't)
         for was_col, expected_col in column_mapping.items():
             if was_col in individuals_df.columns and expected_col not in individuals_df.columns:
@@ -301,9 +304,7 @@ class SyntheticWASPopulation(SyntheticPopulation):
             else:
                 missing = individuals_df["Employment Industry"].isna()
                 if missing.any():
-                    individuals_df.loc[missing, "Employment Industry"] = individuals_df.loc[
-                        missing, "SICCODE 2-digit"
-                    ]
+                    individuals_df.loc[missing, "Employment Industry"] = individuals_df.loc[missing, "SICCODE 2-digit"]
 
         # Ensure HID is set from Household identifier if needed
         if "HID" not in individuals_df.columns:
@@ -312,7 +313,7 @@ class SyntheticWASPopulation(SyntheticPopulation):
             else:
                 # Create sequential HIDs if no household identifier available
                 individuals_df["HID"] = range(len(individuals_df))
-        
+
         # Ensure all required columns exist (initialize with defaults if missing)
         required_columns = {
             "Gender": 1,  # Default to male (1=male, 2=female)
@@ -326,20 +327,27 @@ class SyntheticWASPopulation(SyntheticPopulation):
             "Income from Unemployment Benefits": 0.0,  # Will be set during processing
             "Income": 0.0,  # Needed by rate-adjustment functions; recomputed later
         }
-        
+
         for col, default_val in required_columns.items():
             if col not in individuals_df.columns:
                 individuals_df[col] = default_val
-        
+
         # Ensure numeric columns are numeric type
         numeric_cols = [
-            "Age", "Education", "Labour Status", "Employee Income", "Self-Employment Income Total",
-            "Activity Status", "Income", "Income from Unemployment Benefits", "Reason for economic inactivity",
+            "Age",
+            "Education",
+            "Labour Status",
+            "Employee Income",
+            "Self-Employment Income Total",
+            "Activity Status",
+            "Income",
+            "Income from Unemployment Benefits",
+            "Reason for economic inactivity",
         ]
         for col in numeric_cols:
             if col in individuals_df.columns:
                 individuals_df[col] = pd.to_numeric(individuals_df[col], errors="coerce")
-        
+
         # Map working status to labour status codes if needed
         # WAS "Whether working in reference week" typically: 1 = working, 2 = not working
         # Expected Labour Status: 1 = employed, 2 = unemployed, 3 = inactive, 4 = student
@@ -372,11 +380,7 @@ class SyntheticWASPopulation(SyntheticPopulation):
         _sav = "Savings in the past two years"
         if _sav in individuals_df.columns and "HID" in individuals_df.columns:
             _codes = pd.to_numeric(individuals_df[_sav], errors="coerce")
-            _gbp = _codes.map(
-                lambda c: FSAVAB_BAND_TO_GBP.get(int(c), 0)
-                if pd.notna(c) and 1 <= c <= 11
-                else 0
-            )
+            _gbp = _codes.map(lambda c: FSAVAB_BAND_TO_GBP.get(int(c), 0) if pd.notna(c) and 1 <= c <= 11 else 0)
             two_year_savings_by_hid = individuals_df.assign(_gbp=_gbp).groupby("HID")["_gbp"].max()
 
         # Reset index to 0, 1, 2, ... so positional indices from np.flatnonzero match .iloc/.loc
@@ -413,28 +417,31 @@ class SyntheticWASPopulation(SyntheticPopulation):
         # Initialize required household columns before processing
         if "Type" not in households_df.columns:
             households_df["Type"] = np.nan
-        
+
         # Ensure household has HID column for linking
         if "Household identifier" in households_df.columns:
             if "HID" not in households_df.columns:
                 households_df["HID"] = households_df["Household identifier"]
-        
+
         # Create mapping from HID to list of individual indices
         if "Corresponding Individuals ID" not in households_df.columns:
             # Group individuals by household
             individuals_df_reset = individuals_df.reset_index()  # Reset index to get positional indices
             if "HID" in individuals_df_reset.columns:
-                household_to_individuals = individuals_df_reset.groupby("HID").apply(
-                    lambda x: x.index.tolist()
-                ).to_dict()
-                households_df["Corresponding Individuals ID"] = households_df["HID"].map(
-                    household_to_individuals
-                ).fillna("").apply(lambda x: x if isinstance(x, list) else [])
+                household_to_individuals = (
+                    individuals_df_reset.groupby("HID").apply(lambda x: x.index.tolist()).to_dict()
+                )
+                households_df["Corresponding Individuals ID"] = (
+                    households_df["HID"]
+                    .map(household_to_individuals)
+                    .fillna("")
+                    .apply(lambda x: x if isinstance(x, list) else [])
+                )
             else:
                 # If no HID mapping, create sequential mapping
-                households_df["Corresponding Individuals ID"] = [
-                    [i] for i in range(len(individuals_df))
-                ][:len(households_df)]
+                households_df["Corresponding Individuals ID"] = [[i] for i in range(len(individuals_df))][
+                    : len(households_df)
+                ]
 
         # Set household types using WAS-specific tools
         households_df = set_household_types(households_df, individuals_df)
@@ -463,7 +470,7 @@ class SyntheticWASPopulation(SyntheticPopulation):
         for was_col, expected_col in household_column_mapping.items():
             if was_col in households_df.columns and expected_col not in households_df.columns:
                 households_df[expected_col] = households_df[was_col]
-        
+
         # Initialize required household columns with defaults if missing
         required_household_columns = {
             "Tenure": 1,  # WAS: 1=own outright, 2=mortgage, 3=shared ownership, 4=rent, 5=rent-free, 6=squatting
@@ -475,7 +482,7 @@ class SyntheticWASPopulation(SyntheticPopulation):
             "Income": 0.0,
             "Outstanding Balance of Mortgages on other Properties": 0.0,
         }
-        
+
         for col, default_val in required_household_columns.items():
             if col not in households_df.columns:
                 households_df[col] = default_val
@@ -499,17 +506,28 @@ class SyntheticWASPopulation(SyntheticPopulation):
                     "WAS housing: household identifier column is missing in household data; "
                     "cannot map individual property counts to households."
                 )
-        
+
         # Ensure numeric columns are numeric
         household_numeric_cols = [
-            "Tenure", "Tenure Status of the Main Residence", "Landlord", "Rent Paid", "Value of the Main Residence",
+            "Tenure",
+            "Tenure Status of the Main Residence",
+            "Landlord",
+            "Rent Paid",
+            "Value of the Main Residence",
             "Number of Properties other than Household Main Residence",
-            "Number of second homes", "number of buy to let properties",
-            "Value of other Properties", "Rental Income from Real Estate",
-            "Employee Income", "Regular Social Transfers", "Income from Financial Assets",
-            "Wealth in Deposits", "Outstanding Balance of HMR Mortgages",
-            "Outstanding Balance of Mortgages on other Properties", "Income",
-            "Income after housing", "Two-Year Savings",
+            "Number of second homes",
+            "number of buy to let properties",
+            "Value of other Properties",
+            "Rental Income from Real Estate",
+            "Employee Income",
+            "Regular Social Transfers",
+            "Income from Financial Assets",
+            "Wealth in Deposits",
+            "Outstanding Balance of HMR Mortgages",
+            "Outstanding Balance of Mortgages on other Properties",
+            "Income",
+            "Income after housing",
+            "Two-Year Savings",
         ]
 
         for col in household_numeric_cols:
@@ -525,9 +543,7 @@ class SyntheticWASPopulation(SyntheticPopulation):
             landlord = pd.to_numeric(households_df["Landlord"], errors="coerce")
             tenure = pd.to_numeric(households_df["Tenure"], errors="coerce")
             landlord_renter_mask = landlord.isin([1, 2, 3, 4, 5, 6, 7])
-            candidate_codes = (
-                tenure.loc[landlord_renter_mask].dropna().astype(int).value_counts().index.tolist()
-            )
+            candidate_codes = tenure.loc[landlord_renter_mask].dropna().astype(int).value_counts().index.tolist()
             if candidate_codes:
                 detected_renter_codes = tuple(sorted(set(candidate_codes)))
                 logging.info(
@@ -543,9 +559,7 @@ class SyntheticWASPopulation(SyntheticPopulation):
         if not has_rent_data:
             tenure = pd.to_numeric(households_df["Tenure"], errors="coerce").fillna(1)
             income = households_df["Income"].fillna(0)
-            social_housing_rent = (
-                rent_as_fraction_of_unemployment_rate * unemployment_benefits_per_unemployed
-            )
+            social_housing_rent = rent_as_fraction_of_unemployment_rate * unemployment_benefits_per_unemployed
             # Renters: social (landlord 1-2) use social_housing_rent; private use 0.3 * income
             is_renter = tenure.isin(detected_renter_codes)
             if "Landlord" in households_df.columns:
@@ -573,9 +587,11 @@ class SyntheticWASPopulation(SyntheticPopulation):
         # households.py so the t=0 social-rent floor uses the same multiplier as t=1.
         _ind_ages = pd.to_numeric(individuals_df["Age"], errors="coerce").fillna(0).to_numpy()
         hh_adult_count = households_df["Corresponding Individuals ID"].apply(
-            lambda ids: int(np.sum(_ind_ages[np.asarray(ids, dtype=int)] >= 18))
-            if isinstance(ids, (list, np.ndarray)) and len(ids) > 0
-            else 0
+            lambda ids: (
+                int(np.sum(_ind_ages[np.asarray(ids, dtype=int)] >= 18))
+                if isinstance(ids, (list, np.ndarray)) and len(ids) > 0
+                else 0
+            )
         )
 
         # Set housing data using WAS-specific tools.
@@ -620,7 +636,7 @@ class SyntheticWASPopulation(SyntheticPopulation):
             was_individuals_data=individuals_df,
             n_households=scale,
         )
-        
+
         # Set initial values
         set_initial_values(households_df, scale)
 
@@ -649,9 +665,7 @@ class SyntheticWASPopulation(SyntheticPopulation):
 
         # Class-level per-adult social housing rent. Used by
         # ``synthetic_central_government`` as a fallback and by downstream calibration.
-        social_housing_rent = (
-            rent_as_fraction_of_unemployment_rate * unemployment_benefits_per_unemployed
-        )
+        social_housing_rent = rent_as_fraction_of_unemployment_rate * unemployment_benefits_per_unemployed
 
         # Align social renters' ``Rent Paid`` with the runtime rule in
         # ``households.compute_rent`` / ``DefaultSocialHousing.compute_social_housing_rent``:
@@ -660,11 +674,17 @@ class SyntheticWASPopulation(SyntheticPopulation):
         # received by central government to differ markedly between t=0 and t=1 (the
         # runtime always uses the formula, ignoring any survey rent stored on the household).
         _ages_sampled = pd.to_numeric(individuals_df["Age"], errors="coerce").fillna(0).to_numpy()
-        hh_adult_count_sampled = households_df["Corresponding Individuals ID"].apply(
-            lambda ids: int(np.sum(_ages_sampled[np.asarray(ids, dtype=int)] >= 18))
-            if isinstance(ids, (list, np.ndarray)) and len(ids) > 0
-            else 0
-        ).clip(lower=1)
+        hh_adult_count_sampled = (
+            households_df["Corresponding Individuals ID"]
+            .apply(
+                lambda ids: (
+                    int(np.sum(_ages_sampled[np.asarray(ids, dtype=int)] >= 18))
+                    if isinstance(ids, (list, np.ndarray)) and len(ids) > 0
+                    else 0
+                )
+            )
+            .clip(lower=1)
+        )
         is_social_hh = households_df["Tenure"] == -1
         social_rent_per_hh = social_housing_rent * hh_adult_count_sampled
         households_df.loc[is_social_hh, "Rent Paid"] = social_rent_per_hh.loc[is_social_hh].astype(float)
@@ -677,7 +697,7 @@ class SyntheticWASPopulation(SyntheticPopulation):
 
         return cls(
             country_name="GBR",  # Hardcoded UK value
-            country_name_short="GB",        # Hardcoded UK short code
+            country_name_short="GB",  # Hardcoded UK short code
             scale=scale,
             year=year,
             industries=industries,
@@ -738,10 +758,7 @@ class SyntheticWASPopulation(SyntheticPopulation):
         self.set_household_employee_income()
 
         # Set social transfers
-        self.set_household_social_transfers(
-            total_social_transfers=total_social_transfers, 
-            independents=independents
-        )
+        self.set_household_social_transfers(total_social_transfers=total_social_transfers, independents=independents)
 
         # Set income from financial assets
         self.set_household_income_from_financial_assets()
@@ -774,10 +791,14 @@ class SyntheticWASPopulation(SyntheticPopulation):
     def set_household_other_real_assets_wealth(self) -> None:
         """Set other real assets wealth from WAS data."""
         # Use mapped column name if available
-        other_houses_col = "Value of other Properties" if "Value of other Properties" in self.household_data.columns else "Total value of other houses"
+        other_houses_col = (
+            "Value of other Properties"
+            if "Value of other Properties" in self.household_data.columns
+            else "Total value of other houses"
+        )
         if other_houses_col not in self.household_data.columns:
             self.household_data[other_houses_col] = 0.0
-        
+
         biz_col = "Approximate value of share of business after deducting outstanding debts"
         if biz_col in self.household_data.columns:
             biz_wealth = self.household_data[biz_col].fillna(0)
@@ -790,10 +811,14 @@ class SyntheticWASPopulation(SyntheticPopulation):
             biz_wealth = pd.Series(0.0, index=self.household_data.index)
 
         other_real_assets = (
-            self.household_data[other_houses_col].fillna(0) +
-            self.household_data.get("Total value of all vehicles", pd.Series(0, index=self.household_data.index)).fillna(0) +
-            self.household_data.get("Value of all household goods and collectables", pd.Series(0, index=self.household_data.index)).fillna(0) +
-            biz_wealth
+            self.household_data[other_houses_col].fillna(0)
+            + self.household_data.get(
+                "Total value of all vehicles", pd.Series(0, index=self.household_data.index)
+            ).fillna(0)
+            + self.household_data.get(
+                "Value of all household goods and collectables", pd.Series(0, index=self.household_data.index)
+            ).fillna(0)
+            + biz_wealth
         )
         self.household_data["Wealth Other Real Assets"] = other_real_assets
         self.household_data.loc[:, "Wealth Other Real Assets"] *= self.scale
@@ -801,13 +826,16 @@ class SyntheticWASPopulation(SyntheticPopulation):
     def set_household_total_real_assets(self) -> None:
         """Set total real assets wealth from WAS data."""
         # Use mapped column name if available
-        main_residence_col = "Value of the Main Residence" if "Value of the Main Residence" in self.household_data.columns else "Value of main residence"
+        main_residence_col = (
+            "Value of the Main Residence"
+            if "Value of the Main Residence" in self.household_data.columns
+            else "Value of main residence"
+        )
         if main_residence_col not in self.household_data.columns:
             self.household_data[main_residence_col] = 0.0
-        
+
         self.household_data["Wealth in Real Assets"] = (
-            self.household_data[main_residence_col].fillna(0) +
-            self.household_data["Wealth Other Real Assets"]
+            self.household_data[main_residence_col].fillna(0) + self.household_data["Wealth Other Real Assets"]
         )
 
     def set_household_deposits(self) -> None:
@@ -839,14 +867,18 @@ class SyntheticWASPopulation(SyntheticPopulation):
     def set_household_other_financial_assets(self) -> None:
         """Set other financial assets wealth from WAS data."""
         # Ensure all columns exist
-        for col in ["Total value of all formal financial assets", "Other Assets", "Total value of individual pension wealth"]:
+        for col in [
+            "Total value of all formal financial assets",
+            "Other Assets",
+            "Total value of individual pension wealth",
+        ]:
             if col not in self.household_data.columns:
                 self.household_data[col] = 0.0
-        
+
         other_financial_assets = (
-            self.household_data["Total value of all formal financial assets"].fillna(0) +
-            self.household_data["Other Assets"].fillna(0) +
-            self.household_data["Total value of individual pension wealth"].fillna(0)
+            self.household_data["Total value of all formal financial assets"].fillna(0)
+            + self.household_data["Other Assets"].fillna(0)
+            + self.household_data["Total value of individual pension wealth"].fillna(0)
         )
         self.household_data["Wealth in Other Financial Assets"] = other_financial_assets
         self.household_data.loc[:, "Wealth in Other Financial Assets"] *= self.scale
@@ -854,15 +886,13 @@ class SyntheticWASPopulation(SyntheticPopulation):
     def set_household_financial_assets(self) -> None:
         """Set total financial assets wealth from WAS data."""
         self.household_data["Wealth in Financial Assets"] = (
-            self.household_data["Wealth in Deposits"] +
-            self.household_data["Wealth in Other Financial Assets"]
+            self.household_data["Wealth in Deposits"] + self.household_data["Wealth in Other Financial Assets"]
         )
 
     def set_household_wealth(self) -> None:
         """Set total household wealth from WAS data."""
         self.household_data["Wealth"] = (
-            self.household_data["Wealth in Real Assets"] +
-            self.household_data["Wealth in Financial Assets"]
+            self.household_data["Wealth in Real Assets"] + self.household_data["Wealth in Financial Assets"]
         )
 
     def set_household_mortgage_debt(self) -> None:
@@ -871,61 +901,59 @@ class SyntheticWASPopulation(SyntheticPopulation):
         for col in ["Total mortgage on main residence", "Total property debt excluding main residence"]:
             if col not in self.household_data.columns:
                 self.household_data[col] = 0.0
-        
-        mortgage_debt = (
-            self.household_data["Total mortgage on main residence"].fillna(0) +
-            self.household_data["Total property debt excluding main residence"].fillna(0)
-        )
+
+        mortgage_debt = self.household_data["Total mortgage on main residence"].fillna(0) + self.household_data[
+            "Total property debt excluding main residence"
+        ].fillna(0)
         self.household_data["Outstanding Balance of HMR Mortgages"] = mortgage_debt
 
     def set_household_other_debt(self) -> None:
         """Set other debt from WAS data."""
         # Ensure columns exist
-        for col in ["Hhold total outstanding credit/store/charge card balance", "Outstanding Balance of other Non-Mortgage Loans"]:
+        for col in [
+            "Hhold total outstanding credit/store/charge card balance",
+            "Outstanding Balance of other Non-Mortgage Loans",
+        ]:
             if col not in self.household_data.columns:
                 self.household_data[col] = 0.0
-        
-        other_debt = (
-            self.household_data["Hhold total outstanding credit/store/charge card balance"].fillna(0) +
-            self.household_data["Outstanding Balance of other Non-Mortgage Loans"].fillna(0)
-        )
+
+        other_debt = self.household_data["Hhold total outstanding credit/store/charge card balance"].fillna(
+            0
+        ) + self.household_data["Outstanding Balance of other Non-Mortgage Loans"].fillna(0)
         self.household_data["Outstanding Balance of other Non-Mortgage Loans"] = other_debt
         self.household_data.loc[:, "Outstanding Balance of other Non-Mortgage Loans"] *= self.scale
 
     def set_household_debt(self) -> None:
         """Set total household debt from WAS data."""
-        self.household_data["Debt"] = (
-            self.household_data["Outstanding Balance of HMR Mortgages"].fillna(0) +
-            self.household_data["Outstanding Balance of other Non-Mortgage Loans"].fillna(0)
-        )
+        self.household_data["Debt"] = self.household_data["Outstanding Balance of HMR Mortgages"].fillna(
+            0
+        ) + self.household_data["Outstanding Balance of other Non-Mortgage Loans"].fillna(0)
 
     def set_household_net_wealth(self) -> None:
         """Set net household wealth from WAS data."""
-        self.household_data["Net Wealth"] = (
-            self.household_data["Wealth"] - self.household_data["Debt"]
-        )
+        self.household_data["Net Wealth"] = self.household_data["Wealth"] - self.household_data["Debt"]
 
     def set_household_employee_income(self) -> None:
         """Set household employee income from WAS data."""
         if "Corresponding Individuals ID" in self.household_data.columns:
             self.household_data["Employee Income"] = [
-                self.individual_data.loc[
-                    self.household_data["Corresponding Individuals ID"].iloc[i], "Income"
-                ].sum()
-                if isinstance(
-                    self.household_data["Corresponding Individuals ID"].iloc[i],
-                    (list, np.ndarray),
+                (
+                    self.individual_data.loc[
+                        self.household_data["Corresponding Individuals ID"].iloc[i], "Income"
+                    ].sum()
+                    if isinstance(
+                        self.household_data["Corresponding Individuals ID"].iloc[i],
+                        (list, np.ndarray),
+                    )
+                    else 0.0
                 )
-                else 0.0
                 for i in range(len(self.household_data))
             ]
         else:
             hid_col = "HID" if "HID" in self.household_data.columns else "Household identifier"
             ind_hid = "HID" if "HID" in self.individual_data.columns else "Corresponding Household ID"
             income_by_hid = self.individual_data.groupby(ind_hid)["Income"].sum()
-            self.household_data["Employee Income"] = (
-                self.household_data[hid_col].map(income_by_hid).fillna(0).values
-            )
+            self.household_data["Employee Income"] = self.household_data[hid_col].map(income_by_hid).fillna(0).values
 
     def set_household_social_transfers(
         self, total_social_transfers: float, independents: Optional[list[str]] = None
@@ -1008,9 +1036,7 @@ class SyntheticWASPopulation(SyntheticPopulation):
         else:
             self.household_data["Income from Financial Assets"] = 0.0
 
-        fa_mask = np.logical_not(
-            np.isnan(self.household_data["Income from Financial Assets"].values.astype(float))
-        )
+        fa_mask = np.logical_not(np.isnan(self.household_data["Income from Financial Assets"].values.astype(float)))
         self.household_data["Income from Financial Assets"] *= self.scale
         wofa = self.household_data["Wealth in Other Financial Assets"].values.astype(float)
         inc_scaled = self.household_data["Income from Financial Assets"].values.astype(float)
@@ -1053,9 +1079,14 @@ class SyntheticWASPopulation(SyntheticPopulation):
         # Calculate total debt installments
         total_installments = consumption_installments + ce_installments + mortgage_installments
         # Ensure total_installments is the right length
-        if isinstance(total_installments, (int, float)) or (hasattr(total_installments, '__len__') and len(total_installments) == 1):
+        if isinstance(total_installments, (int, float)) or (
+            hasattr(total_installments, "__len__") and len(total_installments) == 1
+        ):
             # If scalar or single value, broadcast to all households
-            self.household_data["Debt Installments"] = np.full(len(self.household_data), total_installments if isinstance(total_installments, (int, float)) else total_installments[0])
+            self.household_data["Debt Installments"] = np.full(
+                len(self.household_data),
+                total_installments if isinstance(total_installments, (int, float)) else total_installments[0],
+            )
         else:
             self.household_data["Debt Installments"] = total_installments
 
@@ -1283,9 +1314,9 @@ class SyntheticWASPopulation(SyntheticPopulation):
         self.household_data["Investment Rate"] = factor * investment_rate
         self.investment = self.investment * factor
 
-        self.household_data["Investment"] = (
-            self.household_data["Income"] * self.household_data["Investment Rate"]
-        ) / (1 + tau_cf)
+        self.household_data["Investment"] = (self.household_data["Income"] * self.household_data["Investment Rate"]) / (
+            1 + tau_cf
+        )
 
     def match_consumption_weights_by_income(
         self,
@@ -1313,17 +1344,17 @@ class SyntheticWASPopulation(SyntheticPopulation):
         """
         # WAS: quantile lookup only. HFCS: optimises blend of quantile weights vs IOT sectoral vector.
         income = self.household_data["Income"].values
-        
+
         # Create income quantiles
-        n_quantiles = weights_by_income.shape[1] if hasattr(weights_by_income, 'shape') else 5
-        income_quantiles = pd.qcut(income, n_quantiles, labels=False, duplicates='drop')
-        
+        n_quantiles = weights_by_income.shape[1] if hasattr(weights_by_income, "shape") else 5
+        income_quantiles = pd.qcut(income, n_quantiles, labels=False, duplicates="drop")
+
         # Assign consumption weights based on income quantiles
         if isinstance(weights_by_income, pd.DataFrame):
             consumption_weights_by_income = weights_by_income.values
         else:
             consumption_weights_by_income = weights_by_income
-        
+
         # Apply weights to households based on their income quantile
         # consumption_weights_by_income shape: (n_industries, n_quantiles)
         n_industries = consumption_weights_by_income.shape[0]
@@ -1331,7 +1362,7 @@ class SyntheticWASPopulation(SyntheticPopulation):
         for i, quantile in enumerate(income_quantiles):
             if not np.isnan(quantile) and int(quantile) < consumption_weights_by_income.shape[1]:
                 household_weights[i] = consumption_weights_by_income[:, int(quantile)]
-        
+
         self.consumption_weights_by_income = household_weights
 
     def set_wealth_distribution_function(self, independents: Optional[list[str]] = None) -> None:
@@ -1361,16 +1392,16 @@ class SyntheticWASPopulation(SyntheticPopulation):
         else:
             age = np.ones(len(income)) * 45
         age = np.nan_to_num(age, nan=45.0, posinf=45.0, neginf=45.0)
-        
+
         # Simple wealth distribution model based on income and age
         # Higher income and older households tend to have more wealth
         income_effect = 0.8 * np.log(income + 1e-6)
         age_effect = 0.1 * (age - 25) / 10  # Age effect normalized
-        
+
         predicted_wealth = income_effect + age_effect
         predicted_wealth = np.maximum(predicted_wealth, 0)  # Ensure non-negative
         predicted_wealth = np.nan_to_num(predicted_wealth, nan=0.0, posinf=0.0, neginf=0.0)
-        
+
         # Store the wealth distribution function
         self.wealth_distribution_model = LinearRegression()
         X = np.column_stack([income, age])
@@ -1395,25 +1426,25 @@ class SyntheticWASPopulation(SyntheticPopulation):
         # Calculate emissions based on consumption and investment
         consumption = self.household_data["Consumption"].values
         investment = self.household_data["Investment"].values
-        
+
         # Convert to proper numpy arrays if they contain lists
         if len(consumption) > 0 and isinstance(consumption[0], list):
             consumption = np.array([np.array(c) for c in consumption])
         if len(investment) > 0 and isinstance(investment[0], list):
             investment = np.array([np.array(i) for i in investment])
-        
+
         # Calculate emissions from consumption
         consumption_emissions = np.zeros(len(consumption))
         for i, idx in enumerate(emitting_indices):
             if idx < consumption.shape[1] if len(consumption.shape) > 1 else idx < len(consumption):
                 consumption_emissions += consumption[:, idx] * emission_factors_array[i]
-        
+
         # Calculate emissions from investment
         investment_emissions = np.zeros(len(investment))
         for i, idx in enumerate(emitting_indices):
             if idx < investment.shape[1] if len(investment.shape) > 1 else idx < len(investment):
                 investment_emissions += investment[:, idx] * emission_factors_array[i]
-        
+
         # Total emissions
         total_emissions = consumption_emissions + investment_emissions
         self.household_data["Emissions"] = total_emissions
@@ -1450,7 +1481,7 @@ def sample_households(
         sampled_households = was_households_data.sample(n=n_households, random_state=42)
     else:
         sampled_households = was_households_data.copy()
-    
+
     # Get corresponding individuals
     # Use HID if available, otherwise fall back to Household identifier
     household_id_col = "HID" if "HID" in sampled_households.columns else "Household identifier"
@@ -1458,9 +1489,9 @@ def sample_households(
         # If neither exists, create HID from index
         sampled_households["HID"] = sampled_households.index
         household_id_col = "HID"
-    
+
     household_ids = sampled_households[household_id_col].unique()
-    
+
     # Ensure individuals have the same ID column
     individual_id_col = "HID" if "HID" in was_individuals_data.columns else "Household identifier"
     if individual_id_col not in was_individuals_data.columns:
@@ -1470,7 +1501,7 @@ def sample_households(
         else:
             was_individuals_data["HID"] = range(len(was_individuals_data))
         individual_id_col = "HID"
-    
+
     sampled_individuals = was_individuals_data[was_individuals_data[individual_id_col].isin(household_ids)].copy()
 
     # Remap household IDs to contiguous [0..n_households-1] so downstream bincount shapes match.
@@ -1491,8 +1522,8 @@ def sample_households(
 
     # Rebuild Corresponding Individuals ID with sampled individual positional indices.
     hh_to_inds = sampled_individuals.reset_index().groupby("HID")["index"].apply(list)
-    sampled_households["Corresponding Individuals ID"] = sampled_households["HID"].map(hh_to_inds).apply(
-        lambda x: x if isinstance(x, list) else []
+    sampled_households["Corresponding Individuals ID"] = (
+        sampled_households["HID"].map(hh_to_inds).apply(lambda x: x if isinstance(x, list) else [])
     )
 
     return sampled_households, sampled_individuals
@@ -1509,15 +1540,20 @@ def set_initial_values(household_data: pd.DataFrame, scale: int):
     # Set initial values for missing columns
     if "Corresponding Bank ID" not in household_data.columns:
         household_data["Corresponding Bank ID"] = np.random.randint(0, scale // 10, len(household_data))
-    
+
     if "Corresponding Individuals ID" not in household_data.columns:
         household_data["Corresponding Individuals ID"] = range(len(household_data))
-    
+
     # Set other missing columns to default values
-    for col in ["Corresponding Inhabited House ID", "Corresponding Renters", 
-                "Corresponding Property Owner", "Corresponding Additionally Owned Houses ID"]:
+    for col in [
+        "Corresponding Inhabited House ID",
+        "Corresponding Renters",
+        "Corresponding Property Owner",
+        "Corresponding Additionally Owned Houses ID",
+    ]:
         if col not in household_data.columns:
             household_data[col] = 0
+
 
 def default_desired_consumption(
     income_: np.ndarray,

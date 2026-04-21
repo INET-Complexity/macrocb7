@@ -80,10 +80,10 @@ def process_individual_data(
         individual_data["Employee Income"].fillna(0.0).values
         + individual_data["Income from Unemployment Benefits"].fillna(0.0).values
     )
-    
+
     # Create Corresponding Household ID from HID column
     individual_data["Corresponding Household ID"] = individual_data["HID"]
-    
+
     individual_data = individual_data[
         [
             "Gender",
@@ -384,7 +384,7 @@ def fill_individual_nace(
         individual_data["Employment Industry"] == -9,
         "Employment Industry",
     ] = np.nan
-    
+
     # For WAS data, we'll assign industries randomly based on the available industries
     # since we don't have a direct mapping from SIC codes to the model's industry categories
     individual_data["Employment Industry"] = individual_data["Employment Industry"].astype(object)
@@ -411,12 +411,14 @@ def fill_individual_nace(
     individual_data.loc[individual_data["Activity Status"] == 3, "Employment Industry"] = np.nan
 
     # Count employees by sector - ensure we get a Series, not a DataFrame
-    n_employees_by_sector_series = individual_data.groupby(
-        "Employment Industry", group_keys=False
-    )["Activity Status"].apply(lambda x: (x == 1).sum())
+    n_employees_by_sector_series = individual_data.groupby("Employment Industry", group_keys=False)[
+        "Activity Status"
+    ].apply(lambda x: (x == 1).sum())
     # Use the actual number of industries, not the default n_industries
     actual_n_industries = len(industries)
-    n_employees_by_sector_series = n_employees_by_sector_series.reindex(range(actual_n_industries)).fillna(0).astype("int")
+    n_employees_by_sector_series = (
+        n_employees_by_sector_series.reindex(range(actual_n_industries)).fillna(0).astype("int")
+    )
 
     n_employees_by_sector = n_employees_by_sector_series.values
 
@@ -454,7 +456,9 @@ def fill_individual_nace(
 
     new_industries = np.random.choice(range(len(industries)), len(individuals_without_industry_pos), replace=True)
 
-    individual_data.iloc[individuals_without_industry_pos, individual_data.columns.get_loc("Employment Industry")] = new_industries
+    individual_data.iloc[individuals_without_industry_pos, individual_data.columns.get_loc("Employment Industry")] = (
+        new_industries
+    )
 
     # # Fill-in missing sectors
     # sectors_missing = np.where(frequencies == 0)[0]
@@ -534,9 +538,13 @@ def reassign_industry(
                 individual_data.loc[individuals_to_reassign, "Employment Industry"] = ind
 
             # update the number of employees by industry
-            n_employees_by_industry_series = individual_data.groupby("Employment Industry").apply(lambda x: (x["Activity Status"] == 1).sum())
+            n_employees_by_industry_series = individual_data.groupby("Employment Industry").apply(
+                lambda x: (x["Activity Status"] == 1).sum()
+            )
             # Ensure we have the correct size by reindexing to include all industries
-            n_employees_by_industry = n_employees_by_industry_series.reindex(range(len(n_firms_by_industry))).fillna(0).astype(int).values
+            n_employees_by_industry = (
+                n_employees_by_industry_series.reindex(range(len(n_firms_by_industry))).fillna(0).astype(int).values
+            )
 
     return individual_data, n_employees_by_industry
 

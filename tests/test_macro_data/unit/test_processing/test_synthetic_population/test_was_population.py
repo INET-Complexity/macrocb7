@@ -22,6 +22,7 @@ columns, degenerate inputs). Each fallback test:
 
 Fallback use is an informational outcome — tests PASS rather than fail.
 """
+
 from __future__ import annotations
 
 import logging
@@ -42,7 +43,10 @@ from ..was_pipeline_helpers import build_synthetic_was_population_for_tests
 WAS_LOGGER = "root"  # module uses ``logging.warning`` (root logger)
 WAS_MODULE_PATH = (
     Path(__file__).resolve().parents[5]
-    / "macro_data" / "processing" / "synthetic_population" / "was_synthetic_population.py"
+    / "macro_data"
+    / "processing"
+    / "synthetic_population"
+    / "was_synthetic_population.py"
 )
 
 
@@ -59,10 +63,12 @@ def _make_minimal_population(
     actually reads need to be populated in ``household_data`` / ``individual_data``.
     """
     if individual_data is None:
-        individual_data = pd.DataFrame({
-            "HID": household_data.get("HID", pd.Series(range(len(household_data)))).tolist(),
-            "Age": [35] * len(household_data),
-        })
+        individual_data = pd.DataFrame(
+            {
+                "HID": household_data.get("HID", pd.Series(range(len(household_data)))).tolist(),
+                "Age": [35] * len(household_data),
+            }
+        )
     weights = np.full(n_industries, 1.0 / n_industries)
     return SyntheticWASPopulation(
         country_name="GBR",
@@ -129,20 +135,19 @@ def test_synthetic_was_population_tenure_from_readers():
 
 
 def _unavailable_warnings(caplog: pytest.LogCaptureFixture, needle: str) -> list[str]:
-    return [
-        r.getMessage() for r in caplog.records
-        if r.levelno == logging.WARNING and needle in r.getMessage()
-    ]
+    return [r.getMessage() for r in caplog.records if r.levelno == logging.WARNING and needle in r.getMessage()]
 
 
 def test_saving_rates_fallback_to_5pct_when_two_year_savings_missing(
     caplog: pytest.LogCaptureFixture,
 ):
     """No ``Two-Year Savings`` column → flat 5% Saving Rate, single WARNING logged."""
-    households = pd.DataFrame({
-        "HID": [1, 2, 3],
-        "Income": [20_000.0, 40_000.0, 60_000.0],
-    })
+    households = pd.DataFrame(
+        {
+            "HID": [1, 2, 3],
+            "Income": [20_000.0, 40_000.0, 60_000.0],
+        }
+    )
     population = _make_minimal_population(households)
     caplog.set_level(logging.WARNING)
 
@@ -159,11 +164,13 @@ def test_saving_rates_computed_when_two_year_savings_present(
     caplog: pytest.LogCaptureFixture,
 ):
     """With ``Two-Year Savings`` present → rate = savings/(2·income), clipped to [0, 1)."""
-    households = pd.DataFrame({
-        "HID": [1, 2, 3],
-        "Income": [20_000.0, 50_000.0, 100_000.0],
-        "Two-Year Savings": [2_000.0, 10_000.0, 400_000.0],  # last row implies rate > 1
-    })
+    households = pd.DataFrame(
+        {
+            "HID": [1, 2, 3],
+            "Income": [20_000.0, 50_000.0, 100_000.0],
+            "Two-Year Savings": [2_000.0, 10_000.0, 400_000.0],  # last row implies rate > 1
+        }
+    )
     population = _make_minimal_population(households)
     caplog.set_level(logging.WARNING)
 
@@ -180,10 +187,12 @@ def test_deposits_fallback_when_savings_column_missing(
     caplog: pytest.LogCaptureFixture,
 ):
     """No ``Total value of savings accounts`` column → ``Wealth in Deposits`` = 0, WARNING logged."""
-    households = pd.DataFrame({
-        "HID": [1, 2],
-        "Income": [30_000.0, 45_000.0],
-    })
+    households = pd.DataFrame(
+        {
+            "HID": [1, 2],
+            "Income": [30_000.0, 45_000.0],
+        }
+    )
     population = _make_minimal_population(households)
     caplog.set_level(logging.WARNING)
 
@@ -209,12 +218,14 @@ def test_consumption_normalization_guards_against_zero_income(
         "macro_data.processing.synthetic_population.was_synthetic_population.fit_linear",
         lambda **_: None,
     )
-    households = pd.DataFrame({
-        "HID": [1, 2, 3],
-        "Income": [0.0, 0.0, 0.0],
-        "Saving Rate": [0.1, 0.2, 0.3],
-        "Debt": [0.0, 0.0, 0.0],
-    })
+    households = pd.DataFrame(
+        {
+            "HID": [1, 2, 3],
+            "Income": [0.0, 0.0, 0.0],
+            "Saving Rate": [0.1, 0.2, 0.3],
+            "Debt": [0.0, 0.0, 0.0],
+        }
+    )
     population = _make_minimal_population(households)
     caplog.set_level(logging.WARNING)
 
@@ -226,22 +237,24 @@ def test_consumption_normalization_guards_against_zero_income(
 
     assert np.isfinite(population.household_data["Saving Rate"].values).all()
     warn_msgs = [r.getMessage() for r in caplog.records if r.levelno == logging.WARNING]
-    assert any("current consumption total is non-finite or zero" in m for m in warn_msgs), (
-        f"Expected step1 current-total guard WARNING. Got: {warn_msgs}"
-    )
-    assert any("income-weighted savings sum" in m for m in warn_msgs), (
-        f"Expected step2 income-weighted guard WARNING. Got: {warn_msgs}"
-    )
+    assert any(
+        "current consumption total is non-finite or zero" in m for m in warn_msgs
+    ), f"Expected step1 current-total guard WARNING. Got: {warn_msgs}"
+    assert any(
+        "income-weighted savings sum" in m for m in warn_msgs
+    ), f"Expected step2 income-weighted guard WARNING. Got: {warn_msgs}"
 
 
 def test_wealth_distribution_fallback_when_inputs_nonfinite(
     caplog: pytest.LogCaptureFixture,
 ):
     """All-NaN income → wealth model fitted on zeros with a WARNING."""
-    households = pd.DataFrame({
-        "HID": [1, 2],
-        "Income": [np.nan, np.nan],
-    })
+    households = pd.DataFrame(
+        {
+            "HID": [1, 2],
+            "Income": [np.nan, np.nan],
+        }
+    )
     individuals = pd.DataFrame({"HID": [1, 2], "Age": [np.nan, np.nan]})
     population = _make_minimal_population(households, individual_data=individuals)
     caplog.set_level(logging.WARNING)
@@ -277,11 +290,13 @@ def test_add_emissions_writes_emissions_column():
     n_industries = 3
     consumption = [[1_000.0, 2_000.0, 1_500.0], [2_000.0, 3_000.0, 2_500.0]]
     investment = [[500.0, 1_000.0, 800.0], [1_000.0, 1_500.0, 1_200.0]]
-    households = pd.DataFrame({
-        "HID": [1, 2],
-        "Consumption": consumption,
-        "Investment": investment,
-    })
+    households = pd.DataFrame(
+        {
+            "HID": [1, 2],
+            "Consumption": consumption,
+            "Investment": investment,
+        }
+    )
     population = _make_minimal_population(households, n_industries=n_industries)
 
     emission_factors = np.array([0.1, 0.2, 0.15])
@@ -289,8 +304,7 @@ def test_add_emissions_writes_emissions_column():
     population.add_emissions(emission_factors, emitting_indices, tau_cf=0.1)
 
     expected = [
-        sum(c * f for c, f in zip(consumption[i] + investment[i], np.tile(emission_factors, 2)))
-        for i in range(2)
+        sum(c * f for c, f in zip(consumption[i] + investment[i], np.tile(emission_factors, 2))) for i in range(2)
     ]
     assert "Emissions" in population.household_data.columns
     np.testing.assert_allclose(population.household_data["Emissions"].values, expected)
@@ -305,11 +319,7 @@ def test_was_synthetic_population_module_has_no_debug_prints():
     diagnostics; this test prevents them from being reintroduced accidentally.
     """
     source = WAS_MODULE_PATH.read_text(encoding="utf-8")
-    offending = [
-        line for line in source.splitlines()
-        if line.lstrip().startswith("print(")
-    ]
-    assert not offending, (
-        "was_synthetic_population.py must not contain bare print(...) calls; "
-        f"found:\n" + "\n".join(offending)
-    )
+    offending = [line for line in source.splitlines() if line.lstrip().startswith("print(")]
+    assert (
+        not offending
+    ), "was_synthetic_population.py must not contain bare print(...) calls; " f"found:\n" + "\n".join(offending)

@@ -165,9 +165,7 @@ def _match_country_iot_with_sea(
         get_sea(country_name, "Value Added", sea_reader) - get_sea(country_name, "Capital Compensation", sea_reader),
     )
     idx = (country_name, sea_reader.industries)
-    sea_reader.df.loc[idx, "Capital Stock"] = (
-        sea_reader.df.loc[idx, "Capital Stock"].values * va_factor
-    )
+    sea_reader.df.loc[idx, "Capital Stock"] = sea_reader.df.loc[idx, "Capital Stock"].values * va_factor
 
     sea_reader.df.loc[sea_reader.df["Value Added"] == 0] = 0
 

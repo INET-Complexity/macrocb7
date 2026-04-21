@@ -121,12 +121,8 @@ def _btl_allocation(household_data: pd.DataFrame) -> tuple[np.ndarray, np.ndarra
     sh_col = "Number of second homes"
     btl_col = next((c for c in _BTL_COLUMN_NAMES if c in household_data.columns), None)
     if sh_col in household_data.columns and btl_col is not None:
-        second_raw = (
-            pd.to_numeric(household_data[sh_col], errors="coerce").fillna(0).clip(lower=0).values.astype(int)
-        )
-        btl_raw = (
-            pd.to_numeric(household_data[btl_col], errors="coerce").fillna(0).clip(lower=0).values.astype(int)
-        )
+        second_raw = pd.to_numeric(household_data[sh_col], errors="coerce").fillna(0).clip(lower=0).values.astype(int)
+        btl_raw = pd.to_numeric(household_data[btl_col], errors="coerce").fillna(0).clip(lower=0).values.astype(int)
         # Some WAS builds report other=0 while second+btl>0; bump other so BTL stock survives.
         other = np.maximum(other, second_raw + btl_raw)
         second = np.minimum(second_raw, other)
@@ -137,11 +133,7 @@ def _btl_allocation(household_data: pd.DataFrame) -> tuple[np.ndarray, np.ndarra
             btl = other.copy()
     else:
         btl = other.copy()
-    v_other = (
-        pd.to_numeric(household_data["Value of other Properties"], errors="coerce")
-        .fillna(0)
-        .values.astype(float)
-    )
+    v_other = pd.to_numeric(household_data["Value of other Properties"], errors="coerce").fillna(0).values.astype(float)
     with np.errstate(divide="ignore", invalid="ignore"):
         frac = np.where(other > 0, btl.astype(float) / other.astype(float), 0.0)
     value_btl = v_other * frac
@@ -254,8 +246,7 @@ def set_housing_df(
     if all(col in housing_df.columns for col in ["Rent", "Value"]):
         if not housing_df[["Rent", "Value"]].notna().any().all():
             logger.warning(
-                "Housing imputation: Rent or Value has no observed values; "
-                "skipping imputer and filling with 0."
+                "Housing imputation: Rent or Value has no observed values; " "skipping imputer and filling with 0."
             )
         else:
             try:
@@ -484,11 +475,7 @@ def housing_info_from_population(rental_income_taxes: float, synthetic_populatio
     if len(ind_curr_btl) > 0:
         rent_income_sum = household_data.loc[ind_curr_btl, "Rental Income from Real Estate"].sum()
         if rent_income_sum > 0:
-            rescale_variable = (
-                (1 - rental_income_taxes)
-                * household_data["Rent Paid"].sum()
-                / rent_income_sum
-            )
+            rescale_variable = (1 - rental_income_taxes) * household_data["Rent Paid"].sum() / rent_income_sum
             household_data.loc[ind_curr_btl, "Rental Income from Real Estate"] *= rescale_variable
     num_additional_properties = btl_counts.astype(int)
     landlord_ids = np.flatnonzero(num_additional_properties > 0)

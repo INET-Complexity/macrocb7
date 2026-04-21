@@ -199,9 +199,9 @@ def build_unemployment_model(benefits_inflation_data: pd.DataFrame, regression_w
     Returns:
         LinearRegression: Estimated model for preprocessing, or None if insufficient data
     """
-    benefits_inflation_data["Unemployment benefits growth ratio"] = (
-        1 + benefits_inflation_data["Unemployment Benefits"].pct_change(fill_method=None)
-    )
+    benefits_inflation_data["Unemployment benefits growth ratio"] = 1 + benefits_inflation_data[
+        "Unemployment Benefits"
+    ].pct_change(fill_method=None)
     selection = benefits_inflation_data.iloc[-regression_window:].dropna()
     if selection.shape[0] > 0:
         model = LinearRegression()
@@ -229,9 +229,9 @@ def build_other_benefits_model(benefits_inflation_data: pd.DataFrame, regression
     Returns:
         LinearRegression: Estimated model for preprocessing, or None if insufficient data
     """
-    benefits_inflation_data["Other benefits growth ratio"] = (
-        1 + benefits_inflation_data["Other Total Benefits"].pct_change(fill_method=None)
-    )
+    benefits_inflation_data["Other benefits growth ratio"] = 1 + benefits_inflation_data[
+        "Other Total Benefits"
+    ].pct_change(fill_method=None)
     selection = benefits_inflation_data.iloc[-regression_window:].dropna()
     if selection.shape[0] > 0:
         model = LinearRegression()

@@ -10,18 +10,18 @@ from ``test_was_reader_with_real_data`` when run with ``pytest -s`` and real .dt
 """
 
 import logging
-import pytest
-import pandas as pd
 from pathlib import Path
 from unittest.mock import patch
 
+import pandas as pd
+import pytest
 from pandas.io.stata import StataReader
 
 from macro_data.readers.population_data.was_reader import (
-    WASReader,
     FINCV_NOMINAL_IMPUTE,
     LOGICAL_FALLBACK_PAIRS,
     RENTAL_INCOME_NOMINAL_IMPUTE,
+    WASReader,
     get_var_mapping,
     household_var_mapping,
     person_var_mapping,
@@ -30,37 +30,42 @@ from macro_data.readers.population_data.was_reader import (
 
 WAS_READER_LOGGER = "macro_data.readers.population_data.was_reader"
 
+
 class TestWASReader:
     """Test class for WASReader functionality."""
 
     @pytest.fixture
     def sample_individuals_data(self):
         """Create sample individual-level data."""
-        return pd.DataFrame({
-            'personr7': [1, 2, 1, 1, 2],
-            'CASER7': [1001, 1001, 1002, 1003, 1003],
-            'R7xshhwgt': [1.2, 1.1, 0.9, 1.3, 1.0],
-            'sexr7': [1, 2, 1, 2, 1],
-            'DVAge17R7': [25, 30, 45, 35, 28],
-            'edlevelr7': [3, 4, 2, 5, 3],
-            'wrkingr7': [1, 1, 0, 1, 1],
-            'dvgrspayannualr7': [30000, 40000, 0, 50000, 35000],
-            'dvnetpayannualr7': [24000, 32000, 0, 40000, 28000],
-            'DvtotgirR7': [30000, 40000, 0, 50000, 35000],
-        })
+        return pd.DataFrame(
+            {
+                "personr7": [1, 2, 1, 1, 2],
+                "CASER7": [1001, 1001, 1002, 1003, 1003],
+                "R7xshhwgt": [1.2, 1.1, 0.9, 1.3, 1.0],
+                "sexr7": [1, 2, 1, 2, 1],
+                "DVAge17R7": [25, 30, 45, 35, 28],
+                "edlevelr7": [3, 4, 2, 5, 3],
+                "wrkingr7": [1, 1, 0, 1, 1],
+                "dvgrspayannualr7": [30000, 40000, 0, 50000, 35000],
+                "dvnetpayannualr7": [24000, 32000, 0, 40000, 28000],
+                "DvtotgirR7": [30000, 40000, 0, 50000, 35000],
+            }
+        )
 
     @pytest.fixture
     def sample_households_data(self):
         """Create sample household-level data."""
-        return pd.DataFrame({
-            'CASER7': [1001, 1002, 1003],
-            'hvaluer7': [200000, 150000, 300000],
-            'DVHValueR7': [200000, 150000, 300000],
-            'DVSaValR7_SUM': [10000, 5000, 20000],
-            'TotmortR7': [120000, 80000, 200000],
-            'hhldrr7': [1, 2, 1],
-            'dvrentpaidr7': [0, 800, 0],
-        })
+        return pd.DataFrame(
+            {
+                "CASER7": [1001, 1002, 1003],
+                "hvaluer7": [200000, 150000, 300000],
+                "DVHValueR7": [200000, 150000, 300000],
+                "DVSaValR7_SUM": [10000, 5000, 20000],
+                "TotmortR7": [120000, 80000, 200000],
+                "hhldrr7": [1, 2, 1],
+                "dvrentpaidr7": [0, 800, 0],
+            }
+        )
 
     def test_initialization(self, sample_individuals_data, sample_households_data):
         """Test WASReader initialization with valid data."""
@@ -69,7 +74,7 @@ class TestWASReader:
             individuals_df=sample_individuals_data,
             households_df=sample_households_data,
         )
-        
+
         assert was_reader.country_name_short == "GB"
         assert len(was_reader.individuals_df) == 5
         assert len(was_reader.households_df) == 3
@@ -84,7 +89,7 @@ class TestWASReader:
             individuals_df=empty_df,
             households_df=empty_df,
         )
-        
+
         assert was_reader.country_name_short == "GB"
         assert len(was_reader.individuals_df) == 0
         assert len(was_reader.households_df) == 0
@@ -92,12 +97,14 @@ class TestWASReader:
     @patch("pandas.read_stata")
     def test_read_stata_basic_functionality(self, mock_read_stata):
         """Test read_stata with person file uses person_var_mapping."""
-        mock_data = pd.DataFrame({
-            "personr7": [1, 2, 3],
-            "sexr7": [1, 2, 1],
-            "DVAge17r7": [25, 30, 45],
-            "unmapped_var": [1, 2, 3],
-        })
+        mock_data = pd.DataFrame(
+            {
+                "personr7": [1, 2, 3],
+                "sexr7": [1, 2, 1],
+                "DVAge17r7": [25, 30, 45],
+                "unmapped_var": [1, 2, 3],
+            }
+        )
         mock_read_stata.return_value = mock_data
 
         result = WASReader.read_stata(
@@ -109,14 +116,12 @@ class TestWASReader:
             file_type="person",
         )
 
-        mock_read_stata.assert_called_once_with(
-            "test_path.dta", preserve_dtypes=False, convert_categoricals=False
-        )
+        mock_read_stata.assert_called_once_with("test_path.dta", preserve_dtypes=False, convert_categoricals=False)
         assert "Sex" in result.columns
         assert "Grouped age (17 categories)" in result.columns
         assert "unmapped_var" not in result.columns
         assert result.index.name == "Person number"
-        
+
     @patch("glob.glob")
     @patch.object(WASReader, "read_stata")
     def test_from_stata_success(self, mock_read_stata, mock_glob):
@@ -198,9 +203,11 @@ class TestWASReader:
     @patch("pandas.read_stata")
     def test_read_stata_data_type_conversion_errors(self, mock_read_stata):
         """Test that invalid monetary values are coerced to NaN (household file)."""
-        mock_data = pd.DataFrame({
-            "Dvtotgirr7": [30000, "N/A", 50000],
-        })
+        mock_data = pd.DataFrame(
+            {
+                "Dvtotgirr7": [30000, "N/A", 50000],
+            }
+        )
         mock_read_stata.return_value = mock_data
 
         result = WASReader.read_stata(
@@ -225,7 +232,15 @@ class TestWASReader:
             assert var in person_r7, f"Variable {var} not in person mapping for r7"
 
         hh_r7 = get_var_mapping("r7", household_var_mapping)
-        hh_vars = ["Dvtotgirr7", "hvaluer7", "DVSaValr7_aggr", "DVFFAssetsr7_aggr", "Totmortr7", "TOTCSCr7_aggr", "dvrentpaidr7"]
+        hh_vars = [
+            "Dvtotgirr7",
+            "hvaluer7",
+            "DVSaValr7_aggr",
+            "DVFFAssetsr7_aggr",
+            "Totmortr7",
+            "TOTCSCr7_aggr",
+            "dvrentpaidr7",
+        ]
         for var in hh_vars:
             assert var in hh_r7, f"Variable {var} not in household mapping for r7"
 
@@ -249,11 +264,13 @@ class TestWASReader:
     @patch("pandas.read_stata")
     def test_rental_income_missing_codes(self, mock_read_stata):
         """Test rental income -7→NaN (not applicable), -9/-8/-6→12000.01 (value unknown)."""
-        mock_data = pd.DataFrame({
-            "personr7": [1, 2, 3, 4, 5],
-            "sexr7": [1, 2, 1, 2, 1],
-            "DVGrsRentAmtAnnualr7": [5000, -7, -9, -8, 2000],
-        })
+        mock_data = pd.DataFrame(
+            {
+                "personr7": [1, 2, 3, 4, 5],
+                "sexr7": [1, 2, 1, 2, 1],
+                "DVGrsRentAmtAnnualr7": [5000, -7, -9, -8, 2000],
+            }
+        )
         mock_read_stata.return_value = mock_data
 
         result = WASReader.read_stata(
@@ -276,11 +293,13 @@ class TestWASReader:
     @patch("pandas.read_stata")
     def test_rental_income_fallback(self, mock_read_stata):
         """Test dvrentamtannual used when dvrentincamannual is missing."""
-        mock_data = pd.DataFrame({
-            "personr7": [1, 2],
-            "sexr7": [1, 2],
-            "dvrentamtannualr7": [3000, 6000],
-        })
+        mock_data = pd.DataFrame(
+            {
+                "personr7": [1, 2],
+                "sexr7": [1, 2],
+                "dvrentamtannualr7": [3000, 6000],
+            }
+        )
         mock_read_stata.return_value = mock_data
 
         result = WASReader.read_stata(
@@ -302,11 +321,13 @@ class TestWASReader:
     @patch("pandas.read_stata")
     def test_investment_income_missing_codes(self, mock_read_stata):
         """Test fincv -7→NaN, -9/-8/-6→100.01."""
-        mock_data = pd.DataFrame({
-            "personr7": [1, 2, 3, 4],
-            "sexr7": [1, 2, 1, 2],
-            "fincvr7": [500, -7, -9, 200],
-        })
+        mock_data = pd.DataFrame(
+            {
+                "personr7": [1, 2, 3, 4],
+                "sexr7": [1, 2, 1, 2],
+                "fincvr7": [500, -7, -9, 200],
+            }
+        )
         mock_read_stata.return_value = mock_data
 
         result = WASReader.read_stata(
@@ -328,11 +349,13 @@ class TestWASReader:
     @patch("pandas.read_stata")
     def test_investment_income_fallback(self, mock_read_stata):
         """Test DVNIINV used when fincv is missing."""
-        mock_data = pd.DataFrame({
-            "personr7": [1, 2],
-            "sexr7": [1, 2],
-            "DVNIINVr7": [3, 7],
-        })
+        mock_data = pd.DataFrame(
+            {
+                "personr7": [1, 2],
+                "sexr7": [1, 2],
+                "DVNIINVr7": [3, 7],
+            }
+        )
         mock_read_stata.return_value = mock_data
 
         result = WASReader.read_stata(
@@ -374,21 +397,18 @@ class TestWASReader:
 
     @staticmethod
     def _unavailable_warning_records(caplog: pytest.LogCaptureFixture) -> list[logging.LogRecord]:
-        return [
-            r for r in caplog.records
-            if r.levelno == logging.WARNING and "unavailable" in r.getMessage()
-        ]
+        return [r for r in caplog.records if r.levelno == logging.WARNING and "unavailable" in r.getMessage()]
 
     @patch("pandas.read_stata")
-    def test_yinac_fallback_logs_info_not_warning(
-        self, mock_read_stata, caplog: pytest.LogCaptureFixture
-    ):
+    def test_yinac_fallback_logs_info_not_warning(self, mock_read_stata, caplog: pytest.LogCaptureFixture):
         """YInActr7 (alias) alone satisfies 'Reason for economic inactivity'; primary YInAcr7 absent → INFO only."""
-        mock_read_stata.return_value = pd.DataFrame({
-            "personr7": [1, 2],
-            "sexr7": [1, 2],
-            "YInActr7": [1, 3],
-        })
+        mock_read_stata.return_value = pd.DataFrame(
+            {
+                "personr7": [1, 2],
+                "sexr7": [1, 2],
+                "YInActr7": [1, 3],
+            }
+        )
         caplog.set_level(logging.INFO, logger=WAS_READER_LOGGER)
 
         result = WASReader.read_stata(
@@ -403,24 +423,22 @@ class TestWASReader:
         assert "Reason for economic inactivity" in result.columns
         info_msgs = [r.getMessage() for r in self._fallback_info_records(caplog)]
         assert any(
-            "Reason for economic inactivity" in m and "YInActr7" in m and "YInAcr7" in m
-            for m in info_msgs
+            "Reason for economic inactivity" in m and "YInActr7" in m and "YInAcr7" in m for m in info_msgs
         ), f"Expected YInAc→YInAct fallback INFO log; got: {info_msgs}"
         assert not any(
-            "Reason for economic inactivity" in r.getMessage()
-            for r in self._unavailable_warning_records(caplog)
+            "Reason for economic inactivity" in r.getMessage() for r in self._unavailable_warning_records(caplog)
         )
 
     @patch("pandas.read_stata")
-    def test_rental_primary_and_alternate_both_acceptable(
-        self, mock_read_stata, caplog: pytest.LogCaptureFixture
-    ):
+    def test_rental_primary_and_alternate_both_acceptable(self, mock_read_stata, caplog: pytest.LogCaptureFixture):
         """Only RentAmtr7 (alternate source) present → reader succeeds, no 'unavailable' warning for rental."""
-        mock_read_stata.return_value = pd.DataFrame({
-            "personr7": [1, 2],
-            "sexr7": [1, 2],
-            "RentAmtr7": [3000, 6000],
-        })
+        mock_read_stata.return_value = pd.DataFrame(
+            {
+                "personr7": [1, 2],
+                "sexr7": [1, 2],
+                "RentAmtr7": [3000, 6000],
+            }
+        )
         caplog.set_level(logging.INFO, logger=WAS_READER_LOGGER)
 
         result = WASReader.read_stata(
@@ -434,20 +452,20 @@ class TestWASReader:
 
         assert "DV - Annual amount (£) received from rental income" in result.columns
         warn_msgs = [r.getMessage() for r in self._unavailable_warning_records(caplog)]
-        assert not any("rental income" in m for m in warn_msgs), (
-            f"Rental primary/alternate are paired; neither should be flagged unavailable. Got: {warn_msgs}"
-        )
+        assert not any(
+            "rental income" in m for m in warn_msgs
+        ), f"Rental primary/alternate are paired; neither should be flagged unavailable. Got: {warn_msgs}"
 
     @patch("pandas.read_stata")
-    def test_investment_primary_and_alternate_both_acceptable(
-        self, mock_read_stata, caplog: pytest.LogCaptureFixture
-    ):
+    def test_investment_primary_and_alternate_both_acceptable(self, mock_read_stata, caplog: pytest.LogCaptureFixture):
         """Only DVNIINVr7 (alternate) present → reader succeeds, no 'unavailable' warning for investment income."""
-        mock_read_stata.return_value = pd.DataFrame({
-            "personr7": [1, 2],
-            "sexr7": [1, 2],
-            "DVNIINVr7": [3, 7],
-        })
+        mock_read_stata.return_value = pd.DataFrame(
+            {
+                "personr7": [1, 2],
+                "sexr7": [1, 2],
+                "DVNIINVr7": [3, 7],
+            }
+        )
         caplog.set_level(logging.INFO, logger=WAS_READER_LOGGER)
 
         result = WASReader.read_stata(
@@ -462,19 +480,19 @@ class TestWASReader:
         primary = "Total income in £ over last 12 months received in dividends, interest or return on investments"
         assert primary in result.columns
         warn_msgs = [r.getMessage() for r in self._unavailable_warning_records(caplog)]
-        assert not any(primary in m for m in warn_msgs), (
-            f"fincv/DVNIINV are paired; neither should be flagged unavailable. Got: {warn_msgs}"
-        )
+        assert not any(
+            primary in m for m in warn_msgs
+        ), f"fincv/DVNIINV are paired; neither should be flagged unavailable. Got: {warn_msgs}"
 
     @patch("pandas.read_stata")
-    def test_totpen_alias_fallback_logs_info(
-        self, mock_read_stata, caplog: pytest.LogCaptureFixture
-    ):
+    def test_totpen_alias_fallback_logs_info(self, mock_read_stata, caplog: pytest.LogCaptureFixture):
         """Only totalpenr7_aggr (alias) present → satisfies 'Total value of individual pension wealth'; INFO log emitted."""
-        mock_read_stata.return_value = pd.DataFrame({
-            "CASER7": [1, 2],
-            "totalpenr7_aggr": [12_000, 45_000],
-        })
+        mock_read_stata.return_value = pd.DataFrame(
+            {
+                "CASER7": [1, 2],
+                "totalpenr7_aggr": [12_000, 45_000],
+            }
+        )
         caplog.set_level(logging.INFO, logger=WAS_READER_LOGGER)
 
         result = WASReader.read_stata(
@@ -489,8 +507,7 @@ class TestWASReader:
         assert "Total value of individual pension wealth" in result.columns
         info_msgs = [r.getMessage() for r in self._fallback_info_records(caplog)]
         assert any(
-            "Total value of individual pension wealth" in m and "totalpenr7_aggr" in m
-            for m in info_msgs
+            "Total value of individual pension wealth" in m and "totalpenr7_aggr" in m for m in info_msgs
         ), f"Expected TOTPEN→totalpen fallback INFO; got: {info_msgs}"
         assert not any(
             "Total value of individual pension wealth" in r.getMessage()
@@ -498,14 +515,14 @@ class TestWASReader:
         )
 
     @patch("pandas.read_stata")
-    def test_totcsc_sum_alias_fallback_logs_info(
-        self, mock_read_stata, caplog: pytest.LogCaptureFixture
-    ):
+    def test_totcsc_sum_alias_fallback_logs_info(self, mock_read_stata, caplog: pytest.LogCaptureFixture):
         """Only TOTCSCr7_SUM (alias) present → satisfies credit-card balance standard; INFO log emitted."""
-        mock_read_stata.return_value = pd.DataFrame({
-            "CASER7": [1, 2],
-            "TOTCSCr7_SUM": [500, 1_500],
-        })
+        mock_read_stata.return_value = pd.DataFrame(
+            {
+                "CASER7": [1, 2],
+                "TOTCSCr7_SUM": [500, 1_500],
+            }
+        )
         caplog.set_level(logging.INFO, logger=WAS_READER_LOGGER)
 
         result = WASReader.read_stata(
@@ -520,20 +537,20 @@ class TestWASReader:
         standard = "Hhold total outstanding credit/store/charge card balance"
         assert standard in result.columns
         info_msgs = [r.getMessage() for r in self._fallback_info_records(caplog)]
-        assert any(standard in m and "TOTCSCr7_SUM" in m for m in info_msgs), (
-            f"Expected TOTCSC_aggr→TOTCSC_SUM fallback INFO; got: {info_msgs}"
-        )
+        assert any(
+            standard in m and "TOTCSCr7_SUM" in m for m in info_msgs
+        ), f"Expected TOTCSC_aggr→TOTCSC_SUM fallback INFO; got: {info_msgs}"
 
     @patch("pandas.read_stata")
-    def test_siccode_pair_treated_as_interchangeable(
-        self, mock_read_stata, caplog: pytest.LogCaptureFixture
-    ):
+    def test_siccode_pair_treated_as_interchangeable(self, mock_read_stata, caplog: pytest.LogCaptureFixture):
         """Only sic_2digitr7 present → 'SICCODE' should NOT be flagged unavailable (paired)."""
-        mock_read_stata.return_value = pd.DataFrame({
-            "personr7": [1, 2],
-            "sexr7": [1, 2],
-            "sic_2digitr7": [10, 62],
-        })
+        mock_read_stata.return_value = pd.DataFrame(
+            {
+                "personr7": [1, 2],
+                "sexr7": [1, 2],
+                "sic_2digitr7": [10, 62],
+            }
+        )
         caplog.set_level(logging.INFO, logger=WAS_READER_LOGGER)
 
         WASReader.read_stata(
@@ -546,19 +563,19 @@ class TestWASReader:
         )
 
         warn_msgs = [r.getMessage() for r in self._unavailable_warning_records(caplog)]
-        assert not any("SICCODE" in m and "2-digit" not in m for m in warn_msgs), (
-            f"SICCODE should be treated as paired with SICCODE 2-digit. Got: {warn_msgs}"
-        )
+        assert not any(
+            "SICCODE" in m and "2-digit" not in m for m in warn_msgs
+        ), f"SICCODE should be treated as paired with SICCODE 2-digit. Got: {warn_msgs}"
 
     @patch("pandas.read_stata")
-    def test_genuinely_missing_standard_emits_warning(
-        self, mock_read_stata, caplog: pytest.LogCaptureFixture
-    ):
+    def test_genuinely_missing_standard_emits_warning(self, mock_read_stata, caplog: pytest.LogCaptureFixture):
         """If BOTH rental primary and alternate are absent, the warning should list rental as unavailable."""
-        mock_read_stata.return_value = pd.DataFrame({
-            "personr7": [1, 2],
-            "sexr7": [1, 2],
-        })
+        mock_read_stata.return_value = pd.DataFrame(
+            {
+                "personr7": [1, 2],
+                "sexr7": [1, 2],
+            }
+        )
         caplog.set_level(logging.INFO, logger=WAS_READER_LOGGER)
 
         WASReader.read_stata(
@@ -580,7 +597,9 @@ class TestWASReader:
         all_standards = set(person_var_mapping.values()) | set(household_var_mapping.values())
         for primary, alternate in LOGICAL_FALLBACK_PAIRS:
             assert primary in all_standards, f"LOGICAL_FALLBACK_PAIRS primary '{primary}' not a mapped standard name"
-            assert alternate in all_standards, f"LOGICAL_FALLBACK_PAIRS alternate '{alternate}' not a mapped standard name"
+            assert (
+                alternate in all_standards
+            ), f"LOGICAL_FALLBACK_PAIRS alternate '{alternate}' not a mapped standard name"
 
     def test_dataframe_attributes(self, sample_individuals_data, sample_households_data):
         """Test that WASReader properly stores and exposes DataFrame attributes."""
@@ -589,15 +608,15 @@ class TestWASReader:
             individuals_df=sample_individuals_data,
             households_df=sample_households_data,
         )
-        
+
         # Test that DataFrames are accessible as attributes
-        assert hasattr(was_reader, 'individuals_df')
-        assert hasattr(was_reader, 'households_df')
-        
+        assert hasattr(was_reader, "individuals_df")
+        assert hasattr(was_reader, "households_df")
+
         # Test that they are the same objects
         assert was_reader.individuals_df is sample_individuals_data
         assert was_reader.households_df is sample_households_data
-        
+
         # Test that they are DataFrames
         assert isinstance(was_reader.individuals_df, pd.DataFrame)
         assert isinstance(was_reader.households_df, pd.DataFrame)
@@ -611,7 +630,7 @@ class TestWASReader:
             households_df=sample_households_data,
         )
         assert was_reader.country_name_short == "GB"
-        
+
         # Test with different country code (should still work)
         was_reader_uk = WASReader(
             country_name_short="UK",
@@ -644,8 +663,7 @@ class TestWASReader:
 
         if was_data_path is None or round_number is None:
             pytest.skip(
-                f"WAS .dta files not found in {external_was_path} "
-                "(was_round_N_*_eul_*.dta / was_wave_N_*_eul_*.dta)"
+                f"WAS .dta files not found in {external_was_path} " "(was_round_N_*_eul_*.dta / was_wave_N_*_eul_*.dta)"
             )
 
         was_reader = WASReader.from_stata(
@@ -768,15 +786,13 @@ class TestWASReader:
                         fallback_name = stata_name.replace(suffix, alt_suffix)
                         found = fallback_name.lower() in hh_cols_lower
                     is_fallback = any(
-                        standard_name == name and marker in stata_name.lower()
-                        for name, marker in same_name_fallbacks
+                        standard_name == name and marker in stata_name.lower() for name, marker in same_name_fallbacks
                     )
                     if found and is_fallback:
                         # totalpen found: remove round (TOTPEN may have added it)
                         if standard_name in hh_missing_by_var:
                             hh_missing_by_var[standard_name] = [
-                                r for r in hh_missing_by_var[standard_name]
-                                if r != round_num
+                                r for r in hh_missing_by_var[standard_name] if r != round_num
                             ]
                             if not hh_missing_by_var[standard_name]:
                                 del hh_missing_by_var[standard_name]
@@ -839,6 +855,7 @@ class TestWASReader:
         # Report via ``warnings.warn`` so developers can see the summary in
         # ``pytest -W default`` runs without blocking CI.
         import warnings
+
         has_missing = bool(person_missing_by_var or hh_missing_by_var)
         if has_missing:
             warnings.warn(
@@ -848,6 +865,7 @@ class TestWASReader:
                 UserWarning,
                 stacklevel=2,
             )
+
 
 '''
     @pytest.mark.parametrize("round_num", range(1, 9))

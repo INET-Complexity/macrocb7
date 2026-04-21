@@ -121,7 +121,11 @@ def set_household_housing_data(
     # ``DefaultSocialHousing.compute_social_housing_rent`` (rate * benefit * Number of Adults).
     social_housing_rent = rent_as_fraction_of_unemployment_rate * unemployment_benefits_by_capita
     household_data = fill_rent(
-        household_data, households_owning, households_renting, scale, social_housing_rent,
+        household_data,
+        households_owning,
+        households_renting,
+        scale,
+        social_housing_rent,
         skip_rent_floor=skip_rent_floor,
         hh_adult_count=hh_adult_count,
     )
@@ -247,9 +251,7 @@ def fill_rent(
         # Matches ``DefaultSocialHousing.compute_social_housing_rent`` so the t=0
         # social-housing rent paid matches the t=1 runtime value.
         if hh_adult_count is None:
-            per_household_floor = pd.Series(
-                social_housing_rent, index=household_data.index, dtype=float
-            )
+            per_household_floor = pd.Series(social_housing_rent, index=household_data.index, dtype=float)
         else:
             adults = pd.Series(hh_adult_count, index=household_data.index).astype(float).clip(lower=1.0)
             per_household_floor = adults * social_housing_rent

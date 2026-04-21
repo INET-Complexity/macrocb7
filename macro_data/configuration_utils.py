@@ -154,9 +154,7 @@ def create_country_configurations(
         explicit_proxy = proxy_lookup.get(country)
 
         if explicit_proxy is None and not country.has_microdata:
-            raise ValueError(
-                f"{country} has no household microdata, please set a proxy country with microdata."
-            )
+            raise ValueError(f"{country} has no household microdata, please set a proxy country with microdata.")
 
         if explicit_proxy is None:
             country_configs[country] = read_country_conf().model_copy(update={"scale": scale[country]})

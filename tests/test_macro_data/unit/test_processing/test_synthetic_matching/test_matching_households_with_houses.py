@@ -4,6 +4,7 @@ Integration coverage: :func:`test_set_housing_df_with_was_synthetic_population_p
 :class:`~macro_data.processing.synthetic_population.was_synthetic_population.SyntheticWASPopulation`
 via ``from_readers`` (shared :mod:`was_pipeline_helpers`) then runs ``set_housing_df``.
 """
+
 from types import SimpleNamespace
 
 import numpy as np

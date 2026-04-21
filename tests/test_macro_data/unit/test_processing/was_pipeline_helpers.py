@@ -3,6 +3,7 @@
 Path resolution matches ``test_was_reader`` / ``test_was_population``:
 ``MACRO_TEST_RAW_DATA/was/stata`` if set, else ``macrocb7/inet-macro-dev/data/raw_data/was/stata``.
 """
+
 from __future__ import annotations
 
 import os
@@ -13,7 +14,9 @@ import pandas as pd
 import pytest
 
 from macro_data.configuration.countries import Country
-from macro_data.processing.synthetic_population.was_synthetic_population import SyntheticWASPopulation
+from macro_data.processing.synthetic_population.was_synthetic_population import (
+    SyntheticWASPopulation,
+)
 from macro_data.readers import AGGREGATED_INDUSTRIES
 from macro_data.readers.default_readers import DataReaders
 from macro_data.readers.exogenous_data import ExogenousCountryData, prepare_labour_stats

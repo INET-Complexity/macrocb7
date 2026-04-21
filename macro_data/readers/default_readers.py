@@ -292,7 +292,7 @@ class DataReaders:
                 country_name=proxy_country,
                 country_name_short=proxy_country.to_two_letter_code(),
                 hfcs_data_path=datapaths.hfcs_path,
-                year=2017, #temporary fix
+                year=2017,  # temporary fix
                 exchange_rates=exchange_rates,
                 num_surveys=1 if force_single_hfcs_survey else 5,
             )

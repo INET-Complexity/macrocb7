@@ -1,6 +1,6 @@
 """
-This module provides functionality for reading and processing data from the ONS's Wealth and Assets Survey (WAS). 
-The WAS is a detailed survey that collects household-level data on households' income and wealth 
+This module provides functionality for reading and processing data from the ONS's Wealth and Assets Survey (WAS).
+The WAS is a detailed survey that collects household-level data on households' income and wealth
 for Great Britain (England, Wales, and Scotland).
 
 Key Features:
@@ -37,9 +37,9 @@ Note:
     WAS data is already in GBP, so no currency conversion is needed.
 """
 
+import logging
 from pathlib import Path
 
-import logging
 import numpy as np
 import pandas as pd
 
@@ -67,17 +67,15 @@ person_var_mapping = {
     "YInAct{round}": "Reason for economic inactivity",  # Fallback when YInAc not found (WAS naming varies)
     "siccode{round}": "SICCODE",
     "sic_2digit{round}": "SICCODE 2-digit",
-    
     # Income
-    "DVGIEmp{round}": "Usual gross annual earnings for employees (main and second job)",   
-    "DVGISE{round}": "Total Annual Gross self employed income (main and second job)",  
+    "DVGIEmp{round}": "Usual gross annual earnings for employees (main and second job)",
+    "DVGISE{round}": "Total Annual Gross self employed income (main and second job)",
     "DVGrsRentAmtAnnual{round}": "DV - Annual amount (£) received from rental income",
     "dvrentamtannual{round}": "DV - Annual rental income (alternate)",  # Fallback when dvrentincamannual missing
     "RentAmt{round}": "DV - Annual rental income (alternate)",  # Second fallback when dvrentincamannual/dvrentamtannual missing
     "fincv{round}": "Total income in £ over last 12 months received in dividends, interest or return on investments",
     "DVNIINV{round}": "Approx interest received, dividends or return on investments",  # Fallback for fincv, banded 1-11
     "FSavAb{round}": "Savings in the past two years",  # Categorical 1-11, mapped via FSAVAB_BAND_TO_GBP
-
     # Property and business (person-level)
     "uvals{round}": "Value of second homes",
     "BworthB{round}": "Approximate value of share of business after deducting outstanding debts",
@@ -98,17 +96,17 @@ RENTAL_INCOME_NOMINAL_IMPUTE = 12000.01  # Annual rental income; nominal for val
 # DVNIINV: Approx interest/dividends/return – band codes 1–11 to midpoint GBP (annual)
 # -7 = does not apply → NaN; -9/-8/-6 → 100.01
 DVNIINV_BAND_TO_GBP = {
-    1: 50,        # Less than £100
-    2: 174.5,     # £100 to £249
-    3: 374.5,     # £250 to £499
-    4: 624.5,     # £500 to £749
-    5: 874.5,     # £750 to £999
-    6: 1499.5,    # £1,000 to £1,999
-    7: 3499.5,    # £2,000 to £4,999
-    8: 7499.5,    # £5,000 to £9,999
-    9: 17499.5,   # £10,000 to £24,999
+    1: 50,  # Less than £100
+    2: 174.5,  # £100 to £249
+    3: 374.5,  # £250 to £499
+    4: 624.5,  # £500 to £749
+    5: 874.5,  # £750 to £999
+    6: 1499.5,  # £1,000 to £1,999
+    7: 3499.5,  # £2,000 to £4,999
+    8: 7499.5,  # £5,000 to £9,999
+    9: 17499.5,  # £10,000 to £24,999
     10: 37499.5,  # £25,000 to £49,999
-    11: 75000,    # £50,000 or more
+    11: 75000,  # £50,000 or more
 }
 FINCV_NA_CODES = [-7]
 FINCV_UNKNOWN_CODES = [-9, -8, -6]
@@ -116,16 +114,16 @@ FINCV_NOMINAL_IMPUTE = 100.01
 
 # FSavAb: Savings in the past two years – band codes 1–11 to midpoint GBP (two-year total)
 FSAVAB_BAND_TO_GBP = {
-    1: -12_500,   # -£10,000+
-    2: -7_500,    # -£9,999 to -£5,000
-    3: -3_000,    # -£4,999 to -£1,000
-    4: -500,      # -£999 to -£1
-    5: 0,         # £0
-    6: 500,       # £1 to £999
-    7: 3_000,     # £1,000 to £4,999
-    8: 7_500,     # £5,000 to £9,999
-    9: 17_500,    # £10,000 to £24,999
-    10: 62_500,   # £25,000 to £99,999
+    1: -12_500,  # -£10,000+
+    2: -7_500,  # -£9,999 to -£5,000
+    3: -3_000,  # -£4,999 to -£1,000
+    4: -500,  # -£999 to -£1
+    5: 0,  # £0
+    6: 500,  # £1 to £999
+    7: 3_000,  # £1,000 to £4,999
+    8: 7_500,  # £5,000 to £9,999
+    9: 17_500,  # £10,000 to £24,999
+    10: 62_500,  # £25,000 to £99,999
     11: 125_000,  # £100,000+
 }
 
@@ -133,16 +131,15 @@ household_var_mapping = {
     "CASE{round}": "Household identifier",
     "{round}xshhwgt": "Household weight",
     "hholdtype{round}": "DV - Type of household",
-    "DVGrsRentAmtAnnual{round}_aggr": "Annual Household Income - Gross rental income",  
-    #"DVNetRentAmtAnnual{round}_aggr": "Annual Household Income - Net rental income",  
-    "DVGIINV{round}_aggr": "Annual Household Income - Gross investment income", 
-    #"DVNIINV{round}_aggr": "Annual Household Income - Net investment income", 
-    "DVGIPPen{round}_aggr": "Annual Household Income - Gross occupational or private pension", 
+    "DVGrsRentAmtAnnual{round}_aggr": "Annual Household Income - Gross rental income",
+    # "DVNetRentAmtAnnual{round}_aggr": "Annual Household Income - Net rental income",
+    "DVGIINV{round}_aggr": "Annual Household Income - Gross investment income",
+    # "DVNIINV{round}_aggr": "Annual Household Income - Net investment income",
+    "DVGIPPen{round}_aggr": "Annual Household Income - Gross occupational or private pension",
     "DVBenefitAnnual{round}_aggr": "Annual Household Income - Total benefits received",
-    "Dvtotgir{round}": "Total gross regular household annual income",  
+    "Dvtotgir{round}": "Total gross regular household annual income",
     "DVTotInc_AHC{round}": "Total net regular household annual income (after housing costs)",
-
-   # Household Assets
+    # Household Assets
     "hvalue{round}": "Current value of main residence",
     "DVHValue{round}": "Value of main residence",
     "DVHseVal{round}_sum": "Total value of other houses",
@@ -155,21 +152,19 @@ household_var_mapping = {
     "DVFInvOtV{round}_aggr": "Value of other investments (formal financial assets)",
     "TOTPEN{round}_aggr": "Total value of individual pension wealth",
     "totalpen{round}_aggr": "Total value of individual pension wealth",  # Fallback when TOTPEN missing
-
     # Household Liabilities
     "Totmort{round}": "Total mortgage on main residence",  # Total mortgage on main residence
     "DVHseDebt{round}_sum": "Total debt houses not main residence",  # Total debt houses not main residence
     "OthMort{round}_sum": "Total property debt excluding main residence",  # Total property debt excluding main residence
     "TOTCSC{round}_aggr": "Hhold total outstanding credit/store/charge card balance",
     "TOTCSC{round}_SUM": "Hhold total outstanding credit/store/charge card balance",  # Fallback when _aggr missing
-
     "DBurdH{round}": "Burden from non-mortgage debt",  # Burden from non-mortgage debt
-    
     # Housing Characteristics
     "ten1{round}": "Tenure Status of the Main Residence",
     "llord{round}": "Landlord",
-    "dvrentpaid{round}": "How much is usual household rent", #annual
+    "dvrentpaid{round}": "How much is usual household rent",  # annual
 }
+
 
 def get_var_mapping(variable_suffix: str, base_mapping: dict[str, str]) -> dict[str, str]:
     """
@@ -195,6 +190,7 @@ def get_var_mapping(variable_suffix: str, base_mapping: dict[str, str]) -> dict[
         var_mapping[PERSON_WEIGHT_BY_SUFFIX[variable_suffix]] = "Round-based person weight"
     return var_mapping
 
+
 # List of variables containing numerical values that need conversion to numeric
 var_numerical = [
     # Income variables
@@ -215,7 +211,6 @@ var_numerical = [
     "Total net regular household annual income (after housing costs)",  # Total net regular household annual income (after housing costs)
     "Savings in the past two years",
     "Round-based person weight",
-
     # Asset variables
     "Current value of main residence",  # Current value of main residence
     "Value of main residence",  # Alternative main residence value
@@ -230,11 +225,10 @@ var_numerical = [
     "Total value of all formal financial assets",  # Total value of formal financial assets (covers mutual funds, bonds, shares, managed accounts)
     "Value of other investments (formal financial assets)",  # Value of other investments
     "Total value of individual pension wealth",  # Total value of individual pension wealth
-    "Number of second homes", # Number of second homes
-    "Imputed Number of second homes", # Imputed Number of second homes
-    "number of buy to let properties", # Number of buy to let properties
-    "Imputed number of buy to let properties", # Imputed Number of buy to let properties
-    
+    "Number of second homes",  # Number of second homes
+    "Imputed Number of second homes",  # Imputed Number of second homes
+    "number of buy to let properties",  # Number of buy to let properties
+    "Imputed number of buy to let properties",  # Imputed Number of buy to let properties
     # Liability variables
     "Burden of mortgage and other debt on household",  # Burden of mortgage and other debt on household
     "Total mortgage on main residence",  # Total mortgage on main residence
@@ -242,7 +236,6 @@ var_numerical = [
     "Total property debt excluding main residence",  # Total property debt excluding main residence
     "Hhold total outstanding credit/store/charge card balance",  # Hhold total outstanding credit/store/charge card balance
     "Burden from non-mortgage debt",  # Burden from non-mortgage debt
-    
     # Housing variables
     "How much is usual household rent",  # How much is usual household rent
 ]
@@ -314,7 +307,7 @@ class WASReader:
         was_data_path : Path
             Base path to WAS data files
         round_number : int | None, optional
-            WAS round/wave number to read. If None, automatically loads the most recent dataset 
+            WAS round/wave number to read. If None, automatically loads the most recent dataset
             with end year <= the specified year parameter (default: None)
 
         Returns
@@ -327,15 +320,15 @@ class WASReader:
         - Files are expected to be named was_round_X_person_eul_*.dta and was_round_X_hhold_eul_*.dta
           OR was_wave_X_person_eul_*.dta and was_wave_X_hhold_eul_*.dta
         - The method searches for both "round" and "wave" naming patterns
-        - If round_number is None, automatically detects and loads the most recent dataset 
+        - If round_number is None, automatically detects and loads the most recent dataset
           available before or equal to the specified year
         - WAS data is already in GBP, so conversion is typically 1:1
         """
         import glob
-        
+
         # Resolve the path to ensure it's absolute and correct
         was_data_path = Path(was_data_path).resolve()
-        
+
         # Get configuration for this year (file pattern type, number, and variable suffix)
         if round_number is None:
             pattern_type, number, suffix = cls._get_was_config_for_year(was_data_path, year)
@@ -348,24 +341,20 @@ class WASReader:
                 pattern_type = "round"
                 suffix = f"r{round_number}"
             number = round_number
-        
+
         # Build file paths based on pattern type
         person_path = str(was_data_path / f"was_{pattern_type}_{number}_person_eul_*.dta")
         household_path = str(was_data_path / f"was_{pattern_type}_{number}_hhold_eul_*.dta")
-        
+
         # Find actual files matching the patterns
         person_files = glob.glob(person_path)
         household_files = glob.glob(household_path)
-        
+
         if not person_files:
-            raise FileNotFoundError(
-                f"No person files found matching pattern: {person_path}"
-            )
+            raise FileNotFoundError(f"No person files found matching pattern: {person_path}")
         if not household_files:
-            raise FileNotFoundError(
-                f"No household files found matching pattern: {household_path}"
-            )
-        
+            raise FileNotFoundError(f"No household files found matching pattern: {household_path}")
+
         individuals_df = cls.read_stata(
             path=person_files[0],
             country_name=country_name,
@@ -388,7 +377,7 @@ class WASReader:
             individuals_df=individuals_df,
             households_df=households_df,
         )
-    
+
     # Mapping of years to file pattern type and variable suffix
     YEAR_TO_WAS_CONFIG = {
         # Wave 1: 2006-2008
@@ -417,19 +406,19 @@ class WASReader:
         2021: ("round", 8, "r8"),
         2022: ("round", 8, "r8"),
     }
-    
+
     @staticmethod
     def _get_was_config_for_year(was_data_path: Path, year: int) -> tuple[str, int, str]:
         """
         Get the WAS configuration (file pattern type, number, and variable suffix) for a given year.
-        
+
         Parameters
         ----------
         was_data_path : Path
             Base path to WAS data files (used for validation only)
         year : int
             Target year
-            
+
         Returns
         -------
         tuple[str, int, str]
@@ -437,7 +426,7 @@ class WASReader:
             - pattern_type: "wave" or "round" (for file naming)
             - number: The wave/round number (1-8)
             - suffix: The variable suffix ("w1", "w2", "w3", "w4", "w5", "r6", "r7", "r8")
-            
+
         Raises
         ------
         ValueError
@@ -451,27 +440,28 @@ class WASReader:
             raise ValueError(
                 f"Year {year} is not supported. Supported years: {min(supported_years)}-{max(supported_years)}"
             )
-        
+
         pattern_type, number, suffix = WASReader.YEAR_TO_WAS_CONFIG[year]
-        
+
         # Validate that files exist for this wave/round
         import glob
+
         was_data_path = Path(was_data_path).resolve()
-        
+
         # Check for files based on pattern type
         if pattern_type == "round":
             file_pattern = str(was_data_path / f"was_round_{number}_*_eul_*.dta")
         else:  # pattern_type == "wave"
             file_pattern = str(was_data_path / f"was_wave_{number}_*_eul_*.dta")
-        
+
         matching_files = glob.glob(file_pattern)
-        
+
         if not matching_files:
             raise FileNotFoundError(
                 f"No WAS data files found for {pattern_type} {number} in {was_data_path}. "
                 f"Expected files matching: was_{pattern_type}_{number}_*_eul_*.dta"
             )
-        
+
         return (pattern_type, number, suffix)
 
     @staticmethod
@@ -508,9 +498,7 @@ class WASReader:
         pd.DataFrame
             Processed DataFrame with standardized columns
         """
-        base_mapping = (
-            person_var_mapping if file_type == "person" else household_var_mapping
-        )
+        base_mapping = person_var_mapping if file_type == "person" else household_var_mapping
         var_mapping = get_var_mapping(variable_suffix, base_mapping)
 
         df = pd.read_stata(path, preserve_dtypes=False, convert_categoricals=False)
@@ -521,9 +509,7 @@ class WASReader:
         matched_targets = set()
 
         # For rounds 5+, also try W{n} fallback when R{n} not found (WAS naming varies)
-        alt_suffix = (
-            f"w{variable_suffix[1:]}" if variable_suffix in ("r5", "r6", "r7", "r8") else None
-        )
+        alt_suffix = f"w{variable_suffix[1:]}" if variable_suffix in ("r5", "r6", "r7", "r8") else None
 
         for expected_var, mapped_name in var_mapping.items():
             if mapped_name in matched_targets:
@@ -619,7 +605,11 @@ def _log_mapping_diagnostics(
             logger.info(
                 "WAS reader: fallback used for standard '%s' (%s, suffix '%s') — "
                 "sourced from '%s' because primary '%s' is absent.",
-                standard, file_type, variable_suffix, actual_col, primary,
+                standard,
+                file_type,
+                variable_suffix,
+                actual_col,
+                primary,
             )
 
     unavailable_standards: list[str] = []
@@ -628,11 +618,7 @@ def _log_mapping_diagnostics(
         if standard in matched_standards:
             continue
         paired_partner = next(
-            (
-                b if standard == a else a
-                for a, b in LOGICAL_FALLBACK_PAIRS
-                if standard in (a, b)
-            ),
+            (b if standard == a else a for a, b in LOGICAL_FALLBACK_PAIRS if standard in (a, b)),
             None,
         )
         if paired_partner is not None and paired_partner in matched_standards:
@@ -642,7 +628,9 @@ def _log_mapping_diagnostics(
     if unavailable_standards:
         logger.warning(
             "WAS reader: %d mapped variable(s) unavailable for suffix '%s' (%s): %s",
-            len(unavailable_standards), variable_suffix, file_type,
+            len(unavailable_standards),
+            variable_suffix,
+            file_type,
             ", ".join(unavailable_standards[:50]),
         )
 
@@ -683,11 +671,7 @@ def _apply_investment_income_missing_codes(df: pd.DataFrame) -> None:
     for col in [primary, alternate]:
         if col not in df.columns:
             continue
-        df[col] = (
-            df[col]
-            .replace(FINCV_NA_CODES, np.nan)
-            .replace(FINCV_UNKNOWN_CODES, FINCV_NOMINAL_IMPUTE)
-        )
+        df[col] = df[col].replace(FINCV_NA_CODES, np.nan).replace(FINCV_UNKNOWN_CODES, FINCV_NOMINAL_IMPUTE)
     if alternate in df.columns:
         mask = df[alternate].isin(DVNIINV_BAND_TO_GBP.keys())
         mapped = df[alternate].map(DVNIINV_BAND_TO_GBP)

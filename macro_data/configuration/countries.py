@@ -103,6 +103,7 @@ COUNTRIES_WITH_MICRODATA = [
     "GBR",  # United Kingdom
 ]
 
+
 class Country(StrEnum):
     """
     Enumeration of countries using ISO 3166-1 alpha-3 codes.
