@@ -41,8 +41,6 @@ The module ensures consistent initialization and proper accounting
 of economic time series data across all sectors of the economy.
 """
 
-import logging
-
 import numpy as np
 
 from macromodel.agents.individuals.individual_properties import ActivityStatus
@@ -307,11 +305,11 @@ def create_economy_timeseries(
     current_expenditure = ts.current("gdp_expenditure")[0]
     current_income = ts.current("gdp_income")[0]
 
-    if not np.isclose(current_output, current_expenditure):
-        ratio_oe = current_output / current_expenditure if current_expenditure != 0 else np.inf
-        logging.warning("GDP mismatch (temporary warning): output/expenditure ratio=%s", ratio_oe)
-    if not np.isclose(current_output, current_income):
-        ratio_oi = current_output / current_income if current_income != 0 else np.inf
-        logging.warning("GDP mismatch (temporary warning): output/income ratio=%s", ratio_oi)
+    assert np.isclose(
+        current_output, current_expenditure
+    ), f"mismatch, output/expenditure GDP: {current_output/current_expenditure}"
+    assert np.isclose(
+        current_output, current_expenditure
+    ), f"mismatch, output/income GDP: {current_output/current_income}"
 
     return ts
