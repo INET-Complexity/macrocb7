@@ -910,7 +910,11 @@ class ICIOReader:
         """
         norm_investment_matrix = self.investment_matrices[country_name].copy()
         norm_investment_matrix /= norm_investment_matrix.sum(axis=0)
-        cap_inputs_matrix = (self.get_total_output(country_name) / capital_stock) / norm_investment_matrix
+        # Division-by-zero is expected when an industry has zero capital stock or an
+        # investment column is all-zero; the final `fillna(np.inf)` preserves these
+        # cells as +inf by design, so silence numpy's warning for just this block.
+        with np.errstate(divide="ignore", invalid="ignore"):
+            cap_inputs_matrix = (self.get_total_output(country_name) / capital_stock) / norm_investment_matrix
         return cap_inputs_matrix.xs(country_name, axis=0, level=0).xs(country_name, axis=1, level=0).fillna(np.inf)
 
     def get_capital_inputs_depreciation(

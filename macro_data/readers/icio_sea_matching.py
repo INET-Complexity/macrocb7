@@ -1,3 +1,4 @@
+import warnings
 from typing import Optional
 
 import cvxpy as cp
@@ -314,7 +315,18 @@ def adjust_c_vector(c_vector: np.ndarray, g: np.ndarray, v: np.ndarray, gamma=0.
     objective = cp.Minimize(cp.sum_squares(C_prime - c_vector))
 
     prob = cp.Problem(objective, constraints)
-    prob.solve()
+    # Silence a transitive `PendingDeprecationWarning` from the OSQP backend
+    # (raise_error default changes in a future release). cvxpy selects the
+    # solver internally and does not forward the kwarg, so the narrowest fix
+    # is a scoped filter around this single call.
+    with warnings.catch_warnings():
+        warnings.filterwarnings(
+            "ignore",
+            message="The default value of raise_error will change to True in the future.",
+            category=PendingDeprecationWarning,
+            module=r"osqp\..*",
+        )
+        prob.solve()
 
     if prob.status not in ["optimal", "optimal_inaccurate"]:
         raise ValueError("Optimization did not converge")

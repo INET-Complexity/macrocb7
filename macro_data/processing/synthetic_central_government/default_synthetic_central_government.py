@@ -137,9 +137,7 @@ class DefaultSyntheticCGovernment(SyntheticCentralGovernment):
             other_benefits_model = build_other_benefits_model(
                 benefits_inflation_data, regression_window=regression_window
             )
-            last_observation = (
-                benefits_inflation_data[["Real CPI Inflation", "Unemployment Rate"]].iloc[-1].values.reshape(1, -1)
-            )
+            last_observation = benefits_inflation_data[["Real CPI Inflation", "Unemployment Rate"]].iloc[[-1]]
 
             if unemployment_benefits_model:
                 current_unemployment_benefits = (
@@ -202,9 +200,9 @@ def build_unemployment_model(benefits_inflation_data: pd.DataFrame, regression_w
         LinearRegression: Estimated model for preprocessing, or None if insufficient data
     """
     benefits_inflation_data["Unemployment benefits growth ratio"] = (
-        1 + benefits_inflation_data["Unemployment Benefits"].pct_change()
+        1 + benefits_inflation_data["Unemployment Benefits"].pct_change(fill_method=None)
     )
-    selection = benefits_inflation_data.last(f"{regression_window}M").dropna()
+    selection = benefits_inflation_data.iloc[-regression_window:].dropna()
     if selection.shape[0] > 0:
         model = LinearRegression()
         model.fit(
@@ -232,7 +230,7 @@ def build_other_benefits_model(benefits_inflation_data: pd.DataFrame, regression
         LinearRegression: Estimated model for preprocessing, or None if insufficient data
     """
     benefits_inflation_data["Other benefits growth ratio"] = (
-        1 + benefits_inflation_data["Other Total Benefits"].pct_change()
+        1 + benefits_inflation_data["Other Total Benefits"].pct_change(fill_method=None)
     )
     selection = benefits_inflation_data.iloc[-regression_window:].dropna()
     if selection.shape[0] > 0:

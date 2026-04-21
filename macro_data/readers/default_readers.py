@@ -281,7 +281,11 @@ class DataReaders:
             path=datapaths.eurostat_path, country_code_path=datapaths.country_codes_path, total_output=total_output
         )
 
-        proxified = [country if country.has_microdata else proxy_country_dict[country] for country in country_names]
+        # Resolve each country to the source whose microdata should back it: an
+        # explicit proxy override always wins, otherwise fall back to the country
+        # itself. This ensures, for example, that GBR→FRA loads HFCS under the FRA
+        # key rather than GBR.
+        proxified = [proxy_country_dict.get(country, country) for country in country_names]
 
         hfcs = {
             proxy_country: HFCSReader.from_csv(
@@ -295,22 +299,24 @@ class DataReaders:
             for country_name, proxy_country in zip(country_names, proxified)
         }
 
-        # Initialize WAS readers for GBR (Great Britain) - always try to use WAS data for UK
+        # Load WAS only when GBR is present without an explicit proxy override —
+        # when a proxy is set the dispatch in DataWrapper will route GBR through
+        # the HFCS proxy path and WAS will be unused.
         was = {}
-        for country_name, proxy_country in zip(country_names, proxified):
-            if country_name == "GBR":
-                # Always try to use WAS data for GBR, regardless of proxy settings
-                try:
-                    was[country_name] = WASReader.from_stata(
-                        country_name=country_name,
-                        country_name_short=country_name.to_two_letter_code(),
-                        was_data_path=datapaths.was_path,
-                        year=simulation_year,
-                    )
-                except FileNotFoundError:
-                    # WAS data files not found, fall back to HFCS data
-                    logging.warning(f"WAS data files not found for GBR. Falling back to HFCS data.")
-                    pass
+        for country_name in country_names:
+            if country_name != "GBR":
+                continue
+            if proxy_country_dict.get(country_name) not in (None, country_name):
+                continue
+            try:
+                was[country_name] = WASReader.from_stata(
+                    country_name=country_name,
+                    country_name_short=country_name.to_two_letter_code(),
+                    was_data_path=datapaths.was_path,
+                    year=simulation_year,
+                )
+            except FileNotFoundError:
+                logging.warning("WAS data files not found for GBR. Falling back to HFCS data.")
 
         if use_disagg_can_2014_reader:
             # check that only Canada is in the country names

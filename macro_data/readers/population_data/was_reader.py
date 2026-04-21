@@ -543,23 +543,12 @@ class WASReader:
                     actual_column_mapping[actual_col] = mapped_name
                     matched_targets.add(mapped_name)
 
-        missing_source_vars = [
-            v for v in var_mapping
-            if v.lower() not in df_columns_lower
-            and not (
-                alt_suffix
-                and variable_suffix.lower() in v.lower()
-                and v.replace(variable_suffix, alt_suffix).lower() in df_columns_lower
-            )
-        ]
-        if missing_source_vars:
-            logging.getLogger(__name__).warning(
-                "WAS reader: missing %s source variables for suffix '%s' (%s). Examples: %s",
-                len(missing_source_vars),
-                variable_suffix,
-                file_type,
-                ", ".join(missing_source_vars[:50]),
-            )
+        _log_mapping_diagnostics(
+            var_mapping=var_mapping,
+            actual_column_mapping=actual_column_mapping,
+            variable_suffix=variable_suffix,
+            file_type=file_type,
+        )
 
         df = df[available_vars].copy()
         df.rename(columns=actual_column_mapping, inplace=True)
@@ -577,6 +566,85 @@ class WASReader:
             _apply_investment_income_missing_codes(df)
             _apply_investment_income_fallback(df)
         return df
+
+
+# Pairs of standard names that are logically interchangeable: if either member is
+# present in the .dta file, the mapped data is effectively available. Downstream
+# code (``_apply_rental_income_fallback`` / ``_apply_investment_income_fallback``)
+# consolidates the pair into the primary name after reading. Used by
+# ``_log_mapping_diagnostics`` to avoid false-positive "missing" warnings.
+LOGICAL_FALLBACK_PAIRS: tuple[tuple[str, str], ...] = (
+    (
+        "DV - Annual amount (£) received from rental income",
+        "DV - Annual rental income (alternate)",
+    ),
+    (
+        "Total income in £ over last 12 months received in dividends, interest or return on investments",
+        "Approx interest received, dividends or return on investments",
+    ),
+    ("SICCODE", "SICCODE 2-digit"),
+)
+
+
+def _log_mapping_diagnostics(
+    var_mapping: dict[str, str],
+    actual_column_mapping: dict[str, str],
+    variable_suffix: str,
+    file_type: str,
+) -> None:
+    """
+    Emit alias- and pair-aware diagnostics for a WAS Stata read.
+
+    - INFO (one line per fallback actually used): a non-primary source variable
+      (either a same-standard-name alias, e.g. YInAct in place of YInAc, or an
+      R↔W suffix fallback) was used because the primary was absent.
+    - WARNING (single line, only if non-empty): standard variables with no
+      available source after considering aliases AND ``LOGICAL_FALLBACK_PAIRS``.
+
+    This replaces the previous blanket "missing N source variables" warning,
+    which over-reported by flagging every absent alias even when a sibling
+    source covered the same standard name.
+    """
+    logger = logging.getLogger(__name__)
+
+    primary_by_standard: dict[str, str] = {}
+    for source, standard in var_mapping.items():
+        primary_by_standard.setdefault(standard, source)
+
+    matched_standards = set(actual_column_mapping.values())
+
+    for actual_col, standard in actual_column_mapping.items():
+        primary = primary_by_standard[standard]
+        if actual_col.lower() != primary.lower():
+            logger.info(
+                "WAS reader: fallback used for standard '%s' (%s, suffix '%s') — "
+                "sourced from '%s' because primary '%s' is absent.",
+                standard, file_type, variable_suffix, actual_col, primary,
+            )
+
+    unavailable_standards: list[str] = []
+    all_standards = dict.fromkeys(var_mapping.values())
+    for standard in all_standards:
+        if standard in matched_standards:
+            continue
+        paired_partner = next(
+            (
+                b if standard == a else a
+                for a, b in LOGICAL_FALLBACK_PAIRS
+                if standard in (a, b)
+            ),
+            None,
+        )
+        if paired_partner is not None and paired_partner in matched_standards:
+            continue
+        unavailable_standards.append(standard)
+
+    if unavailable_standards:
+        logger.warning(
+            "WAS reader: %d mapped variable(s) unavailable for suffix '%s' (%s): %s",
+            len(unavailable_standards), variable_suffix, file_type,
+            ", ".join(unavailable_standards[:50]),
+        )
 
 
 def _apply_rental_income_missing_codes(df: pd.DataFrame) -> None:

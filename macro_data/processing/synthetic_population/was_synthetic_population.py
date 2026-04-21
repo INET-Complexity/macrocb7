@@ -215,73 +215,6 @@ class SyntheticWASPopulation(SyntheticPopulation):
         # Get household and individual data from WAS
         households_df = was_reader.households_df.copy()
         individuals_df = was_reader.individuals_df.copy()
-        
-        # Debug: Check raw WAS data values - all variables needed to run the script
-        def _check_cols(df: pd.DataFrame, cols: list[str], label: str) -> None:
-            print(f"\nDEBUG WAS: {label} shape: {df.shape}")
-            for col in cols:
-                if col in df.columns:
-                    non_zero = (df[col] != 0).sum()
-                    non_na = df[col].notna().sum()
-                    mean_val = df[col].mean() if non_na > 0 else 0
-                    print(f"DEBUG WAS:   {col}: {non_na} non-NA, {non_zero} non-zero, mean={mean_val:,.0f}")
-                else:
-                    print(f"DEBUG WAS:   {col}: COLUMN NOT FOUND")
-
-        key_cols_household = [
-            # Identity / linking
-            "Household identifier",
-            # Wealth – assets
-            "Value of main residence",
-            "Total value of other houses",
-            "Total value of savings accounts",
-            "Total value of all formal financial assets",
-            "Other Assets",
-            "Total value of individual pension wealth",
-            # Wealth – liabilities
-            "Total mortgage on main residence",
-            "Total debt houses not main residence",
-            "Total property debt excluding main residence",
-            "Hhold total outstanding credit/store/charge card balance",
-            "Outstanding Balance of other Non-Mortgage Loans",
-            # Income
-            "Total gross regular household annual income",
-            "Total net regular household annual income (after housing costs)",
-            "Annual Household Income - Gross rental income",
-            "Annual Household Income - Gross investment income",
-            "Annual Household Income - Total benefits received",
-            # Housing
-            "Tenure Status of the Main Residence",
-            "Landlord",
-            "How much is usual household rent",
-        ]
-        key_cols_individual = [
-            # Identity / linking
-            "Person number",
-            "Household identifier",
-            # Demographics
-            "Sex",
-            "Grouped age (17 categories)",
-            "Age",
-            "DV - Education level",
-            # Employment
-            "Whether working in reference week",
-            "Reason for economic inactivity",
-            "SICCODE",
-            "SICCODE 2-digit",
-            "Employment Industry",
-            # Income
-            "Usual gross annual earnings for employees (main and second job)",
-            "Total Annual Gross self employed income (main and second job)",
-            # Property / savings (for aggregation)
-            "Number of second homes",
-            "number of buy to let properties",
-            "Savings in the past two years",
-        ]
-        print(f"\nDEBUG WAS: ALL raw household columns: {list(households_df.columns)}")
-        _check_cols(households_df, key_cols_household, "Household data")
-        print(f"\nDEBUG WAS: ALL raw individual columns: {list(individuals_df.columns)}")
-        _check_cols(individuals_df, key_cols_individual, "Individual data")
 
         # Get unemployment and participation rates from labour stats
         unemployment_rate = exogenous_data.labour_stats.loc[f"{year}-Q{quarter}", "Unemployment Rate (Value)"].iloc[0]
@@ -597,7 +530,7 @@ class SyntheticWASPopulation(SyntheticPopulation):
             )
             if candidate_codes:
                 detected_renter_codes = tuple(sorted(set(candidate_codes)))
-                logging.warning(
+                logging.info(
                     "WAS tenure detection: inferred renter tenure codes from Landlord values: %s",
                     detected_renter_codes,
                 )
@@ -695,9 +628,13 @@ class SyntheticWASPopulation(SyntheticPopulation):
         consumption_weights = industry_data["industry_vectors"]["Household Consumption in LCU"].values
         consumption_weights = consumption_weights / consumption_weights.sum()
 
-        # Get investment weights
-        investment_weights = industry_data["industry_vectors"]["Household Capital Inputs in LCU"].values
-        investment_weights = investment_weights / investment_weights.sum()
+        # IOT household capital-inputs vector in LCU. Keep at LCU scale (do NOT
+        # normalise here) so that ``self.investment.sum()`` can be used downstream
+        # as the aggregate IOT target in ``set_household_investment_rates``. Weights
+        # are derived on demand via the ``investment_weights`` property
+        # (``self.investment / self.investment.sum()``). Mirrors
+        # ``SyntheticHFCSPopulation.from_readers``.
+        investment = industry_data["industry_vectors"]["Household Capital Inputs in LCU"].values
 
         # Recompute ``unemployment_benefits_per_unemployed`` on the SAMPLED individuals so
         # it matches the runtime divisor in ``central_government_ts.py`` (which uses
@@ -732,19 +669,6 @@ class SyntheticWASPopulation(SyntheticPopulation):
         social_rent_per_hh = social_housing_rent * hh_adult_count_sampled
         households_df.loc[is_social_hh, "Rent Paid"] = social_rent_per_hh.loc[is_social_hh].astype(float)
 
-        logging.info(
-            "WAS social-rent alignment at t=0: n_social=%d n_unemployed_sampled=%d "
-            "benefit_per_unemployed=%.4g rate=%.4f per-adult_rent=%.4g "
-            "sum(social_rent_paid)=%.4g avg_adults_in_social=%.3f",
-            int(is_social_hh.sum()),
-            n_unemployed_sampled,
-            float(unemployment_benefits_per_unemployed),
-            float(rent_as_fraction_of_unemployment_rate),
-            float(social_housing_rent),
-            float(social_rent_per_hh.loc[is_social_hh].sum()),
-            float(hh_adult_count_sampled.loc[is_social_hh].mean()) if int(is_social_hh.sum()) > 0 else 0.0,
-        )
-
         # Calculate coefficient for financial assets income
         coefficient_fa_income = 0.05  # Default value, can be adjusted based on WAS data
 
@@ -763,7 +687,7 @@ class SyntheticWASPopulation(SyntheticPopulation):
             coefficient_fa_income=coefficient_fa_income,
             consumption_weights=consumption_weights,
             consumption_weights_by_income=np.array([consumption_weights] * n_quantiles),
-            investment=investment_weights,
+            investment=investment,
         )
 
     def restrict(self) -> None:
@@ -1138,52 +1062,23 @@ class SyntheticWASPopulation(SyntheticPopulation):
     def set_household_saving_rates(self, independents: Optional[list[str]] = None) -> None:
         """Set household saving rates as ratio of two-year savings (GBP, converted to annual) to income."""
         if "Two-Year Savings" not in self.household_data.columns:
-            # If the amount column is missing entirely, use a direct saving-rate fallback (5%),
-            # not a nominal two-year amount of 0.05 GBP.
-            logging.warning("WAS saving rates: Two-Year Savings column not found; using Saving Rate fallback of 0.05.")
+            # Direct saving-rate fallback (5%) when the source amount column is absent.
+            logging.warning(
+                "WAS saving rates: 'Two-Year Savings' column not found; using Saving Rate fallback of 0.05."
+            )
             income = self.household_data["Income"].fillna(0)
             self.household_data["Saving Rate"] = 0.05
             self.household_data["Saving"] = 0.05 * income
             self.household_data["Two-Year Savings"] = 2.0 * self.household_data["Saving"]
-            sr = self.household_data["Saving Rate"].fillna(0).values
-            logging.warning(
-                "WAS saving rates (initial fallback-rate): income[min/mean/max]=[%.6g, %.6g, %.6g], "
-                "saving_rate[min/mean/max]=[%.6g, %.6g, %.6g], >0=%d/%d",
-                float(np.nanmin(income.values)) if len(income.values) else float("nan"),
-                float(np.nanmean(income.values)) if len(income.values) else float("nan"),
-                float(np.nanmax(income.values)) if len(income.values) else float("nan"),
-                float(np.nanmin(sr)) if len(sr) else float("nan"),
-                float(np.nanmean(sr)) if len(sr) else float("nan"),
-                float(np.nanmax(sr)) if len(sr) else float("nan"),
-                int(np.sum(sr > 0)),
-                int(len(sr)),
-            )
             return
 
         two_year_savings = self.household_data["Two-Year Savings"].fillna(0).values
-        # Convert two-year savings to annual for saving rate (divide by 2)
         self.household_data["Saving"] = two_year_savings / 2
 
         income = self.household_data["Income"].fillna(0)
         safe_income = income.replace(0, np.nan)
         saving_rate = (self.household_data["Saving"] / safe_income).fillna(0)
         self.household_data["Saving Rate"] = saving_rate.clip(lower=0, upper=1 - 1e-6)
-        sr = self.household_data["Saving Rate"].fillna(0).values
-        logging.warning(
-            "WAS saving rates (initial): two_year_savings[min/mean/max]=[%.6g, %.6g, %.6g], "
-            "income[min/mean/max]=[%.6g, %.6g, %.6g], saving_rate[min/mean/max]=[%.6g, %.6g, %.6g], >0=%d/%d",
-            float(np.nanmin(two_year_savings)) if len(two_year_savings) else float("nan"),
-            float(np.nanmean(two_year_savings)) if len(two_year_savings) else float("nan"),
-            float(np.nanmax(two_year_savings)) if len(two_year_savings) else float("nan"),
-            float(np.nanmin(income.values)) if len(income.values) else float("nan"),
-            float(np.nanmean(income.values)) if len(income.values) else float("nan"),
-            float(np.nanmax(income.values)) if len(income.values) else float("nan"),
-            float(np.nanmin(sr)) if len(sr) else float("nan"),
-            float(np.nanmean(sr)) if len(sr) else float("nan"),
-            float(np.nanmax(sr)) if len(sr) else float("nan"),
-            int(np.sum(sr > 0)),
-            int(len(sr)),
-        )
 
     def set_household_investment_rates(
         self,
@@ -1234,14 +1129,6 @@ class SyntheticWASPopulation(SyntheticPopulation):
         if implied_total > 0 and iot_total > 0:
             anchor_factor = iot_total / implied_total
             investment_rate = investment_rate * anchor_factor
-            logging.info(
-                "WAS set_household_investment_rates: IOT anchor factor=%.4f "
-                "rate_after[min/mean/max]=[%.4g, %.4g, %.4g]",
-                anchor_factor,
-                float(investment_rate.min()),
-                float(investment_rate.mean()),
-                float(investment_rate.max()),
-            )
 
         self.household_data["Investment Rate"] = investment_rate
 
@@ -1299,20 +1186,12 @@ class SyntheticWASPopulation(SyntheticPopulation):
         # Adjust saving rates
         current_total = current_hh_consumption.sum()
         if not np.isfinite(current_total) or current_total == 0:
-            logging.warning("WAS consumption normalization: current consumption total is non-finite or zero; skipping rescale.")
+            logging.warning(
+                "WAS consumption normalization: current consumption total is non-finite or zero; skipping rescale."
+            )
             factor = 1.0
         else:
             factor = iot_hh_consumption.sum() / current_total
-        logging.warning(
-            "WAS consumption normalization (step1): current_total=%.6g, iot_total=%.6g, factor=%.6g, "
-            "sr_before[min/mean/max]=[%.6g, %.6g, %.6g]",
-            float(current_total),
-            float(iot_hh_consumption.sum()),
-            float(factor),
-            float(np.nanmin(sr_before)) if len(sr_before) else float("nan"),
-            float(np.nanmean(sr_before)) if len(sr_before) else float("nan"),
-            float(np.nanmax(sr_before)) if len(sr_before) else float("nan"),
-        )
         self.household_data["Saving Rate"] = 1 - (1 - self.household_data["Saving Rate"]) * factor
         # Guard: if step1 drives all households non-positive, keep pre-step1 saving rates.
         sr_after_step1 = self.household_data["Saving Rate"].values
@@ -1324,7 +1203,6 @@ class SyntheticWASPopulation(SyntheticPopulation):
             self.household_data["Saving Rate"] = sr_before
         if positive_saving_rates_only:
             sr = self.household_data["Saving Rate"].values
-            n_neg_before_clip = int(np.sum(sr < 0))
             sr[sr < 0] = 0.0
             current_hh_consumption = default_desired_consumption(
                 income_=income,
@@ -1335,16 +1213,10 @@ class SyntheticWASPopulation(SyntheticPopulation):
             diff = iot_hh_consumption.sum() - current_hh_consumption.sum()
             inc_sr = (1.0 / (1 + vat) * np.outer(cons_weights, sr * income).T).sum()
             if not np.isfinite(inc_sr) or inc_sr == 0:
-                # Debug: verify which condition causes the warning
-                all_income_zero = np.all(income == 0) or np.all(income <= 0)
-                all_sr_zero = np.all(sr == 0)
-                income_has_nan_inf = not np.all(np.isfinite(income))
-                sr_has_nan_inf = not np.all(np.isfinite(sr))
-                small_sample = len(income) < 10
                 logging.warning(
-                    "WAS consumption normalization: income-weighted savings sum is non-finite or zero; skipping rescale. "
-                    "DEBUG: all_income_zero=%s, all_sr_zero=%s, income_has_nan_inf=%s, sr_has_nan_inf=%s, small_sample=%s (n=%d)",
-                    all_income_zero, all_sr_zero, income_has_nan_inf, sr_has_nan_inf, small_sample, len(income),
+                    "WAS consumption normalization: income-weighted savings sum is non-finite or zero; "
+                    "skipping rescale (n=%d).",
+                    len(income),
                 )
                 factor = 1.0
             else:
@@ -1352,7 +1224,7 @@ class SyntheticWASPopulation(SyntheticPopulation):
             sr = np.nan_to_num(sr, nan=0.0, posinf=0.0, neginf=0.0)
             if (not np.isfinite(factor)) or (factor <= 0):
                 logging.warning(
-                    "WAS consumption normalization (guard step2): factor2 is non-finite/non-positive (%.6g); "
+                    "WAS consumption normalization (guard step2): factor is non-finite/non-positive (%.6g); "
                     "keeping current Saving Rate unchanged before step2 scaling.",
                     float(factor),
                 )
@@ -1360,20 +1232,6 @@ class SyntheticWASPopulation(SyntheticPopulation):
             else:
                 sr_after = np.clip(factor * sr, 0.0, 1 - 1e-6)
             self.household_data["Saving Rate"] = sr_after
-            sr_after = self.household_data["Saving Rate"].values
-            logging.warning(
-                "WAS consumption normalization (step2): diff=%.6g, inc_sr=%.6g, factor2=%.6g, "
-                "neg_before_clip=%d, sr_after[min/mean/max]=[%.6g, %.6g, %.6g], >0=%d/%d",
-                float(diff),
-                float(inc_sr),
-                float(factor),
-                n_neg_before_clip,
-                float(np.nanmin(sr_after)) if len(sr_after) else float("nan"),
-                float(np.nanmean(sr_after)) if len(sr_after) else float("nan"),
-                float(np.nanmax(sr_after)) if len(sr_after) else float("nan"),
-                int(np.sum(sr_after > 0)),
-                int(len(sr_after)),
-            )
 
         safe_income = self.household_data["Income"].fillna(0)
         safe_sr = self.household_data["Saving Rate"].fillna(0)
@@ -1428,20 +1286,6 @@ class SyntheticWASPopulation(SyntheticPopulation):
         self.household_data["Investment"] = (
             self.household_data["Income"] * self.household_data["Investment Rate"]
         ) / (1 + tau_cf)
-
-        logging.info(
-            "WAS investment normalisation: iot_total=%.6g current_total=%.6g factor=%.4f "
-            "rate_before[min/mean/max]=[%.4g, %.4g, %.4g] rate_after[min/mean/max]=[%.4g, %.4g, %.4g]",
-            iot_total,
-            current_total,
-            factor,
-            float(np.nanmin(investment_rate)) if len(investment_rate) else float("nan"),
-            float(np.nanmean(investment_rate)) if len(investment_rate) else float("nan"),
-            float(np.nanmax(investment_rate)) if len(investment_rate) else float("nan"),
-            float(self.household_data["Investment Rate"].min()),
-            float(self.household_data["Investment Rate"].mean()),
-            float(self.household_data["Investment Rate"].max()),
-        )
 
     def match_consumption_weights_by_income(
         self,
