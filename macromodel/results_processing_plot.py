@@ -729,7 +729,7 @@ def plot_comparison_bar(
             val = c.datavalues[i]
             if np.isnan(val):
                 continue
-            label = ("%.1f%%" % val)
+            label = "%.1f%%" % val
             y_offset = 5 if val >= 0 else -5
             va = "bottom" if val >= 0 else "top"
             ax.annotate(
