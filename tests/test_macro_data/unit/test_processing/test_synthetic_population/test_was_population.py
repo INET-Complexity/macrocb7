@@ -33,6 +33,7 @@ import pytest
 from sklearn.linear_model import LinearRegression
 
 from macro_data.processing.synthetic_population.was_synthetic_population import (
+    RESTRICT_COLS,
     SyntheticWASPopulation,
 )
 
@@ -258,6 +259,42 @@ def test_wealth_distribution_fallback_when_inputs_nonfinite(
     # ``coef_`` is defined only after .fit(...); confirm the method fitted *some*
     # model (either the full-data fit or the 1-row zeros fallback).
     assert hasattr(population.wealth_distribution_model, "coef_")
+
+
+def test_restrict_drops_columns_outside_restrict_cols():
+    """``restrict()`` keeps exactly the columns listed in ``RESTRICT_COLS``."""
+    households = pd.DataFrame({col: [0.0, 0.0] for col in RESTRICT_COLS})
+    households["extra_column_to_drop"] = [1.0, 2.0]
+    population = _make_minimal_population(households)
+
+    population.restrict()
+
+    assert list(population.household_data.columns) == RESTRICT_COLS
+
+
+def test_add_emissions_writes_emissions_column():
+    """``add_emissions`` computes per-household emissions from ``Consumption`` and ``Investment`` shares."""
+    n_industries = 3
+    consumption = [[1_000.0, 2_000.0, 1_500.0], [2_000.0, 3_000.0, 2_500.0]]
+    investment = [[500.0, 1_000.0, 800.0], [1_000.0, 1_500.0, 1_200.0]]
+    households = pd.DataFrame({
+        "HID": [1, 2],
+        "Consumption": consumption,
+        "Investment": investment,
+    })
+    population = _make_minimal_population(households, n_industries=n_industries)
+
+    emission_factors = np.array([0.1, 0.2, 0.15])
+    emitting_indices = np.arange(n_industries)
+    population.add_emissions(emission_factors, emitting_indices, tau_cf=0.1)
+
+    expected = [
+        sum(c * f for c, f in zip(consumption[i] + investment[i], np.tile(emission_factors, 2)))
+        for i in range(2)
+    ]
+    assert "Emissions" in population.household_data.columns
+    np.testing.assert_allclose(population.household_data["Emissions"].values, expected)
+    assert population.total_emissions == pytest.approx(sum(expected))
 
 
 def test_was_synthetic_population_module_has_no_debug_prints():

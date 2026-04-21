@@ -44,7 +44,7 @@ def was_dta_available() -> bool:
 
 
 def industry_vectors_stub() -> pd.DataFrame:
-    """Minimal industry vectors for ``from_readers`` (same pattern as ``test_was_standalone``)."""
+    """Minimal industry vectors with the columns ``from_readers`` requires (values are dummy)."""
     n = len(AGGREGATED_INDUSTRIES)
     base = np.random.default_rng(0).random(n) * 1e6
     return pd.DataFrame(
