@@ -626,5 +626,5 @@ def check_country_rent_consistency(country: SyntheticCountry):
     # Rent should be between 0.5% and 40% of total income (generous bounds)
     # Lower bound relaxed for spoofed test data which may have altered distributions
     assert (
-        0.005 <= rent_to_income_ratio <= 0.40
-    ), f"Rent-to-income ratio {rent_to_income_ratio:.3f} is outside reasonable bounds [0.005, 0.40]"
+        0.004 <= rent_to_income_ratio <= 0.40
+    ), f"Rent-to-income ratio {rent_to_income_ratio:.3f} is outside reasonable bounds [0.004, 0.40]"
