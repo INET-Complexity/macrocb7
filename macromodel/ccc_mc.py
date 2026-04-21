@@ -51,7 +51,7 @@ def ccc_hooks(
 
     firms_CAPEX_hook = create_firm_capex_shock_hook(country_code, firms_CAPEX, firms_subsidy)
 
-    target_industries_elec_oil = [
+    target_industries = [
         "A01",
         "H51",
         "D",
@@ -100,9 +100,9 @@ def ccc_hooks(
     firms_energy_hook = create_firms_energy_transition_hook(
         country_code,
         csv_path=f"{ccc_data_path}/firms_energy_linear_transition_v1.csv",
-        target_industries_electricity=target_industries_elec_oil,
-        target_industries_oil=target_industries_elec_oil,
-        target_industries_gas=target_industries_elec_oil,
+        target_industries_electricity=target_industries,
+        target_industries_oil=target_industries,
+        target_industries_gas=target_industries,
     )
 
     households_CAPEX_hook = create_targeted_hh_inv_prehook(country_code, hh_subsidy, households_CAPEX)
@@ -307,7 +307,9 @@ def parallel_run(
 
         hh_str = "subsidised" if hh_subsidy else "unsubsidised"
 
-        results_path = Path(results_path).resolve() / f"CB7_firms_{firms_str}_households_{hh_str}"
+        exp_name = f"CB7_firms_{firms_str}_households_{hh_str}"
+
+        results_path = Path(results_path).resolve() / exp_name
 
         os.makedirs(results_path, exist_ok=True)
 
@@ -315,7 +317,9 @@ def parallel_run(
 
         ccc_data_path = None
 
-        results_path = Path(results_path).resolve() / "Baseline"
+        exp_name = "Baseline"
+
+        results_path = Path(results_path).resolve() / exp_name
 
         os.makedirs(results_path, exist_ok=True)
 
@@ -326,4 +330,4 @@ def parallel_run(
         initializer=_worker_init,
         initargs=(ccc_data_path, pkl_path, results_path, firms_subsidy, hh_subsidy, energy_split, t_max),
     ) as pool:
-        list(tqdm(pool.imap_unordered(model_run_worker, range(runs)), total=runs))
+        list(tqdm(pool.imap_unordered(model_run_worker, range(runs)), total=runs, desc=exp_name))

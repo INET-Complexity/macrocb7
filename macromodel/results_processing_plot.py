@@ -44,7 +44,7 @@ cb_names = lambda date: (
 INDUSTRIES = {
     "A01": "Agriculture",
     "A03": "Fishing",
-    "B05": "Coal",
+    "B05": "Coal & Gas",
     "B07": "Meatal Ore",
     "B09": "Mining Support",
     "C10T12": "Food",
@@ -64,7 +64,7 @@ INDUSTRIES = {
     "C29": "Vehicles",
     "C30": "Transport",
     "C31T33": "Furniture",
-    "D": "Electricity & Gas",
+    "D": "Electricity",
     "E": "Water & Waste",
     "F": "Construction",
     "G": "Retail",
@@ -723,15 +723,13 @@ def plot_comparison_bar(
     )
 
     ax.axhline(0.0, color="0.4", linewidth=0.9, zorder=1)
-    scale = 1e-6 if VAR_SUFFIX[var_name] == "M" else 1e-9 if VAR_SUFFIX[var_name] == "B" else 1
-    fmt = "%.1f%%"
+
     for c in g.containers:
         for i, r in enumerate(c):
             val = c.datavalues[i]
             if np.isnan(val):
                 continue
-            display_val = val * scale
-            label = VAR_PREFIX[var_name] + (fmt % display_val) + VAR_SUFFIX[var_name]
+            label = ("%.1f%%" % val)
             y_offset = 5 if val >= 0 else -5
             va = "bottom" if val >= 0 else "top"
             ax.annotate(
