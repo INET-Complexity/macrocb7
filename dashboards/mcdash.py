@@ -13,6 +13,8 @@ from macro_data import DataWrapper
 st.set_page_config(page_title="Macromodel Validation", layout="wide", initial_sidebar_state="expanded")
 
 # Constants
+SIM_START = pd.Timestamp("2014-01-01")
+SIM_BASE_DATE = pd.Timestamp("2013-10-01")
 VARIABLES_OF_INTEREST = {"Gross Output": "Gross Output", "CPI": "CPI", "Unemployment Rate": "Unemployment Rate"}
 CONFIDENCE_LEVELS = {"90%": 0.90, "10%": 0.10}
 
@@ -20,7 +22,7 @@ CONFIDENCE_LEVELS = {"90%": 0.90, "10%": 0.10}
 @st.cache_data
 def load_historical_data():
     """Load the full exogenous data series for historical data."""
-    data = DataWrapper.init_from_pickle("/home/marves/code/oxford/MACROABM/dev/output/processed_data_main.pkl")
+    data = DataWrapper.init_from_pickle("data/processed_data/data.pkl")
     country_data = data.synthetic_countries["GBR"]
     exo = country_data.exogenous_data
 
@@ -46,10 +48,9 @@ def load_historical_data():
     # If the index is not already a DatetimeIndex, create one
     if not isinstance(df.index, pd.DatetimeIndex):
         df.index = pd.date_range(start=f"{start_year}-01-01", periods=len(df), freq="Q")
-    # Rebase CPI so that the first simulation period (2014-Q1) is 100
-    sim_start = pd.Timestamp("2014-01-01")
-    if "CPI" in df.columns and sim_start in df.index:
-        cpi_base = df.loc[sim_start, "CPI"]
+    # Rebase CPI so that the first simulation period is 100
+    if "CPI" in df.columns and SIM_START in df.index:
+        cpi_base = df.loc[SIM_START, "CPI"]
         df["CPI"] = df["CPI"] / cpi_base * 100
     return df
 
@@ -115,7 +116,7 @@ def load_var_forecast(results_dir, historical_data=None):
             if all(isinstance(p, (int, np.integer)) for p in period_values) or np.issubdtype(
                 var_forecast.index.dtype, np.integer
             ):
-                start = pd.Timestamp("2014-01-01")
+                start = SIM_START
                 var_forecast.index = pd.date_range(start=start, periods=len(var_forecast), freq="Q")
             else:
 
@@ -138,8 +139,8 @@ def load_var_forecast(results_dir, historical_data=None):
                 var_forecast["CPI"] = cpi_index[: len(var_forecast)]
             # Transform GDP growth to level using 2013Q4 historical value if available
             if "Gross Output" in var_forecast.columns and historical_data is not None:
-                # Find 2013Q4 value
-                base_date = pd.Timestamp("2013-10-01")
+                # Find value from the quarter before simulation starts
+                base_date = SIM_BASE_DATE
                 if base_date in historical_data.index:
                     base_val = historical_data.loc[base_date, "Gross Output"]
                 else:
@@ -159,7 +160,7 @@ def load_var_forecast(results_dir, historical_data=None):
             if var_col in var_data.columns:
                 var_forecast[std_col] = var_data[var_col]
         if not isinstance(var_forecast.index, pd.DatetimeIndex):
-            var_forecast.index = pd.date_range(start="2014-01-01", periods=len(var_forecast), freq="Q")
+            var_forecast.index = pd.date_range(start=SIM_START, periods=len(var_forecast), freq="Q")
         return var_forecast
     except Exception as e:
         st.warning(f"Error loading VAR forecast: {str(e)}")
@@ -341,9 +342,8 @@ def create_plot(
 ):
     """Create a single plot for a variable"""
     fig = go.Figure()
-    # Align forecast to simulation start (2014-Q1)
-    sim_start = pd.Timestamp("2014-01-01")
-    forecast_dates = pd.date_range(start=sim_start, periods=len(mc_stats[var_key]), freq="QE")
+    # Align forecast to simulation start
+    forecast_dates = pd.date_range(start=SIM_START, periods=len(mc_stats[var_key]), freq="QE")
     # Add background color for forecast period
     fig.add_vrect(
         x0=forecast_dates[0], x1=forecast_dates[-1], fillcolor="rgba(200,200,255,0.2)", layer="below", line_width=0
@@ -601,9 +601,8 @@ def main(mcrun_dir):
         results_dir = st.text_input("Results Directory", value=mcrun_dir)
     try:
         full_hist_data = load_historical_data.__wrapped__()
-        sim_start = pd.Timestamp("2014-01-01")
-        if sim_start in full_hist_data.index:
-            start_idx = full_hist_data.index.get_loc(sim_start) - 20
+        if SIM_START in full_hist_data.index:
+            start_idx = full_hist_data.index.get_loc(SIM_START) - 20
             if start_idx < 0:
                 start_idx = 0
             hist_window = full_hist_data.iloc[start_idx:]
@@ -654,7 +653,7 @@ def main(mcrun_dir):
                     mc_stats,
                     selected_run,
                     var_name,
-                    sim_start,
+                    SIM_START,
                     var_forecast=alt_forecast_df,
                     show_var=(alt_forecast != "None"),
                     alt_label=alt_label,
