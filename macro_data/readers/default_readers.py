@@ -209,7 +209,7 @@ class DataReaders:
         scale_dict: dict[Country, int],
         industries: list[str],
         aggregate_industries: bool = True,
-        imputed_rent_year: int = 2019,
+        imputed_rent_year: int = 2017,
         exog_data_range: Tuple[int, int] = (2010, 2018),
         prune_date: Optional[date] = None,
         force_single_hfcs_survey: bool = False,
