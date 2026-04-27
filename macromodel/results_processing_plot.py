@@ -103,7 +103,7 @@ VAR_PREFIX = {
     # 'Used Input Costs',
     # 'Bought Input Costs',
     # 'Operating Surplus',
-    # 'Wages',
+    'Wages':'£',
     # 'Inventory Changes',
     "Profits": "£",
     "Capital Bought": "£",
