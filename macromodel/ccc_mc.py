@@ -176,6 +176,14 @@ def model_run_worker(seed):
             [("Global", col) for col in df_global.columns],
             names=["var_level", "var_name"],
         )
+        # Calculate Wage ratio
+        df_global[('Global','Wage Ratio')] = df_global[('Global','Wages')]/(df_global[('Global','Wages')]+df_global[('Global','Profits')])
+        # Calculate Profit ratio
+        df_global[('Global','Profit Ratio')] = df_global[('Global','Profits')]/(df_global[('Global','Wages')]+df_global[('Global','Profits')])
+        # Calculate debt:GDP
+        #...
+        # Calculate real GDP
+        # ...
         data.append(df_global)  # add to list for combined df
 
         # For each key industry level variable extract firm data
