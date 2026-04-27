@@ -859,6 +859,11 @@ class TestWASReader:
         has_missing = bool(person_missing_by_var or hh_missing_by_var)
         if has_missing:
             warnings.warn(
+                f"\n[WAS reader] Missing variables summary:\n{table}",
+                UserWarning,
+                stacklevel=2,
+            )
+            warnings.warn(
                 "WAS reader mapping: some standard variables are absent in one or "
                 "more waves/rounds (no fallback available). See printed table for "
                 "details. Rounds 1-5 are expected to be sparser than r6-r8.",
