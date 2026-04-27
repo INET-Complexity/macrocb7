@@ -611,7 +611,7 @@ def plot_price_lines(
         y="value",
         hue="Industry",
         palette=sns.color_palette(["black", "blue", "green"]),
-        hue_order=["Coal", "Petroleum", "Electricity & Gas"],
+        hue_order=["Coal & Gas", "Petroleum", "Electricity"],
         errorbar=seaborn_ci,
         estimator=central_line,
         ax=ax,
