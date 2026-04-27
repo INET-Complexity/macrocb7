@@ -537,11 +537,11 @@ def plot_line(
 
     if relative:
         # add readable description of shock relative to baseline
-        rel_str = relative_str("prices")
+        rel_str = relative_str(var_name)
         y_axis = var_str + f" ({rel_str})"
         var_str += " relative to Baseline"
     else:
-        y_axis = var_str + f" ({VAR_PREFIX['prices']}{VAR_SUFFIX['prices']})"
+        y_axis = var_str + f" ({VAR_PREFIX[var_name]}{VAR_SUFFIX[var_name]})"
 
     title = f"{var_str}\n{scenario_name}"
 
