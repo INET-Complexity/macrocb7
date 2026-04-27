@@ -84,15 +84,15 @@ _WORKER_EXP_NAME = None
 
 
 def ccc_hooks(
-    ccc_data_path,
-    firms_CAPEX,
-    firms_subsidy: bool,
-    firms_energy,
-    hh_CAPEX,
-    hh_subsidy: bool,
-    hh_energy,
-    country_code: str = "GBR",
-):
+        ccc_data_path,
+        firms_CAPEX: bool,
+        firms_subsidy: bool,
+        firms_energy: bool,
+        hh_CAPEX: bool,
+        hh_subsidy: bool,
+        hh_energy: bool,
+        country_code: str = "GBR",
+    ):
     
     hooks = []
     
@@ -128,9 +128,20 @@ def ccc_hooks(
     return hooks
 
 
-def _worker_init(ccc_data_path, pkl_path, results_path, firms_subsidy, hh_subsidy, energy_split, t_max):
+def _worker_init(
+        ccc_data_path, 
+        pkl_path, 
+        results_path, 
+        firms_CAPEX: bool,
+        firms_subsidy: bool,
+        firms_energy: bool,
+        hh_CAPEX: bool,
+        hh_subsidy: bool,
+        hh_energy: bool,
+        t_max
+    ):
 
-    global _WORKER_EXP_NAME, _WORKER_DATA, _WORKER_HOOKS, _WORKER_RESULTS_FOLDER, _WORKER_T_MAX
+    global _WORKER_DATA, _WORKER_HOOKS, _WORKER_RESULTS_FOLDER, _WORKER_T_MAX
 
     # _WORKER_REP_VARS = REPORTING_VARIABLES
 
@@ -149,16 +160,14 @@ def _worker_init(ccc_data_path, pkl_path, results_path, firms_subsidy, hh_subsid
 
         _WORKER_HOOKS = ccc_hooks(
             ccc_data_path=ccc_data_path,
-            energy_split=energy_split,
+            firms_CAPEX=firms_CAPEX,
             firms_subsidy=firms_subsidy,
+            firms_energy=firms_energy,
+            hh_CAPEX=hh_CAPEX,
             hh_subsidy=hh_subsidy,
+            hh_energy=hh_energy,
             country_code="GBR",
         )
-
-        _WORKER_EXP_NAME = "CB7"
-
-    else:
-        _WORKER_EXP_NAME = "Baseline"
 
 
 def model_run_worker(seed):
@@ -255,7 +264,7 @@ def model_run_worker(seed):
         df.index = df.index.map(dates)
         df.index.name = "Date"
 
-        csv_path = Path(_WORKER_RESULTS_FOLDER) / f"{_WORKER_EXP_NAME}_exp{seed:03d}_combined_data.csv"
+        csv_path = Path(_WORKER_RESULTS_FOLDER) / f"exp{seed:03d}_combined_data.csv"
 
         df.to_csv(csv_path)
 
@@ -280,9 +289,12 @@ def parallel_run(
     data_path,
     pkl_name: str | None = None,
     ccc: bool = False,
+    firms_CAPEX: bool | None = None,
     firms_subsidy: bool | None = None,
+    firms_energy: bool | None = None,
+    hh_CAPEX: bool | None = None,
     hh_subsidy: bool | None = None,
-    energy_split: dict | None = None,
+    hh_energy: bool | None = None,
 ):
 
     if pkl_name is None:
@@ -322,11 +334,20 @@ def parallel_run(
                 f"Please ensure that CCC_sector.csv & CCC_subsector.csv are saved to {data_path}/raw_data/CCC."
             )
 
-        firms_str = "subsidised" if firms_subsidy else "unsubsidised"
+        firms_str = "sub" if firms_subsidy else "unsub"
 
-        hh_str = "subsidised" if hh_subsidy else "unsubsidised"
+        hh_str = "sub" if hh_subsidy else "unsub"
 
-        exp_name = f"CB7_firms_{firms_str}_households_{hh_str}"
+        exp_name = (f"CB7_firms_{firms_str}_hh_{hh_str}" if all([firms_CAPEX, firms_energy, hh_CAPEX, hh_energy]) else
+                    "CCC_energy_shocks" if all([not firms_CAPEX, firms_energy, not hh_CAPEX, hh_energy]) else
+                    f"CCC_CAPEX_shocks_firms_{firms_str}_hh_{hh_str}" if all([firms_CAPEX, not firms_energy, hh_CAPEX, not hh_energy]) else
+                    f"CCC_firms_shocks_{firms_str}" if all([firms_CAPEX, firms_energy, not hh_CAPEX, not hh_energy]) else
+                    f"CCC_hh_shocks_{hh_str}" if all([hh_CAPEX, hh_energy, not firms_CAPEX, not firms_energy])
+                    else None
+                    )
+        
+        if exp_name is None:
+            raise ValueError('Unexpected experiment type')
 
         results_path = Path(results_path).resolve() / exp_name
 
@@ -347,6 +368,16 @@ def parallel_run(
     with multiprocessing.Pool(
         processes=processes,
         initializer=_worker_init,
-        initargs=(ccc_data_path, pkl_path, results_path, firms_subsidy, hh_subsidy, energy_split, t_max),
+        initargs=(
+            ccc_data_path,
+            pkl_path,
+            results_path,
+            firms_CAPEX,
+            firms_subsidy,
+            firms_energy,
+            hh_CAPEX,
+            hh_subsidy,
+            hh_energy,
+            t_max),
     ) as pool:
         list(tqdm(pool.imap_unordered(model_run_worker, range(runs)), total=runs, desc=exp_name))
