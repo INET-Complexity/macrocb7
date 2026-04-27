@@ -29,29 +29,7 @@ from macromodel.utils.save_firm_timeseries_by_industry import (
     extract_from_simulation_agent,
 )
 
-_WORKER_DATA = None
-_WORKER_HOOKS = None
-_WORKER_RESULTS_FOLDER = None
-# _WORKER_REP_VARS = None
-_WORKER_T_MAX = None
-_WORKER_EXP_NAME = None
-
-
-def ccc_hooks(
-    ccc_data_path,
-    energy_split: dict,
-    firms_subsidy: bool,
-    hh_subsidy: bool,
-    country_code: str = "GBR",
-):
-    (firms_CAPEX, firms_energy, households_CAPEX, households_energy) = process_ccc(
-        sector_path=f"{ccc_data_path}/CCC_sector.csv",
-        subsector_path=f"{ccc_data_path}/CCC_subsector.csv",
-    )
-
-    firms_CAPEX_hook = create_firm_capex_shock_hook(country_code, firms_CAPEX, firms_subsidy)
-
-    target_industries = [
+target_industries = [
         "A01",
         "H51",
         "D",
@@ -97,24 +75,57 @@ def ccc_hooks(
         "E",
     ]
 
-    firms_energy_hook = create_firms_energy_transition_hook(
-        country_code,
-        csv_path=f"{ccc_data_path}/firms_energy_linear_transition_v1.csv",
-        target_industries_electricity=target_industries,
-        target_industries_oil=target_industries,
-        target_industries_gas=target_industries,
+_WORKER_DATA = None
+_WORKER_HOOKS = None
+_WORKER_RESULTS_FOLDER = None
+# _WORKER_REP_VARS = None
+_WORKER_T_MAX = None
+_WORKER_EXP_NAME = None
+
+
+def ccc_hooks(
+    ccc_data_path,
+    firms_CAPEX,
+    firms_subsidy: bool,
+    firms_energy,
+    hh_CAPEX,
+    hh_subsidy: bool,
+    hh_energy,
+    country_code: str = "GBR",
+):
+    
+    hooks = []
+    
+    data = process_ccc(
+        firms_CAPEX=firms_CAPEX,
+        firms_energy=False,     # Use firms_energy_linear_transition_v1.csv directly
+        hh_CAPEX=hh_CAPEX,
+        hh_energy=hh_energy,
+        sector_path=f"{ccc_data_path}/CCC_sector.csv",
+        subsector_path=f"{ccc_data_path}/CCC_subsector.csv",
     )
 
-    households_CAPEX_hook = create_targeted_hh_inv_prehook(country_code, hh_subsidy, households_CAPEX)
 
-    households_energy_hook = create_hh_consumption_weights_prehook(country_code, households_energy, energy_split)
+    if firms_CAPEX:
+        hooks.append(create_firm_capex_shock_hook(country_code, data['firms_CAPEX'], firms_subsidy))
 
-    return [
-        firms_CAPEX_hook,
-        firms_energy_hook,
-        households_CAPEX_hook,
-        households_energy_hook,
-    ]
+    if firms_energy:
+        hooks.append(create_firms_energy_transition_hook(
+            country_code,
+            csv_path=f"{ccc_data_path}/firms_energy_linear_transition_v1.csv",
+            target_industries_electricity=target_industries,
+            target_industries_oil=target_industries,
+            target_industries_gas=target_industries,
+        )
+        )
+    
+    if hh_CAPEX:
+        hooks.append(create_targeted_hh_inv_prehook(country_code, hh_subsidy, data['households_CAPEX']))
+
+    if hh_energy:
+        hooks.append(create_hh_consumption_weights_prehook(country_code, data['households_energy']))
+
+    return hooks
 
 
 def _worker_init(ccc_data_path, pkl_path, results_path, firms_subsidy, hh_subsidy, energy_split, t_max):
