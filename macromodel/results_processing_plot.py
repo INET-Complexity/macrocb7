@@ -133,6 +133,8 @@ VAR_PREFIX = {
     "inflation": "",
     "prices": "£",
     "ind_hh_cons": "£",
+    "Wage Ratio":"",
+    "Profit Ratio":"",
 }
 
 VAR_SUFFIX = {
@@ -181,6 +183,8 @@ VAR_SUFFIX = {
     "inflation": "%",
     "prices": "",
     "ind_hh_cons": "B",
+    "Wage Ratio":"%",
+    "Profit Ratio":"%",
 }
 
 COL_RELATIVE_FUNCTION_MAPPING = {
@@ -229,6 +233,8 @@ COL_RELATIVE_FUNCTION_MAPPING = {
     "inflation": rate_difference,
     "ind_hh_cons": rate_difference,
     "C27_to_D_sales_LCU": rate_difference,
+    "Wage Ratio":absolute_difference,
+    "Profit Ratio":absolute_difference,
 }
 
 READABLE_INDUSTRY_VARIABLES = {
@@ -299,9 +305,12 @@ def read_all_experiments(results_folder: Path):
             m = re.match(pattern, file)
             if m:
                 # extract run number from file and read dataframe
-                scenarios[folder][m.group(1)] = pd.read_csv(
+                df = pd.read_csv(
                     results_folder / folder / file, header=[0, 1], index_col=0, parse_dates=True
                 )
+                df[('Global','Wage Ratio')] = df[('Global','Wages')]/(df[('Global','Wages')]+df[('Global','Profits')])
+                df[('Global','Profit Ratio')] = df[('Global','Profits')]/(df[('Global','Wages')]+df[('Global','Profits')])
+                scenarios[folder][m.group(1)] = df
 
     return scenarios
 
