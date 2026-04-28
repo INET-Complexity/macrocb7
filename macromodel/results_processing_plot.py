@@ -10,10 +10,9 @@ Processes Global level data & sector level data seperately
 """
 
 import datetime as dt
-import inspect
 import os
 import re
-import sys
+import warnings
 from itertools import product
 from pathlib import Path
 
@@ -22,24 +21,57 @@ import numpy as np
 import pandas as pd
 import seaborn as sns
 
-rate_difference = lambda shock, baseline: (shock / baseline.replace(0.0, np.nan) - 1) * 100
-absolute_difference = lambda shock, baseline: shock - baseline
+READABLE_VARIABLES = {
+    "real_amount_bought_as_capital_goods": "Industry Capital expenditure",
+    "demand": "Industry Demand",
+    "production": "Industry Production",
+    "nominal_amount_sold_in_lcu": "Industry Sales",
+    "inflation": "Industry Price Inflation",
+    "prices": "Average Industry Price",
+    "ind_hh_cons": "Household Industry Consumption",
+    "C27_to_D_sales_LCU": "C27 to D Sales",
+}
 
-date_quarter_labels = lambda d: f"{d.year}, Q{(d.month - 1) // 3 + 1}"
+READABLE_SCENARIOS = {
+    "Baseline": "Baseline",
+    "CB7_firms_unsubsidised_households_unsubsidised": "CB7: No Subsidies",
+    "CB7_firms_subsidised_households_unsubsidised": "CB7: Firms Subsidy",
+    "CB7_firms_unsubsidised_households_subsidised": "CB7: Households Subsidy",
+    "CB7_firms_subsidised_households_subsidised": "CB7: Firms & Households Subsidies",
+}
 
-cb_names = lambda date: (
-    "Spin-up"
-    if (date.year < 2028)
-    else (
-        "CB5: 2028 Q1 - 2032 Q4"
-        if (date.year >= 2028) & (date.year < 2033)
-        else (
-            "CB6: 2033 Q1 - 2037 Q4"
-            if (date.year >= 2033) & (date.year < 2038)
-            else "CB7: 2038 Q1 - 2042 Q4" if (date.year >= 2038) & (date.year < 2043) else "CB8+"
-        )
-    )
-)
+VAR_INFO = {
+    # name: (relative_function, prefix, suffix)
+    "GDP": ("% change", "£", "B"),
+    "Unemployment Rate": ("difference", "", ""),
+    "Imports": ("% change", "£", "B"),
+    "Exports": ("% change", "£", "B"),
+    "CPI": ("% change", "", "%"),
+    "Sales": ("% change", "£", "B"),
+    "Production": ("% change", "£", "B"),
+    "Wages": ("% change", "£", "B"),
+    "Profits": ("% change", "£", "B"),
+    "Capital Bought": ("% change", "£", "B"),
+    "Household Consumption": ("% change", "£", "B"),
+    "Gross Output": ("% change", "£", "B"),
+    "Government Debt": ("% change", "£", "B"),
+    "Government Revenue": ("% change", "£", "B"),
+    "Government Deficit": ("% change", "£", "B"),
+    "Household Income": ("% change", "£", "B"),
+    "Household Investment": ("% change", "£", "B"),
+    "Household Debt Total": ("% change", "£", "B"),
+    "Household Wealth Total": ("% change", "£", "B"),
+    "Household Real Assets": ("% change", "£", "B"),
+    "Household Savings": ("% change", "£", "B"),
+    "Industry Capital expenditure": ("% change", "£", "M"),
+    "Industry Demand": ("% change", "£", "B"),
+    "Industry Production": ("% change", "£", "B"),
+    "Industry Sales": ("% change", "£", "B"),
+    "Average Industry Price": ("% change", "£", ""),
+    "Industry Price Inflation": ("% change", "", "%"),
+    "Household Industry Consumption": ("% change", "£", "B"),
+    "C27 to D Sales": ("% change", "£", "M"),
+}
 
 INDUSTRIES = {
     "A01": "Agriculture",
@@ -87,187 +119,6 @@ INDUSTRIES = {
     "R_S": "Entertainment",
 }
 
-VAR_PREFIX = {
-    "GDP": "£",
-    # 'Employment Rate',
-    "Unemployment Rate": "",
-    # 'Inequality (Gini)',
-    "Imports": "£",
-    "Exports": "£",
-    # 'PPI',
-    "CPI": "",
-    # 'CFPI',
-    "Sales": "£",
-    "Production": "£",
-    # 'Taxes Paid on Production',
-    # 'Used Input Costs',
-    # 'Bought Input Costs',
-    # 'Operating Surplus',
-    'Wages':'£',
-    # 'Inventory Changes',
-    "Profits": "£",
-    "Capital Bought": "£",
-    "Household Consumption": "£",
-    # 'Government Consumption',
-    # 'Taxes on Products',
-    "Gross Output": "£",
-    # "Consumption Expansion Loan Debt": "£",
-    # 'Mortgage Debt',
-    # 'Central Bank Policy Rate',
-    "Government Debt": "£",
-    "Government Revenue": "£",
-    "Government Deficit": "£",
-    "Household Income": "£",
-    "Household Investment": "£",
-    # 'HH Consumption',
-    "Household Debt Total": "£",
-    "Household Wealth Total": "£",
-    # 'HH Wealth: Property',
-    "Household Real Assets": "£",
-    "Household Savings": "£",
-    "C27_to_D_sales_LCU": "£",
-    "real_amount_bought_as_capital_goods": "£",
-    "demand": "£",
-    "production": "£",
-    "nominal_amount_sold_in_lcu": "£",
-    "inflation": "",
-    "prices": "£",
-    "ind_hh_cons": "£",
-    "Wage Ratio":"",
-    "Profit Ratio":"",
-}
-
-VAR_SUFFIX = {
-    "GDP": "B",
-    # 'Employment Rate',
-    "Unemployment Rate": "",
-    # 'Inequality (Gini)',
-    "Imports": "B",
-    "Exports": "B",
-    # 'PPI',
-    "CPI": "%",
-    # 'CFPI',
-    "Sales": "B",
-    "Production": "B",
-    # 'Taxes Paid on Production',
-    # 'Used Input Costs',
-    # 'Bought Input Costs',
-    # 'Operating Surplus',
-    'Wages':'B',
-    # 'Inventory Changes',
-    "Profits": "B",
-    "Capital Bought": "B",
-    "Household Consumption": "B",
-    # 'Government Consumption',
-    # 'Taxes on Products',
-    "Gross Output": "B",
-    # "Consumption Expansion Loan Debt": "£",
-    # 'Mortgage Debt',
-    # 'Central Bank Policy Rate',
-    "Government Debt": "B",
-    "Government Revenue": "B",
-    "Government Deficit": "B",
-    "Household Income": "B",
-    "Household Investment": "B",
-    # 'HH Consumption',
-    "Household Debt Total": "B",
-    "Household Wealth Total": "B",
-    # 'HH Wealth: Property',
-    "Household Real Assets": "B",
-    "Household Savings": "B",
-    "C27_to_D_sales_LCU": "M",
-    "real_amount_bought_as_capital_goods": "M",
-    "demand": "B",
-    "production": "B",
-    "nominal_amount_sold_in_lcu": "B",
-    "inflation": "%",
-    "prices": "",
-    "ind_hh_cons": "B",
-    "Wage Ratio":"%",
-    "Profit Ratio":"%",
-}
-
-COL_RELATIVE_FUNCTION_MAPPING = {
-    "GDP": rate_difference,
-    # 'Employment Rate',
-    "Unemployment Rate": absolute_difference,
-    # 'Inequality (Gini)',
-    "Imports": rate_difference,
-    "Exports": rate_difference,
-    # 'PPI',
-    "CPI": rate_difference,
-    # 'CFPI',
-    "Sales": rate_difference,
-    "Production": rate_difference,
-    # 'Taxes Paid on Production',
-    # 'Used Input Costs',
-    # 'Bought Input Costs',
-    # 'Operating Surplus',
-    'Wages':rate_difference,
-    # 'Inventory Changes',
-    "Profits": rate_difference,
-    "Capital Bought": rate_difference,
-    "Household Consumption": rate_difference,
-    # 'Government Consumption',
-    # 'Taxes on Products',
-    "Gross Output": rate_difference,
-    # "Consumption Expansion Loan Debt": rate_difference,
-    # 'Mortgage Debt',
-    # 'Central Bank Policy Rate',
-    "Government Debt": rate_difference,
-    "Government Revenue": rate_difference,
-    "Government Deficit": rate_difference,
-    "Household Income": rate_difference,
-    "Household Investment": rate_difference,
-    # 'HH Consumption',
-    "Household Debt Total": rate_difference,
-    "Household Wealth Total": rate_difference,
-    # 'HH Wealth: Property',
-    "Household Real Assets": rate_difference,
-    "Household Savings": rate_difference,
-    "real_amount_bought_as_capital_goods": rate_difference,
-    "demand": rate_difference,
-    "production": rate_difference,
-    "nominal_amount_sold_in_lcu": rate_difference,
-    "prices": rate_difference,
-    "inflation": rate_difference,
-    "ind_hh_cons": rate_difference,
-    "C27_to_D_sales_LCU": rate_difference,
-    "Wage Ratio":absolute_difference,
-    "Profit Ratio":absolute_difference,
-}
-
-READABLE_INDUSTRY_VARIABLES = {
-    "real_amount_bought_as_capital_goods": "Capital expenditure",
-    "demand": "Demand",
-    "production": "Production",
-    "nominal_amount_sold_in_lcu": "Sales",
-    "inflation": "Price Inflation",
-    "prices": "Average Price",
-    "ind_hh_cons": "Household Consumption",
-}
-
-READABLE_GLOBAL_VARIABLES = lambda var_name: var_name if var_name != "C27_to_D_sales_LCU" else "C27 to D Sales"
-
-READABLE_SCENARIOS = {
-    "Baseline": "Baseline",
-    "CB7_firms_unsubsidised_households_unsubsidised": "CB7: No Subsidies",
-    "CB7_firms_subsidised_households_unsubsidised": "CB7: Firms Subsidy",
-    "CB7_firms_unsubsidised_households_subsidised": "CB7: Households Subsidy",
-    "CB7_firms_subsidised_households_subsidised": "CB7: Firms & Households Subsidies",
-}
-
-
-def relative_str(var_name):
-    agg_func = inspect.getsource(COL_RELATIVE_FUNCTION_MAPPING[var_name])
-    rel_str = (
-        f"difference from Baseline ({VAR_PREFIX[var_name]}{VAR_SUFFIX[var_name]})"
-        if agg_func.startswith("absolute")
-        else "% change from Baseline"
-    )
-    return rel_str
-
-
 SCENARIO_COLOURS = {
     "Baseline": (90 / 250, 90 / 250, 90 / 250),  # grey
     "CB7: No Subsidies": (213 / 255, 147 / 255, 153 / 255),  # pink
@@ -276,185 +127,193 @@ SCENARIO_COLOURS = {
     "CB7: Firms & Households Subsidies": (255 / 255, 172 / 255, 0 / 255),  # dark yellow
 }
 
+relative_description = lambda r,p,s: r if r=='% change' else f'{r} ({p}{s})'
 
+################ Processing ################
 def read_all_experiments(results_folder: Path):
     """
     Read all csv files in nested results folder.
 
     Args:
-        results_folder: str - path to results, must contain scenario folders with run csvs
+        results_folder: Path - path to results, must contain scenario folders with run csvs
 
     Result:
-        scenarios: dict[scenario_name: dict[run_number: dataframe]]
+        all_exps: Combined DataFrame with MultiIndex: (scenario_name, seed_no, datetime)
 
     """
     # Find all scenario folders in results folder
     scenario_folders = os.listdir(results_folder)
 
-    # Initialise dictionary of dictionaries
-    scenarios = {k: {} for k in scenario_folders}
+    # Initialise empty list of all dataframes
+    dfs = []
 
     for folder in scenario_folders:
-        # file naming pattern
-        prefix = "Baseline" if folder == "Baseline" else "CB7"
-        pattern = rf"{prefix}_exp(\d+)_combined_data.csv"
+        # File naming pattern with and seed number
+        pattern = r"exp(\d+)_combined_data.csv"
 
-        # for all files in scenario folder
+        # Extract data from all files in scenario folder
         files = os.listdir(results_folder / folder)
         for file in files:
+            # Match file naming pattern to extract seed number
             m = re.match(pattern, file)
             if m:
-                # extract run number from file and read dataframe
-                df = pd.read_csv(
-                    results_folder / folder / file, header=[0, 1], index_col=0, parse_dates=True
+                # Read csv file with MultiIndex columns (var_level, var_name) and Time index
+                df = pd.read_csv(results_folder / folder / file, header=[0, 1], index_col=0, parse_dates=True)
+
+                # Bin Time by year into Carbon Budget Periods
+                cb_periods = pd.cut(
+                    df.index.year,
+                    bins=[0, 2027, 2032, 2037, 2042, 9999],
+                    labels=[
+                        "Spin-up",  # pre 2028
+                        "CB5: 2028 Q1 - 2032 Q4",
+                        "CB6: 2033 Q1 - 2037 Q4",
+                        "CB7: 2038 Q1 - 2042 Q4",
+                        "CB8+",  # post 2042
+                    ],
                 )
-                df[('Global','Wage Ratio')] = df[('Global','Wages')]/(df[('Global','Wages')]+df[('Global','Profits')])
-                df[('Global','Profit Ratio')] = df[('Global','Profits')]/(df[('Global','Wages')]+df[('Global','Profits')])
-                scenarios[folder][m.group(1)] = df
 
-    return scenarios
+                # Update Index to include Scenario name and Seed number
+                df.index = pd.MultiIndex.from_arrays(
+                    [[READABLE_SCENARIOS[folder]] * len(df), [m.group(1)] * len(df), cb_periods, df.index],
+                    names=["Scenario", "Seed", "Carbon Budget Period", "Time"],
+                )
+
+                var_name_idx = df.columns.names.index("var_name")
+                df.columns = df.columns.set_levels(
+                    [
+                        READABLE_VARIABLES[col] if col in READABLE_VARIABLES else col
+                        for col in df.columns.levels[var_name_idx]
+                    ],
+                    level="var_name",
+                )
+                # Add to list of all dataframes
+                dfs.append(df)
+
+    # Combine all dataframes read from files, using only common columns
+    all_exps = pd.concat(dfs, join="inner")
+
+    # Sort df & correct typing
+    all_exps.sort_index(inplace=True)
+    all_exps = all_exps.apply(pd.to_numeric, errors="coerce").astype(float)
+
+    return all_exps
 
 
-def absolute_runs_by_sceanrio(scenarios: dict[str, dict[int, pd.DataFrame]]):
+def run_matching(all_exps: pd.DataFrame, col_mapping: dict):
     """
-    For each scenario combines dataframes with new index level = 'Seed'.
+    Matches Scenario data to Baseline data by seed number for each sceanrio.
+    Calculates relative values of all relevant columns using either:
+        - rate difference (scenario/baseline - 1)*100
+        - absolute difference (scenario-baseline)
 
     Args:
-        scenarios: dict[str, dict[int, pd.DataFrame]] - {scenario_name: {run_number: df}}
+        all_exps: pd.DataFrame - dataframe with MultiIndex (Scenario, Seed, Time)
+        col_mapping: dict - Dictionary of variable names to function for calculating scenario relative to baseline
 
     Returns:
-        {scenario_name: combined_dfs}
-    """
-    return {
-        scenario: (
-            # combine all run dataframes with extra index level = 'Seed'
-            pd.concat([*runs.values()], keys=[int(run) for run in runs.keys()], names=["Seed", "Time"]).loc[
-                :, pd.IndexSlice[:, list(COL_RELATIVE_FUNCTION_MAPPING.keys())]
-            ]  # filter relevant columns by var_name
-        )
-        for scenario, runs in scenarios.items()
-    }
-
-
-def relative_runs(
-    shocks: dict[int, pd.DataFrame], baselines: dict[int, pd.DataFrame], shock_name: str, col_mapping: dict
-) -> pd.DataFrame | None:
-    """
-    For each run match shock df to corresponding baseline df by run_number.
-    Filter common runs and columns.
-    Indices must match exactly.
-    For each variable calculate shock relative to baseline by either % change or absolute difference.
-
-    Combine relative dataframes (all common runs) with new index level = 'Seed'
-
-    Args:
-        shocks: dictionary of run_numbers and run dataframes for shock scenario
-        baselines: dictionary of run_numbers and run dataframes for baseline scenario
-        shock_name: str - shock scenario name for warning messages
-        col_mapping: dictionary of var_names to function for calculating shock[variable] relative to baseline[variable]
-
-    Returns:
-        combined dataframe of shock realtive to baseline data
+        DataFrame with MultiIndex (Scenario, Seed, Time) of all values (excluding Scenario==Baseline) relative to Baseline
     """
 
-    # Find common seed numbers in baseline and shock dicts
-    baseline_runs = set(baselines)
-    shock_runs = set(shocks)
-    for k in sorted(baseline_runs - shock_runs):
-        print(
-            f"Warning: {shock_name} relative_runs: drop baseline seed exp{k} (no matching shock file)",
-            file=sys.stderr,
-        )
-    for k in sorted(shock_runs - baseline_runs):
-        print(
-            f"Warning: {shock_name} relative_runs: drop shock seed exp{k} (no matching baseline file)",
-            file=sys.stderr,
-        )
-    ordered_common_runs = sorted(baseline_runs & shock_runs)
-    if not ordered_common_runs:
-        raise ValueError(f"No common runs between Baseline & {shock_name}")
-
-    relative_shocks = {}
-
-    # For each run number calculate df of shock relative to baseline
-    for run in ordered_common_runs:
-        # extract dfs for run number
-        baseline = baselines[run].apply(pd.to_numeric, errors="coerce").astype(float)
-        shock = shocks[run].apply(pd.to_numeric, errors="coerce").astype(float)
-
-        # Must have matching indices - Time 2014-2050
-        if not baseline.index.equals(shock.index):
-            raise ValueError("Mismatching Indices")
-
-        columns_to_plot = set(col_mapping.keys())
-        baseline_cols = set(baseline.columns.get_level_values(level=1))
-        shock_cols = set(shock.columns.get_level_values(level=1))
-
-        # Check if baseline and shock dfs contain all variables to plot
-        for col in sorted(columns_to_plot - baseline_cols):
-            print(
-                f"Warning: {shock_name} relative_runs, seed={run}: Column {col} not found in baseline dataframe.",
-                file=sys.stderr,
-            )
-        for col in sorted(columns_to_plot - shock_cols):
-            print(
-                f"Warning: {shock_name} relative_runs, seed={run}: Column {col} not found in {shock_name} dataframe.",
-                file=sys.stderr,
-            )
-
-        # convert variable names to (var_level, var_name) tuples for df indexing
-        columns_to_plot = [col_tuple for col_tuple in baseline.columns if col_tuple[1] in columns_to_plot]
-
-        # create output df with matching indices
-        result_df = pd.DataFrame(index=baseline.index, columns=pd.MultiIndex.from_tuples(columns_to_plot))
-
-        # Calculate shock relative to baseline with specific function for each column var_name
-        for c in columns_to_plot:
-            result_df[c] = col_mapping[c[1]](shock[c], baseline[c])
-
-        # Save result_df for run number to dict
-        relative_shocks[run] = result_df.copy()
-
-    # combine all run relative_shock dataframes with extra index level = 'Seed'
-    return pd.concat(
-        [*relative_shocks.values()], keys=[int(run) for run in relative_shocks.keys()], names=["Seed", "Time"]
-    )
-
-
-def relative_runs_by_scenario(scenarios):
+    # Extract scenario names from df
+    scenarios = set(all_exps.index.get_level_values(level="Scenario").unique())
 
     if "Baseline" not in scenarios:
         raise ValueError(
             "No Basline Scenario found. In order to calculate relative change, please ensure there are results for Baseline scenario."
         )
 
-    return {
-        scenario: relative_runs(runs, scenarios["Baseline"], scenario, COL_RELATIVE_FUNCTION_MAPPING)
-        for scenario, runs in scenarios.items()
-        if scenario != "Baseline"
-    }
+    scenarios = list(scenarios-{'Baseline'})
+
+    # Pre-sort df & correct typing
+    all_exps.sort_index(inplace=True)
+    all_exps = all_exps.apply(pd.to_numeric, errors="coerce").astype(float)
+
+    # Filter columns to those of interest
+    cols = [col_tuple for col_tuple in all_exps.columns if col_tuple[1] in col_mapping]
+    mi_cols = pd.MultiIndex.from_tuples(cols, names=['var_level','var_name'])
+
+    # Split columns by realtive function
+    rate_cols = [c for c in cols if col_mapping[c[1]] == "% change"]
+    abs_cols = [c for c in cols if col_mapping[c[1]] == "difference"]
+
+    # Initialise empty list of relative dfs
+    dfs = []
+
+    # For each run match baseline to scenario dfs
+    for run in all_exps.index.get_level_values(level="Seed").unique():
+
+        # Extract data for baseline seed run
+        try:
+            baseline_df = all_exps.xs(("Baseline", run), level=("Scenario", "Seed"))[cols].copy()
+        except Exception as e:
+            print(f"Could not extract Baseline run {run}, Error message: {e}")
+            continue
+
+        for scenario in scenarios:
+
+            # Extract data for scenario seed run
+            try:
+                scenario_df = all_exps.xs((scenario, run), level=("Scenario", "Seed"))[cols].copy()
+            except Exception as e:
+                print(f"Could not extract {scenario} run {run},Error message: {e}")
+                continue
+
+            # Baseline & scenario must have matching indices - Time 2014-2050
+            if not baseline_df.index.equals(scenario_df.index):
+                raise ValueError("Mismatching Indices")
+
+            # Initialise empty dataframe with index = Time & cols = [var_level, var_name]
+            result_df = pd.DataFrame(index=baseline_df.index, columns=mi_cols)
+
+            # Calculate scenario relative to baseline with rate or absolute calculation for relevant cols
+            result_df[rate_cols] = (
+                scenario_df[rate_cols] / baseline_df[rate_cols].mask(baseline_df[rate_cols] == 0.0) - 1
+            ) * 100
+
+            result_df[abs_cols] = scenario_df[abs_cols] - baseline_df[abs_cols]
+
+            # Reindex with scenario name & seed run
+            result_df.index = pd.MultiIndex.from_tuples(
+                [(scenario, run, cb, time) for cb, time in result_df.index],
+                names=["Scenario", "Seed", "Carbon Budget Period", "Time"],
+            )
+
+            # Add relative df for scenario, run to full list
+            dfs.append(result_df)
+
+    # Combine list of dfs for all scenarios & seeds
+    return pd.concat(dfs)
 
 
-def agg_by_cb_periods(df):
+def process_results(
+    results_path: Path,
+    col_mapping: dict = None,
+    save_processed_csvs: bool = True,
+):
 
-    df = df.reset_index()
+    # Read all results
+    absolute_exps = read_all_experiments(results_path / "raw_results")
 
-    df[("Carbon Budget Period", "")] = df[("Time", "")].map(cb_names)  # add new time column
+    # Calculate scenario results relative to baseline
+    if col_mapping is None:
+        col_mapping = {k: v[0] for k, v in VAR_INFO.items()}
+    relative_exps = run_matching(absolute_exps, col_mapping)
 
-    df.drop(("Time", ""), axis=1, inplace=True)
+    if save_processed_csvs:
+        processed_results_path = results_path / "processed_results"
+        os.makedirs(processed_results_path, exist_ok=True)
+        # Save processed results
+        absolute_exps.to_csv(processed_results_path / "raw_all_exps.csv")
+        relative_exps.to_csv(processed_results_path / "relative_scenario_exps.csv")
 
-    df = df.loc[(df[("Carbon Budget Period", "")] != "Spin-up") & (df[("Carbon Budget Period", "")] != "CB8+")]
-
-    df = df.groupby([("Seed", ""), ("Carbon Budget Period", "")]).mean()  # for each run calculate average over each CB
-
-    df.index.names = ["Seed", "Carbon Budget Period"]
-
-    return df
+    return (absolute_exps, relative_exps)
 
 
+################ Plotting ################
 def plot_line(
     results_path: Path,
-    scenario_data: pd.DataFrame,
+    scenarios_data: pd.DataFrame,
     scenario_name: str,
     var_name: str,
     relative: bool = False,
@@ -467,16 +326,20 @@ def plot_line(
 
     Args:
         results_path: Path - Path for relevant plot folder
-        scenario_data: dataframe of all runs and all vars
+        scenarios_data: dataframe with multiindex (Scenario, Seed, Time) & cols (var_level, var_name)
         scenario_name: str - name for labels/title
         var_name: str - filter data & set labels/title
         relative: bool - whether the data being passed is relative to baseline or absolute
         central_line: str - name of estimator function to use for plotting central line
         confidence_intervals: list of integers used as quantiles for confidence intervals
     """
+    # Use time not cb period index
+    scenarios_data = scenarios_data.droplevel("Carbon Budget Period", axis=0)
+    scenario_colour = SCENARIO_COLOURS[scenario_name]
 
-    # filter data to relevant variable & rename (var_level, var_name) = 'variable'
-    scenario_data = scenario_data.loc[:, [pd.IndexSlice["Global", var_name]]]
+    # filter data to relevant scenario, variable & rename (var_level, var_name) = 'variable'
+    scenario_data = scenarios_data.xs(scenario_name, level="Scenario")
+    scenario_data = scenario_data.loc[:, [("Global", var_name)]]
     scenario_data.columns = pd.Index(["value"])
     scenario_data = scenario_data.reset_index()
 
@@ -508,7 +371,7 @@ def plot_line(
         data=seaborn_data,
         x="Time",
         y="value",
-        color=SCENARIO_COLOURS[scenario_name],
+        color=scenario_colour,
         errorbar=seaborn_ci,
         estimator=central_line,
         ax=ax,
@@ -520,7 +383,7 @@ def plot_line(
             ci_data.index,
             ci_data[f"q{manual_ci[0]}"],
             ci_data[f"q{manual_ci[1]}"],
-            color=SCENARIO_COLOURS[scenario_name],
+            color=scenario_colour,
             alpha=0.2,
             linewidth=0,
             label=f"{abs(manual_ci[0]-manual_ci[1])}% CI",
@@ -541,16 +404,14 @@ def plot_line(
             transform=ax.get_xaxis_transform(),
         )
 
-    # Create Labels
-    var_str = READABLE_GLOBAL_VARIABLES(var_name)  # readable variable info
+    info = VAR_INFO.get(var_name, ('','',''))
 
     if relative:
-        # add readable description of shock relative to baseline
-        rel_str = relative_str(var_name)
-        y_axis = var_str + f" ({rel_str})"
-        var_str += " relative to Baseline"
+        y_axis = var_name + f" ({relative_description(*info)} from Baseline)"
+        var_str = var_name + " relative to Baseline"
     else:
-        y_axis = var_str + f" ({VAR_PREFIX[var_name]}{VAR_SUFFIX[var_name]})"
+        y_axis = var_name + f" ({info[1]}{info[2]})"
+        var_str = var_name
 
     title = f"{var_str}\n{scenario_name}"
 
@@ -562,7 +423,7 @@ def plot_line(
 
 def plot_price_lines(
     results_path: Path,
-    scenario_data: pd.DataFrame,
+    scenarios_data: pd.DataFrame,
     scenario_name: str,
     relative: bool = False,
     central_line: str = "median",
@@ -574,15 +435,27 @@ def plot_price_lines(
 
     Args:
         results_path: Path - Path for relevant plot folder
-        scenario_data: dataframe of all runs and all vars
+        scenarios_data: dataframe with multiindex (Scenario, Seed, Time) & cols (var_level, var_name)
         scenario_name: str - name for labels/title
         relative: bool - whether the data being passed is relative to baseline or absolute
         central_line: str - name of estimator function to use for plotting central line
         confidence_intervals: list of integers used as quantiles for confidence intervals
     """
 
-    # filter data to prices for industryies: C19, B05, D and convert to long format
-    scenario_data = scenario_data.loc[:, pd.IndexSlice[["C19", "B05", "D"], "prices"]]
+    # Set energy industries order and colours
+    energy_industries = ["B05", "C19", "D"]
+    energy_colours = sns.color_palette(
+        ["black", "blue", "green"]  # B05: Coal & Gas  # C19: Petroleum  # D: Electricity
+    )
+
+    # Use time not cb period index
+    scenarios_data = scenarios_data.droplevel("Carbon Budget Period", axis=0)
+
+    # filter data by scenario & energy prices
+    scenario_data = scenarios_data.xs(scenario_name, level="Scenario")
+    scenario_data = scenario_data.loc[:, pd.IndexSlice[energy_industries, "Average Industry Price"]]
+
+    # Reformat data wide to long with industry name col
     scenario_data = (
         scenario_data.melt(
             var_name="Industry",
@@ -593,6 +466,7 @@ def plot_price_lines(
         .reset_index()
         .drop("Seed", axis=1)
     )
+    # Replace industry codes to readable industry names
     scenario_data["Industry"] = scenario_data["Industry"].replace(INDUSTRIES)
 
     if confidence_intervals == None:
@@ -619,8 +493,8 @@ def plot_price_lines(
         x="Time",
         y="value",
         hue="Industry",
-        palette=sns.color_palette(["black", "blue", "green"]),
-        hue_order=["Coal & Gas", "Petroleum", "Electricity"],
+        palette=energy_colours,
+        hue_order=[INDUSTRIES[sic] for sic in energy_industries],
         errorbar=seaborn_ci,
         estimator=central_line,
         ax=ax,
@@ -628,12 +502,12 @@ def plot_price_lines(
 
     # Add optional second set of error_bars
     if manual_ci:
-        for i, industry in enumerate(["B05", "C19", "D"]):
+        for i, industry in enumerate(energy_industries):
             ax.fill_between(
                 ci_data.index,
                 ci_data.loc[ci_data["Industry"] == industry, f"q{manual_ci[0]}"],
                 ci_data[ci_data["Industry"] == industry, f"q{manual_ci[1]}"],
-                color=sns.color_palette(["blue", "black", "green"])[i],
+                color=energy_colours[i],
                 alpha=0.2,
                 linewidth=0,
                 zorder=3,
@@ -654,187 +528,34 @@ def plot_price_lines(
         )
 
     # Create Labels
-    var_str = READABLE_INDUSTRY_VARIABLES["prices"]  # readable variable info
+    info = VAR_INFO.get('Average Price', ('','',''))
 
     if relative:
-        # add readable description of shock relative to baseline
-        rel_str = relative_str("prices")
-        y_axis = var_str + f" ({rel_str})"
-        var_str += " relative to Baseline"
+        y_axis = f"Average Energy Prices ({relative_description(*info)} from Baseline)"
+        var_str = "Average Energy Prices relative to Baseline"
     else:
-        y_axis = var_str + f" ({VAR_PREFIX['prices']}{VAR_SUFFIX['prices']})"
+        y_axis = f"Average Energy Prices ({info[1]}{info[2]})"
+        var_str = "Average Energy Prices"
 
     title = f"{var_str}\n{scenario_name}"
 
     g.set(xlim=(dt.datetime(2014, 1, 1), dt.datetime(2051, 1, 1)), xlabel="Date", ylabel=y_axis, title=title)
 
-    fig.savefig(results_path / "B05_C19_D_prices.png")
+    fig.savefig(results_path / "Energy_prices.png")
     plt.close()
 
 
-def plot_comparison_bar(
-    results_path: Path,
-    scenarios_data: dict[str, pd.DataFrame],
-    var_name: str,
-    central_line="median",
-    confidence_intervals: list | None = None,
-):
-    """
-    Plot & save bar chart of all scenarios (relative to baseline) side by side for CB5, CB6, CB7 periods
-        with deafult confidence intervals q10-q90 and descriptive labels & title.
+def annotate_bars(g, ax, rel, var_name):
 
-    Args:
-        results_path: Path - Path for relevant plot folder
-        scenarios_data: dataframe of all scenarios, all runs and all vars by CB period
-        var_name: str - filter data & set labels/title
-        central_line: str - name of estimator function to use for plotting central line
-    """
-    # Combine all scenario dataframes into one dataframe with new index level = 'Scenario'
-    scenarios_data = pd.concat(
-        [*scenarios_data.values()],
-        keys=[READABLE_SCENARIOS[s] for s in scenarios_data.keys()],
-        names=["Scenario", "Seed", "Carbon Budget Period"],
-        # filter data by variable & rename (var_level, var_name)='value'
-    ).loc[:, [pd.IndexSlice["Global", var_name]]]
-    scenarios_data.columns = pd.Index(["value"])
-
-    # Reindex & drop differentiating 'Seed' for seaborn estimator func
-    seaborn_data = scenarios_data.reset_index().drop("Seed", axis=1)
-
-    if confidence_intervals == None:
-        confidence_intervals = [25, 75]
-
-    # define seaborn errorbars method
-    seaborn_ci = ("pi", max(confidence_intervals) - min(confidence_intervals))
-
-    # Create colour variables from scenario colours
-    hue_order = [
-        "CB7: No Subsidies",
-        "CB7: Firms Subsidy",
-        "CB7: Households Subsidy",
-        "CB7: Firms & Households Subsidies",
-    ]
-    palette = sns.color_palette([SCENARIO_COLOURS[scenario] for scenario in hue_order])
-
-    fig, ax = plt.subplots(figsize=(12, 5))
-
-    # Plot seaborn bar chart by CB Period & scenario with confidence intervals 10-90
-    g = sns.barplot(
-        seaborn_data,
-        x="Carbon Budget Period",
-        y="value",
-        hue="Scenario",
-        hue_order=hue_order,
-        palette=palette,
-        errorbar=seaborn_ci,
-        estimator=central_line,
-        ax=ax,
-    )
-
-    ax.axhline(0.0, color="0.4", linewidth=0.9, zorder=1)
-
-    for c in g.containers:
-        for i, r in enumerate(c):
-            val = c.datavalues[i]
-            if np.isnan(val):
-                continue
-            label = "%.1f%%" % val
-            y_offset = 5 if val >= 0 else -5
-            va = "bottom" if val >= 0 else "top"
-            ax.annotate(
-                label,
-                (r.get_center()[0], 0),
-                (0, y_offset),
-                textcoords="offset points",
-                va=va,
-                ha="center",
-                fontsize=10,
-                color="white",
-            )
-
-    # Create labels
-    var_str = READABLE_GLOBAL_VARIABLES(var_name)  # readable variable info
-    var_str += " relative to Baseline"
-    y_axis = var_str + f" ({relative_str(var_name)})"
-
-    # Create title from readable strings
-    title = f"{var_str}\nComparison of Scenarios at each Carbon Budget Period"
-
-    g.set(xlabel="Carbon Budget Period", ylabel=y_axis, title=title)
-
-    fig.savefig(results_path / f"{var_name}.png")
-    plt.close()
-
-
-def plot_cb7_industry_bar(
-    results_path,
-    scenario_data: pd.DataFrame,
-    scenario_name: str,
-    var_name: str,
-    relative: bool = True,
-    central_line="median",
-    confidence_intervals: list | None = None,
-    n_industries=10,
-):
-    # filter by variable name and CB7
-    industry_data = scenario_data.loc[
-        pd.IndexSlice[:, "CB7: 2038 Q1 - 2042 Q4"], pd.IndexSlice[:, var_name]
-    ].reset_index()
-
-    industry_data.columns = industry_data.columns.droplevel(level=1)
-
-    industry_data.drop("Carbon Budget Period", axis=1, inplace=True)
-
-    # Reformat data wide to long and drop differentiating 'Seed'
-    seaborn_data = (
-        industry_data.reset_index()
-        .melt(id_vars=["Seed"], value_vars=list(set(industry_data.columns) - {"Seed"}), var_name="Industry")
-        .reset_index()
-        .drop("Seed", axis=1)
-    )
-    seaborn_data["Industry"] = seaborn_data["Industry"].replace(INDUSTRIES)
-
-    if confidence_intervals == None:
-        confidence_intervals = [25, 75]
-
-    # define seaborn errorbars method
-    seaborn_ci = ("pi", max(confidence_intervals) - min(confidence_intervals))
-
-    fig, ax = plt.subplots(figsize=(12, 5))
-
-    # Calculate order of industries
-    ordered_industries = (
-        industry_data.drop("Seed", axis=1)
-        .median(axis=0)  # series of meadian CB7 values indexed by industry code
-        .abs()
-        .sort_values(ascending=False)  # sort by meadian CB7 values
-        .index.map(INDUSTRIES)  # get industry codes
-    )
-
-    if n_industries:
-        # Filter top n industries
-        ordered_industries = ordered_industries[:n_industries]
-        seaborn_data = seaborn_data.loc[seaborn_data["Industry"].isin(ordered_industries)]
-
-    # Plot seaborn bar chart by industry with confidence intervals q10-q90
-    g = sns.barplot(
-        seaborn_data,
-        x="Industry",
-        y="value",
-        color=SCENARIO_COLOURS[scenario_name],
-        errorbar=seaborn_ci,
-        order=ordered_industries,
-        estimator=central_line,
-        ax=ax,
-    )
-
-    ax.axhline(0.0, color="0.4", linewidth=0.9, zorder=1)
-
-    if relative:
+    if rel:
+        scale = 1
         label_func = lambda v: ("%.1f%%" % v)
     else:
-        scale = 1e-6 if VAR_SUFFIX[var_name] == "M" else 1e-9 if VAR_SUFFIX[var_name] == "B" else 1
-        label_func = lambda v: VAR_PREFIX[var_name] + ("%.1f" % (v * scale)) + VAR_SUFFIX[var_name]
+        info = VAR_INFO.get(var_name)
+        suffix = info[2] if info else ""
+        prefix = info[1] if info else ""
+        scale = 1e-6 if suffix == "M" else 1e-9 if suffix == "B" else 1
+        label_func = lambda v: prefix + ("%.1f" % (v * scale)) + suffix
 
     for c in g.containers:
         for i, r in enumerate(c):
@@ -855,20 +576,85 @@ def plot_cb7_industry_bar(
                 color="white",
             )
 
+
+def plot_cb7_industry_bar(
+    results_path,
+    scenarios_data: pd.DataFrame,
+    scenario_name: str,
+    var_name: str,
+    relative: bool = True,
+    central_line="median",
+    confidence_intervals: list | None = None,
+    n_industries=10,
+):
+
+    # Get scenario colour
+    scenario_colour = SCENARIO_COLOURS[scenario_name]
+
+    # use carbon budget period not time index
+    scenarios_data = scenarios_data.droplevel("Time", axis=0)
+    # filter by variable name, scenario name, and CB7 period; drop differentiating Seed index
+    industry_data = scenarios_data.loc[
+        pd.IndexSlice[scenario_name, :, "CB7: 2038 Q1 - 2042 Q4"], pd.IndexSlice[:, var_name]
+    ].reset_index(drop=True)
+
+    industry_data = industry_data.droplevel("var_name", axis=1)
+
+    # Reformat data wide to long
+    seaborn_data = industry_data.melt(value_vars=industry_data.columns, var_name="Industry", ignore_index=True)
+    seaborn_data["Industry"] = seaborn_data["Industry"].replace(INDUSTRIES)
+
+    if confidence_intervals == None:
+        confidence_intervals = [25, 75]
+
+    # define seaborn errorbars method
+    seaborn_ci = ("pi", max(confidence_intervals) - min(confidence_intervals))
+
+    fig, ax = plt.subplots(figsize=(12, 5))
+
+    # Calculate order of industries
+    ordered_industries = (
+        # series of meadian CB7 values indexed by industry code
+        industry_data.median(axis=0)
+        .abs()
+        .sort_values(ascending=False)  # sort by absolute median CB7 values
+        .index.map(INDUSTRIES)  # get industry names
+    )
+
+    if n_industries:
+        # Filter top n industries
+        ordered_industries = ordered_industries[:n_industries]
+        seaborn_data = seaborn_data.loc[seaborn_data["Industry"].isin(ordered_industries)]
+
+    # Plot seaborn bar chart by industry with confidence intervals q10-q90
+    g = sns.barplot(
+        seaborn_data,
+        x="Industry",
+        y="value",
+        color=scenario_colour,
+        errorbar=seaborn_ci,
+        order=ordered_industries,
+        estimator=central_line,
+        ax=ax,
+    )
+
+    ax.axhline(0.0, color="0.4", linewidth=0.9, zorder=1)
+
+    annotate_bars(g, ax, relative, var_name)
+
     # Create labels
-    var_str = f"{READABLE_INDUSTRY_VARIABLES[var_name]}"  # readable variable info
+    info = VAR_INFO.get(var_name, ('','',''))
 
     if relative:
-        # add readable description of shock relative to baseline
-        rel_str = relative_str(var_name)
-        y_axis = var_str + f" ({rel_str})"
-        var_str += " relative to Baseline"
+        y_axis = var_name + f" ({relative_description(*info)})"
+        var_str = var_name + " relative to Baseline"
     else:
-        y_axis = var_str + f" ({VAR_PREFIX[var_name]}{VAR_SUFFIX[var_name]})"
+        y_axis = var_name + f" ({info[1]}{info[2]})"
+        var_str = var_name
 
     ind_str = "industries" if n_industries is None else f"top {n_industries} industries"
     # Create title
-    title = f"{var_str}\nCB7 period average, across {ind_str} for {scenario_name}"
+    title = f"{var_str} breakdown by {ind_str}\n{scenario_name} (2038-2042 average)"
 
     g.set(xlabel="Industry", ylabel=y_axis, title=title)
     ax.tick_params(axis="x", rotation=45)
@@ -879,51 +665,144 @@ def plot_cb7_industry_bar(
     plt.close()
 
 
-def all_line_plots(
-    scenario_plots_folder: Path,
-    scenarios_data: dict[str, pd.DataFrame],
-    scenario_name: str,
-    relative: bool,
+def plot_comparison_bar(
+    results_path: Path,
+    scenarios_data: pd.DataFrame,
+    var_name: str,
+    comparison_scenarios: list,
+    scenario_colours: dict,
+    central_line="median",
     confidence_intervals: list | None = None,
 ):
-    if scenario_name not in scenarios_data:
-        return
-    df = scenarios_data[scenario_name]
-    global_cols = [var_name for var_level, var_name in df.columns if var_level == "Global"]
-    for var_name in global_cols:
+    """
+    Plot & save bar chart of all scenarios (relative to baseline) side by side for CB5, CB6, CB7 periods
+        with deafult confidence intervals q10-q90 and descriptive labels & title.
+
+    Args:
+        results_path: Path - Path for relevant plot folder
+        scenarios_data: dataframe with multiindex (Scenario, Seed, Carbon Budget Period, Time) & cols (var_level, var_name)
+        var_name: str - filter data & set labels/title
+        central_line: str - name of estimator function to use for plotting central line
+    """
+    # Use carbon budget periods not time index
+    scenarios_data = scenarios_data.droplevel("Time", axis=0)
+    # filter by relevant scenarios and cb periods
+    mask = scenarios_data.index.get_level_values("Scenario").isin(
+        comparison_scenarios
+    ) & ~scenarios_data.index.get_level_values("Carbon Budget Period").isin(["Spin-up", "CB8+"])
+    # filter to variable and rename column as 'value'
+    scenarios_data = scenarios_data.loc[mask, [("Global", var_name)]]
+    scenarios_data.columns = pd.Index(["value"])
+
+    # Reindex & drop differentiating 'Seed' for seaborn estimator func
+    seaborn_data = scenarios_data.reset_index().drop("Seed", axis=1)
+
+    if confidence_intervals == None:
+        confidence_intervals = [25, 75]
+
+    # define seaborn errorbars method
+    seaborn_ci = ("pi", max(confidence_intervals) - min(confidence_intervals))
+
+    # Create colour variables from scenario colours
+    scenario_colours = sns.color_palette([scenario_colours[scenario] for scenario in comparison_scenarios])
+
+    fig, ax = plt.subplots(figsize=(12, 5))
+
+    # Plot seaborn bar chart by CB Period & scenario with confidence intervals 10-90
+    g = sns.barplot(
+        seaborn_data,
+        x="Carbon Budget Period",
+        y="value",
+        hue="Scenario",
+        hue_order=comparison_scenarios,
+        palette=scenario_colours,
+        errorbar=seaborn_ci,
+        estimator=central_line,
+        ax=ax,
+    )
+
+    ax.axhline(0.0, color="0.4", linewidth=0.9, zorder=1)
+
+    annotate_bars(g, ax, True, var_name)
+
+    info = VAR_INFO.get(var_name, ('','',''))
+
+    # Create labels
+    y_axis = var_name + f" ({info[0]})"
+    var_str = var_name + " relative to Baseline"
+
+    # Create title from readable strings
+    title = f"{var_str}\nComparison of CB7 Scenarios at each Carbon Budget Period"
+
+    g.set(xlabel="Carbon Budget Period", ylabel=y_axis, title=title)
+
+    fig.savefig(results_path / f"{var_name}.png")
+    plt.close()
+
+
+def produce_scenario_charts(
+    data: pd.DataFrame,
+    results_folder: Path,
+    scenario: str,
+    glob_vars: list,
+    ind_vars: list,
+    relative: bool,
+    estimator: str,
+    confidence_intervals: list,
+):
+
+    folder = results_folder / re.sub("[^a-zA-Z0-9]+", "_", scenario) / ("relative" if relative else "absolute")
+
+    os.makedirs(folder / "global", exist_ok=True)
+    os.makedirs(folder / "industry", exist_ok=True)
+
+    # Line Charts
+    for var in glob_vars:
         plot_line(
-            results_path=scenario_plots_folder,
-            scenario_data=df,
-            scenario_name=READABLE_SCENARIOS[scenario_name],
-            var_name=var_name,
+            results_path=folder / "global",
+            scenarios_data=data,
+            scenario_name=scenario,
+            var_name=var,
             relative=relative,
+            central_line=estimator,
             confidence_intervals=confidence_intervals,
         )
 
+    # Energy Price Line Chart
+    plot_price_lines(
+        results_path=folder / "global",
+        scenarios_data=data,
+        scenario_name=scenario,
+        relative=relative,
+        central_line=estimator,
+        confidence_intervals=confidence_intervals,
+    )
 
-def all_industry_bar_plots(
-    scenario_plots_folder: Path,
-    scenarios_data: dict[str, pd.DataFrame],
-    scenario_name: str,
-    relative: bool,
-    confidence_intervals: list | None = None,
-):
-    if scenario_name not in scenarios_data:
-        return
-    df = scenarios_data[scenario_name]
-    industry_cols = [var_name for var_level, var_name in df.columns if (var_level != "Global") & (var_name != "prices")]
-    for var_name in industry_cols:
+    # Industry Bar Charts
+    for var in ind_vars:
         plot_cb7_industry_bar(
-            results_path=scenario_plots_folder,
-            scenario_data=df,
-            scenario_name=READABLE_SCENARIOS[scenario_name],
-            var_name=var_name,
+            results_path=folder / "industry",
+            scenarios_data=data,
+            scenario_name=scenario,
+            var_name=var,
             relative=relative,
+            central_line=estimator,
             confidence_intervals=confidence_intervals,
         )
 
 
-def produce_plots(results_folder: str):
+def plot_results(
+    results_folder: str,
+    scenario_comparison_list: list = None,
+    scenario_colours: dict = None,
+    variable_mapping:dict=None,
+    plot_all_vars:bool=False,
+    glob_vars: list = None,
+    ind_vars: list = None,
+    estimator: str = None,
+    confidence_intervals: list = None,
+):
+
     sns.set_style("whitegrid")
 
     results_folder = Path(results_folder)
@@ -931,81 +810,92 @@ def produce_plots(results_folder: str):
     if not results_folder.exists():
         raise FileNotFoundError(f"Could not find results folder: {results_folder}")
 
-    scenario_data = read_all_experiments(results_folder)
+    if "processed_results" in os.listdir(results_folder):
+        abs_df = pd.read_csv(
+            results_folder / "processed_results" / "raw_all_exps.csv",
+            header=[0, 1],
+            index_col=[0, 1, 2, 3],
+            parse_dates=[3],
+        ).apply(pd.to_numeric, errors="coerce").astype(float)
+        rel_df = pd.read_csv(
+            results_folder / "processed_results" / "relative_scenario_exps.csv",
+            header=[0, 1],
+            index_col=[0, 1, 2, 3],
+            parse_dates=[3],
+        ).apply(pd.to_numeric, errors="coerce").astype(float)
+    else:
+        abs_df, rel_df = process_results(results_folder, save_processed_csvs=True)
 
-    absolute_scenarios = absolute_runs_by_sceanrio(scenario_data)
-    relative_scenarios = relative_runs_by_scenario(scenario_data)
-    absolute_scenarios_by_period = {s: agg_by_cb_periods(df) for s, df in absolute_scenarios.items()}
-    relative_scenarios_by_period = {s: agg_by_cb_periods(df) for s, df in relative_scenarios.items()}
+    plots_folder = results_folder / "plots"
+    os.makedirs(plots_folder, exist_ok=True)
 
-    for scenario in scenario_data.keys():
-        scenario_plots_folder = results_folder / "plots" / scenario
+    if scenario_comparison_list is None:
+        scenario_comparison_list = [
+            "CB7: No Subsidies",
+            "CB7: Firms Subsidy",
+            "CB7: Households Subsidy",
+            "CB7: Firms & Households Subsidies",
+        ]
+    if scenario_colours is None:
+        scenario_colours = SCENARIO_COLOURS
+    if variable_mapping is None:
+        variable_mapping = VAR_INFO
+    if glob_vars is None:
+        glob_vars = [var_name for var_level, var_name in abs_df.columns if var_level == "Global"]
+        unmapped_vars = [var for var in glob_vars if var not in variable_mapping]
+        if plot_all_vars:
+            warnings.warn(f"'{unmapped_vars}' not found in VAR_INFO; producing absolute plot(s) without unit label(s), skipping relative plots.")
+        else:
+            glob_vars = list(set(glob_vars)-set(unmapped_vars))
+    if ind_vars is None:
+        ind_vars = [var_name for var_level, var_name in abs_df.columns if var_level != "Global"]
+        unmapped_vars = [var for var in ind_vars if var not in variable_mapping]
+        if plot_all_vars:
+            warnings.warn(f"'{unmapped_vars}' not found in VAR_INFO; producing absolute plot(s) without unit label(s), skipping relative plots.")
+        else:
+            ind_vars = list(set(ind_vars)-set(unmapped_vars))
+    if estimator is None:
+        estimator = "median"
+    if confidence_intervals is None:
+        confidence_intervals = [25, 75]
 
-        plot_folders = ["global", "industry"]
-        data_folders = ["absolute"]
-        if scenario != "Baseline":
-            data_folders.append("relative")
+    all_scenarios = list(abs_df.index.get_level_values(level="Scenario").unique())
 
-        for d, p in product(data_folders, plot_folders):
-            os.makedirs(scenario_plots_folder / d / p, exist_ok=True)
-
-        print(f"Generating plots for scenario: {scenario}")
-        # Absolute Line Charts
-        all_line_plots(
-            scenario_plots_folder=scenario_plots_folder / "absolute" / "global",
-            scenarios_data=absolute_scenarios,
-            scenario_name=scenario,
+    for scenario in all_scenarios:
+        # Absolute charts
+        produce_scenario_charts(
+            data=abs_df,
+            results_folder=plots_folder,
+            scenario=scenario,
+            glob_vars=glob_vars,
+            ind_vars=ind_vars,
             relative=False,
+            estimator=estimator,
+            confidence_intervals=confidence_intervals,
         )
-        print("Absolute Line Charts: Done")
-        # Relative Line charts
-        all_line_plots(
-            scenario_plots_folder=scenario_plots_folder / "relative" / "global",
-            scenarios_data=relative_scenarios,
-            scenario_name=scenario,
-            relative=True,
-        )
-        print("Relative Line Charts: Done")
-        # Absolute Industry Price line chart
-        plot_price_lines(
-            results_path=scenario_plots_folder / "absolute" / "industry",
-            scenario_data=absolute_scenarios[scenario],
-            scenario_name=READABLE_SCENARIOS[scenario],
-        )
+
+        # Relative to Baseline Charts
         if scenario != "Baseline":
-            # Relative Industry Price line chart
-            plot_price_lines(
-                results_path=scenario_plots_folder / "relative" / "industry",
-                scenario_data=relative_scenarios[scenario],
-                scenario_name=READABLE_SCENARIOS[scenario],
+            produce_scenario_charts(
+                data=rel_df,
+                results_folder=plots_folder,
+                scenario=scenario,
+                glob_vars=glob_vars,
+                ind_vars=ind_vars,
                 relative=True,
+                estimator=estimator,
+                confidence_intervals=confidence_intervals,
             )
-        print("Fuel Prices Line Charts: Done")
-        # Absolute Industry Bar Charts
-        all_industry_bar_plots(
-            scenario_plots_folder=scenario_plots_folder / "absolute" / "industry",
-            scenarios_data=absolute_scenarios_by_period,
-            scenario_name=scenario,
-            relative=False,
-        )
-        print("Absolute Bar Charts: Done")
-        # Relative Industry Bar Charts
-        all_industry_bar_plots(
-            scenario_plots_folder=scenario_plots_folder / "relative" / "industry",
-            scenarios_data=relative_scenarios_by_period,
-            scenario_name=scenario,
-            relative=True,
-        )
-        print("Relative Bar Charts: Done")
 
-    # Comparison Bar Charts
-    df = [*relative_scenarios_by_period.values()][0]
-    global_cols = [var_name for var_level, var_name in df if var_level == "Global"]
-    os.makedirs(results_folder / "plots" / "scenario_comparison_bars", exist_ok=True)
-    for var_name in global_cols:
+    # plot comparison bar charts
+    os.makedirs(plots_folder / "comparison", exist_ok=True)
+    for var in glob_vars:
         plot_comparison_bar(
-            results_path=results_folder / "plots" / "scenario_comparison_bars",
-            scenarios_data=relative_scenarios_by_period,
-            var_name=var_name,
+            results_path=plots_folder / "comparison",
+            scenarios_data=rel_df,
+            var_name=var,
+            comparison_scenarios=scenario_comparison_list,
+            scenario_colours=scenario_colours,
+            central_line=estimator,
+            confidence_intervals=confidence_intervals,
         )
-    print("Comparison Bar Charts: Done")
