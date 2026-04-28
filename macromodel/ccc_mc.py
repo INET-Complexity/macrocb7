@@ -338,13 +338,25 @@ def parallel_run(
 
         hh_str = "sub" if hh_subsidy else "unsub"
 
-        exp_name = (f"CB7_firms_{firms_str}_hh_{hh_str}" if all([firms_CAPEX, firms_energy, hh_CAPEX, hh_energy]) else
-                    "CCC_energy_shocks" if all([not firms_CAPEX, firms_energy, not hh_CAPEX, hh_energy]) else
-                    f"CCC_CAPEX_shocks_firms_{firms_str}_hh_{hh_str}" if all([firms_CAPEX, not firms_energy, hh_CAPEX, not hh_energy]) else
-                    f"CCC_firms_shocks_{firms_str}" if all([firms_CAPEX, firms_energy, not hh_CAPEX, not hh_energy]) else
-                    f"CCC_hh_shocks_{hh_str}" if all([hh_CAPEX, hh_energy, not firms_CAPEX, not firms_energy])
-                    else None
-                    )
+        hook_combos = sum([firms_CAPEX, firms_energy, hh_CAPEX, hh_energy])
+
+        if hook_combos==4:
+            exp_name = f"CB7_firms_{firms_str}_hh_{hh_str}"
+        elif hook_combos==1:
+            exp_name = (f"CCC_firms_CAPEX_{firms_str}" if firms_CAPEX 
+                        else f"CCC_firms_energy" if firms_energy
+                        else f"CCC_hh_CAPEX_{firms_str}" if hh_CAPEX
+                        else f"CCC_hh_energy")
+        elif hook_combos==2:
+            exp_name = (
+                f"CCC_CAPEX_shocks_firms_{firms_str}_hh_{hh_str}" if all([firms_CAPEX, not firms_energy, hh_CAPEX, not hh_energy]) else
+                "CCC_energy_shocks" if all([not firms_CAPEX, firms_energy, not hh_CAPEX, hh_energy]) else
+                f"CCC_firms_shocks_{firms_str}" if all([firms_CAPEX, firms_energy, not hh_CAPEX, not hh_energy]) else
+                f"CCC_hh_shocks_{hh_str}" if all([hh_CAPEX, hh_energy, not firms_CAPEX, not firms_energy])
+                else None
+            )
+        else:
+            exp_name = None
         
         if exp_name is None:
             raise ValueError('Unexpected experiment type')
