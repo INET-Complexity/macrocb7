@@ -43,7 +43,7 @@ READABLE_SCENARIOS = {
 VAR_INFO = {
     # name: (relative_function, prefix, suffix)
     "GDP": ("% change", "£", "B"),
-    "Unemployment Rate": ("difference", "", ""),
+    "Unemployment Rate": ("difference", "", "%"),   # Only Absolute difference
     "Imports": ("% change", "£", "B"),
     "Exports": ("% change", "£", "B"),
     "CPI": ("% change", "", "%"),
@@ -646,7 +646,7 @@ def plot_cb7_industry_bar(
     info = VAR_INFO.get(var_name, ('','',''))
 
     if relative:
-        y_axis = var_name + f" ({relative_description(*info)})"
+        y_axis = var_name + f" ({relative_description(*info)} from Baseline)"
         var_str = var_name + " relative to Baseline"
     else:
         y_axis = var_name + f" ({info[1]}{info[2]})"
