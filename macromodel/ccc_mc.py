@@ -200,18 +200,27 @@ def model_run_worker(seed):
         df_global[('Global','Wage Ratio')] = df_global[('Global','Wages')]/(df_global[('Global','Wages')]+df_global[('Global','Profits')])
         # Calculate Profit ratio
         df_global[('Global','Profit Ratio')] = df_global[('Global','Profits')]/(df_global[('Global','Wages')]+df_global[('Global','Profits')])
-        # Calculate debt:GDP
-        #...
         # Calculate real GDP
-        # ...
+        df_global[('Global','Real GDP')] = df_global[('Global','GDP')]/df_global[('Global','CPI')]
+        # Calculate debt:GDP
+        df_global[('Global','Debt to GDP')] = df_global[('Global','Government Debt')]/df_global[('Global','GDP')]
+        
+
         data.append(df_global)  # add to list for combined df
+
+        industry_vars = {
+            "real_amount_bought_as_capital_goods": "Industry Capital expenditure",
+            "demand": "Industry Demand",
+            "production": "Industry Production",
+            "nominal_amount_sold_in_lcu": "Industry Sales",
+        }
 
         # For each key industry level variable extract firm data
         for var in ["real_amount_bought_as_capital_goods", "demand", "production", "nominal_amount_sold_in_lcu"]:
             # Extract data for each variable with multiindex (industry, variable)
             df_var = extract_from_simulation(sim, "GBR", var)
             df_var.columns = pd.MultiIndex.from_tuples(
-                [(ind, var) for ind in df_var.columns],
+                [(ind, industry_vars[var]) for ind in df_var.columns],
                 names=["var_level", "var_name"],
             )
             data.append(df_var)  # add to list for combined df
@@ -219,7 +228,7 @@ def model_run_worker(seed):
         # Extract household consumption industry level data with multiindex (industry, variable)
         df_hh_cons = extract_from_simulation_agent(sim, "GBR", "households", "industry_consumption")
         df_hh_cons.columns = pd.MultiIndex.from_tuples(
-            [(ind, "ind_hh_cons") for ind in df_hh_cons.columns],
+            [(ind, "Household Industry Consumption") for ind in df_hh_cons.columns],
             names=["var_level", "var_name"],
         )
         data.append(df_hh_cons)  # add to list for combined df
@@ -227,7 +236,7 @@ def model_run_worker(seed):
         # Extract prices industry level data with multiindex (industry, variable)
         df_prices = extract_from_simulation_agent(sim, "GBR", "economy", "good_prices")
         df_prices.columns = pd.MultiIndex.from_tuples(
-            [(ind, "prices") for ind in df_prices.columns],
+            [(ind, "Average Industry Price") for ind in df_prices.columns],
             names=["var_level", "var_name"],
         )
         data.append(df_prices)
@@ -235,7 +244,7 @@ def model_run_worker(seed):
         # Calculate inflation industry level data with multiindex (industry, variable)
         initial_prices = df_prices.iloc[0].replace(0, np.nan)
         df_inflation = df_prices.div(initial_prices)
-        df_inflation.columns = df_inflation.columns.set_levels(["inflation"], level=1)
+        df_inflation.columns = df_inflation.columns.set_levels(["Industry Price Inflation"], level=1)
         data.append(df_inflation)
 
         try:
@@ -245,7 +254,7 @@ def model_run_worker(seed):
             )
             # Save to dataframe with multindex (industry, variable)
             industry_sales_C27_D.columns = pd.MultiIndex.from_tuples(
-                [("Global", "C27_to_D_sales_LCU")],
+                [("Global", "C27 to D Sales")],
                 names=["var_level", "var_name"],
             )
             data.append(industry_sales_C27_D)  # add to list for combined df
@@ -343,16 +352,16 @@ def parallel_run(
         if hook_combos==4:
             exp_name = f"CB7_firms_{firms_str}_hh_{hh_str}"
         elif hook_combos==1:
-            exp_name = (f"CCC_firms_CAPEX_{firms_str}" if firms_CAPEX 
-                        else f"CCC_firms_energy" if firms_energy
-                        else f"CCC_hh_CAPEX_{firms_str}" if hh_CAPEX
-                        else f"CCC_hh_energy")
+            exp_name = (f"firms_CAPEX_{firms_str}" if firms_CAPEX 
+                        else f"firms_energy" if firms_energy
+                        else f"hh_CAPEX_{firms_str}" if hh_CAPEX
+                        else f"hh_energy")
         elif hook_combos==2:
             exp_name = (
-                f"CCC_CAPEX_shocks_firms_{firms_str}_hh_{hh_str}" if all([firms_CAPEX, not firms_energy, hh_CAPEX, not hh_energy]) else
-                "CCC_energy_shocks" if all([not firms_CAPEX, firms_energy, not hh_CAPEX, hh_energy]) else
-                f"CCC_firms_shocks_{firms_str}" if all([firms_CAPEX, firms_energy, not hh_CAPEX, not hh_energy]) else
-                f"CCC_hh_shocks_{hh_str}" if all([hh_CAPEX, hh_energy, not firms_CAPEX, not firms_energy])
+                f"CAPEX_shocks_firms_{firms_str}_hh_{hh_str}" if all([firms_CAPEX, not firms_energy, hh_CAPEX, not hh_energy]) else
+                "energy_shocks" if all([not firms_CAPEX, firms_energy, not hh_CAPEX, hh_energy]) else
+                f"firms_shocks_{firms_str}" if all([firms_CAPEX, firms_energy, not hh_CAPEX, not hh_energy]) else
+                f"hh_shocks_{hh_str}" if all([hh_CAPEX, hh_energy, not firms_CAPEX, not firms_energy])
                 else None
             )
         else:
@@ -361,7 +370,7 @@ def parallel_run(
         if exp_name is None:
             raise ValueError('Unexpected experiment type')
 
-        results_path = Path(results_path).resolve() / exp_name
+        results_path = Path(results_path).resolve() / 'raw_results' / exp_name
 
         os.makedirs(results_path, exist_ok=True)
 
@@ -371,7 +380,7 @@ def parallel_run(
 
         exp_name = "Baseline"
 
-        results_path = Path(results_path).resolve() / exp_name
+        results_path = Path(results_path).resolve() / 'raw_results' / exp_name
 
         os.makedirs(results_path, exist_ok=True)
 
