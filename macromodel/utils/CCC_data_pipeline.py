@@ -193,7 +193,7 @@ def process_ccc(
     if firms_energy:
         CCC_sector_subsector = pd.concat([ccc_sector, industry_subsector, fuel_subsector, landuse_subsector])
         # Process energy demand data for firms across sectors & disaggregated subsectors
-        data['firms_energy'] = wide_energy(
+        data["firms_energy"] = wide_energy(
             CCC_sector_subsector.loc[
                 ~CCC_sector_subsector["industry_code"].isin(
                     # Exclude sectors that have been disaggregated & hh sector
@@ -214,8 +214,8 @@ def process_ccc(
         for sector in subsector_data.keys():
             # Extract costs for all subsectors in a dissagregated sector
             subsector_costs = wide_costs(
-                subsector_data[sector], 
-                cost_col="Cost: additional capital expenditure (unadjusted)" # subsector level cost_col
+                subsector_data[sector],
+                cost_col="Cost: additional capital expenditure (unadjusted)",  # subsector level cost_col
             ).pivot(index=["year"], columns="industry_code", values="extra_capex_pounds")
 
             # Calculate ratio of total sector costs for each subsector
@@ -230,7 +230,7 @@ def process_ccc(
         )
         CAPEX["extra_capex_pounds"] *= 1000000
 
-        data['firms_CAPEX'] = CAPEX
+        data["firms_CAPEX"] = CAPEX
 
     ################ HOUSEHOLDS ################
 
@@ -238,7 +238,7 @@ def process_ccc(
         households = ccc_sector.loc[ccc_sector["industry_code"] == "Residential buildings"]
 
     if hh_energy:
-        data['households_energy'] = wide_energy(households).drop("industry_code", axis=1)
+        data["households_energy"] = wide_energy(households).drop("industry_code", axis=1)
 
     if hh_CAPEX:
         households_split = (
@@ -260,6 +260,6 @@ def process_ccc(
 
         households_CAPEX = wide_costs(households_split)
         households_CAPEX["extra_capex_pounds"] *= 1000000
-        data['households_CAPEX'] = households_CAPEX
+        data["households_CAPEX"] = households_CAPEX
 
     return data

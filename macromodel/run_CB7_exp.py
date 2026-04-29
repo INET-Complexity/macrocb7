@@ -2,11 +2,11 @@
 Script to run CCC shock experiments:
     - Baseline
     - mechanism-by-mechanism: A1, A2, B1, B2, C, D
-    - mechanism pairs: 
+    - mechanism pairs:
         - CAPEX only (with subsidy options): A<1|2> & B<1|2>
         - energy only: C & D
         - firms only (with subsidy options): A<1|2> & C
-        - households only (with subsidy options): B<1|2> & D 
+        - households only (with subsidy options): B<1|2> & D
     - CB7 full scenario with different subsidy arrangements: A<1|2> & B<1|2> & C & D
 
 MUST HAVE: up to date firms_energy_linear_transition_v1.csv for generating firms_energy shock.
@@ -19,85 +19,158 @@ from macromodel import parallel_run, plot_results
 
 experiments = [
     ######### Baseline #########
-    # {"ccc": False, 
-    #  "firms_CAPEX": None, "firms_energy": None, "firms_subsidy": None, 
+    # {"ccc": False,
+    #  "firms_CAPEX": None, "firms_energy": None, "firms_subsidy": None,
     #  "hh_CAPEX": None, "hh_energy": None, "hh_subsidy": None},
-
     ######### Individual Mechanisms #########
     # firm_CAPEX_unsub
-    {"ccc": True, 
-     "firms_CAPEX": True, "firms_energy": False, "firms_subsidy": False, 
-     "hh_CAPEX": False, "hh_energy": False, "hh_subsidy": False},
+    {
+        "ccc": True,
+        "firms_CAPEX": True,
+        "firms_energy": False,
+        "firms_subsidy": False,
+        "hh_CAPEX": False,
+        "hh_energy": False,
+        "hh_subsidy": False,
+    },
     # firm_CAPEX_sub
-    {"ccc": True, 
-     "firms_CAPEX": True, "firms_energy": False, "firms_subsidy": True, 
-     "hh_CAPEX": False, "hh_energy": False, "hh_subsidy": False},
+    {
+        "ccc": True,
+        "firms_CAPEX": True,
+        "firms_energy": False,
+        "firms_subsidy": True,
+        "hh_CAPEX": False,
+        "hh_energy": False,
+        "hh_subsidy": False,
+    },
     # hh_CAPEX_unsub
-    {"ccc": True, 
-     "firms_CAPEX": False, "firms_energy": False, "firms_subsidy": False, 
-     "hh_CAPEX": True, "hh_energy": False, "hh_subsidy": False},
+    {
+        "ccc": True,
+        "firms_CAPEX": False,
+        "firms_energy": False,
+        "firms_subsidy": False,
+        "hh_CAPEX": True,
+        "hh_energy": False,
+        "hh_subsidy": False,
+    },
     # hh_CAPEX_sub
-    {"ccc": True, 
-     "firms_CAPEX": False, "firms_energy": False, "firms_subsidy": False, 
-     "hh_CAPEX": True, "hh_energy": False, "hh_subsidy": True},
+    {
+        "ccc": True,
+        "firms_CAPEX": False,
+        "firms_energy": False,
+        "firms_subsidy": False,
+        "hh_CAPEX": True,
+        "hh_energy": False,
+        "hh_subsidy": True,
+    },
     # firms_energy
-    {"ccc": True, 
-     "firms_CAPEX": False, "firms_energy": True, "firms_subsidy": False, 
-     "hh_CAPEX": False, "hh_energy": False, "hh_subsidy": False},
+    {
+        "ccc": True,
+        "firms_CAPEX": False,
+        "firms_energy": True,
+        "firms_subsidy": False,
+        "hh_CAPEX": False,
+        "hh_energy": False,
+        "hh_subsidy": False,
+    },
     # hh_energy
-    {"ccc": True, 
-     "firms_CAPEX": False, "firms_energy": False, "firms_subsidy": False, 
-     "hh_CAPEX": False, "hh_energy": True, "hh_subsidy": False},
-
-
-    ######### Pairwise ######### 
+    {
+        "ccc": True,
+        "firms_CAPEX": False,
+        "firms_energy": False,
+        "firms_subsidy": False,
+        "hh_CAPEX": False,
+        "hh_energy": True,
+        "hh_subsidy": False,
+    },
+    ######### Pairwise #########
     # firms_shocks_sub
-    {"ccc": True, 
-     "firms_CAPEX": True, "firms_energy": True, "firms_subsidy": True, 
-     "hh_CAPEX": False, "hh_energy": False, "hh_subsidy": False},
+    {
+        "ccc": True,
+        "firms_CAPEX": True,
+        "firms_energy": True,
+        "firms_subsidy": True,
+        "hh_CAPEX": False,
+        "hh_energy": False,
+        "hh_subsidy": False,
+    },
     # firms_shocks_unsub
-    {"ccc": True, 
-     "firms_CAPEX": True, "firms_energy": True, "firms_subsidy": False, 
-     "hh_CAPEX": False, "hh_energy": False, "hh_subsidy": False},
+    {
+        "ccc": True,
+        "firms_CAPEX": True,
+        "firms_energy": True,
+        "firms_subsidy": False,
+        "hh_CAPEX": False,
+        "hh_energy": False,
+        "hh_subsidy": False,
+    },
     # hh_shocks_sub
-    {"ccc": True,
-     "firms_CAPEX": False, "firms_energy": False, "firms_subsidy": False, 
-     "hh_CAPEX": True, "hh_energy": True, "hh_subsidy": True},
+    {
+        "ccc": True,
+        "firms_CAPEX": False,
+        "firms_energy": False,
+        "firms_subsidy": False,
+        "hh_CAPEX": True,
+        "hh_energy": True,
+        "hh_subsidy": True,
+    },
     # hh_shocks_unsub
-    {"ccc": True,
-     "firms_CAPEX": False, "firms_energy": False, "firms_subsidy": False, 
-     "hh_CAPEX": True, "hh_energy": True, "hh_subsidy": False},
+    {
+        "ccc": True,
+        "firms_CAPEX": False,
+        "firms_energy": False,
+        "firms_subsidy": False,
+        "hh_CAPEX": True,
+        "hh_energy": True,
+        "hh_subsidy": False,
+    },
     # CAPEX_shocks_sub
-    {"ccc": True,
-     "firms_CAPEX": True, "firms_energy": False, "firms_subsidy": True, 
-     "hh_CAPEX": True, "hh_energy": False, "hh_subsidy": True},
+    {
+        "ccc": True,
+        "firms_CAPEX": True,
+        "firms_energy": False,
+        "firms_subsidy": True,
+        "hh_CAPEX": True,
+        "hh_energy": False,
+        "hh_subsidy": True,
+    },
     # CAPEX_shocks_unsub
-    {"ccc": True,
-     "firms_CAPEX": True, "firms_energy": False, "firms_subsidy": False, 
-     "hh_CAPEX": True, "hh_energy": False, "hh_subsidy": True},
+    {
+        "ccc": True,
+        "firms_CAPEX": True,
+        "firms_energy": False,
+        "firms_subsidy": False,
+        "hh_CAPEX": True,
+        "hh_energy": False,
+        "hh_subsidy": True,
+    },
     # energy_shocks
-    {"ccc": True,
-     "firms_CAPEX": False, "firms_energy": True, "firms_subsidy": False, 
-     "hh_CAPEX": False, "hh_energy": True, "hh_subsidy": False},
-
+    {
+        "ccc": True,
+        "firms_CAPEX": False,
+        "firms_energy": True,
+        "firms_subsidy": False,
+        "hh_CAPEX": False,
+        "hh_energy": True,
+        "hh_subsidy": False,
+    },
     ######### All CB7 hooks #########
     # # CB7_firms_unsub_hh_unsub
-    # {"ccc": True, 
-    #  "firms_CAPEX": True, "firms_energy": True, "firms_subsidy": False, 
-    #  "hh_CAPEX": True, "hh_energy": True, "hh_subsidy": False},  
+    # {"ccc": True,
+    #  "firms_CAPEX": True, "firms_energy": True, "firms_subsidy": False,
+    #  "hh_CAPEX": True, "hh_energy": True, "hh_subsidy": False},
     # # CB7_firms_unsub_hh_sub
-    # {"ccc": True, 
-    #  "firms_CAPEX": True, "firms_energy": True, "firms_subsidy": False, 
-    #  "hh_CAPEX": True, "hh_energy": True, "hh_subsidy": True}, 
+    # {"ccc": True,
+    #  "firms_CAPEX": True, "firms_energy": True, "firms_subsidy": False,
+    #  "hh_CAPEX": True, "hh_energy": True, "hh_subsidy": True},
     # # CB7_firms_sub_hh_unsub
-    # {"ccc": True, 
-    #  "firms_CAPEX": True, "firms_energy": True, "firms_subsidy": True, 
+    # {"ccc": True,
+    #  "firms_CAPEX": True, "firms_energy": True, "firms_subsidy": True,
     #  "hh_CAPEX": True, "hh_energy": True, "hh_subsidy": False},
     # # CB7_firms_sub_hh_sub
     # {"ccc": True,
-    #  "firms_CAPEX": True, "firms_energy": True, "firms_subsidy": True, 
+    #  "firms_CAPEX": True, "firms_energy": True, "firms_subsidy": True,
     #  "hh_CAPEX": True, "hh_energy": True, "hh_subsidy": True},
-    
 ]
 
 # New folder location where raw_results, processed_results, plots will be saved
@@ -105,10 +178,10 @@ results_folder = "dev/results/test"
 
 # Existing folder containing raw_data folder and optional processed_data folder with pkl
 # <data_path>/raw_data must contain CCC data folder with up to date firms_energy_linear_transition_v1.csv
-data_path = "dev/data"  
+data_path = "dev/data"
 
 # Optional, include if pkl file already generated & saved in <data_path>/processed_data
-pkl_name = 'GBR_43ind.pkl'
+pkl_name = "GBR_43ind.pkl"
 
 if __name__ == "__main__":
     for exp in experiments:
