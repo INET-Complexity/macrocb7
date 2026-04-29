@@ -13,9 +13,9 @@ import datetime as dt
 import os
 import re
 import warnings
-from itertools import product
 from pathlib import Path
 
+import matplotlib.patches as mpatches
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
@@ -30,14 +30,6 @@ READABLE_VARIABLES = {
     "prices": "Average Industry Price",
     "ind_hh_cons": "Household Industry Consumption",
     "C27_to_D_sales_LCU": "C27 to D Sales",
-}
-
-READABLE_SCENARIOS = {
-    "Baseline": "Baseline",
-    "CB7_firms_unsubsidised_households_unsubsidised": "CB7: No Subsidies",
-    "CB7_firms_subsidised_households_unsubsidised": "CB7: Firms Subsidy",
-    "CB7_firms_unsubsidised_households_subsidised": "CB7: Households Subsidy",
-    "CB7_firms_subsidised_households_subsidised": "CB7: Firms & Households Subsidies",
 }
 
 VAR_INFO = {
@@ -71,7 +63,13 @@ VAR_INFO = {
     "Industry Price Inflation": ("% change", "", "%"),
     "Household Industry Consumption": ("% change", "£", "B"),
     "C27 to D Sales": ("% change", "£", "M"),
+    "Wage Ratio": ("% change", "", "%"),
+    "Profit Ratio": ("% change", "", "%"),
+    "Real GDP": ("% change", "£", "B"),
+    "Debt to GDP": ("difference", "", "%"),
 }
+
+relative_description = lambda r,p,s: r if r=='% change' else f'{r} ({p}{s})'
 
 INDUSTRIES = {
     "A01": "Agriculture",
@@ -119,15 +117,183 @@ INDUSTRIES = {
     "R_S": "Entertainment",
 }
 
-SCENARIO_COLOURS = {
-    "Baseline": (90 / 250, 90 / 250, 90 / 250),  # grey
-    "CB7: No Subsidies": (213 / 255, 147 / 255, 153 / 255),  # pink
-    "CB7: Firms Subsidy": (113 / 255, 66 / 255, 255 / 255),  # dark purple
-    "CB7: Households Subsidy": (184 / 255, 160 / 255, 255 / 255),  # light purple
-    "CB7: Firms & Households Subsidies": (255 / 255, 172 / 255, 0 / 255),  # dark yellow
+READABLE_SCENARIOS = {
+    "Baseline": "Baseline",
+    # Full CB7 scenarios
+    "CB7_firms_unsub_hh_unsub": "All - Unsubsidised",
+    "CB7_firms_sub_hh_unsub": "All - Firms Subsidised",
+    "CB7_firms_unsub_hh_sub": "All - Households Subsidised",
+    "CB7_firms_sub_hh_sub": "All - Firms & Households Subsidised",
+    # Old names for sull CB7 scenarios
+    "CB7_firms_unsubsidised_households_unsubsidised": "All - Unsubsidised",
+    "CB7_firms_subsidised_households_unsubsidised": "All - Firms Subsidised",
+    "CB7_firms_unsubsidised_households_subsidised": "All - Households Subsidised",
+    "CB7_firms_subsidised_households_subsidised": "All - Firms & Households Subsidised",
+    # Individual Mechanisms
+    "firms_CAPEX_sub": "Firms CAPEX - Subsidised",
+    "firms_CAPEX_unsub": "Firms CAPEX - Unsubsidised",
+    "hh_CAPEX_sub": "Households CAPEX - Subsidised",
+    "hh_CAPEX_unsub": "Households CAPEX - Unsubsidised",
+    "firms_energy": "Firms Energy",
+    "hh_energy": "Households Energy",
+    # Pairs of Mechanisms
+    "CAPEX_shocks_firms_sub_hh_sub": "Firms & Households CAPEX - Subsidised",
+    "CAPEX_shocks_firms_unsub_hh_unsub": "Firms & Households CAPEX - Unsubsidised",
+    "energy_shocks": "Firms & Households Energy",
+    "firms_shocks_sub":"Firms Energy & CAPEX - Subsidised",
+    "firms_shocks_unsub":"Firms Energy & CAPEX - Unsubsidised",
+    "hh_shocks_sub":"Households Energy & CAPEX - Subsidised",
+    "hh_shocks_unsub":"Households Energy & CAPEX - Unsubsidised",
 }
 
-relative_description = lambda r,p,s: r if r=='% change' else f'{r} ({p}{s})'
+full_scenarios = [# Compare subsidisation of full shock experiments
+    "All - Unsubsidised",
+    "All - Firms Subsidised",
+    "All - Households Subsidised",
+    "All - Firms & Households Subsidised",
+]
+individual_sub = [# Compare individual mechanisms to full shock (all CAPEX subsidised)
+    "All - Firms & Households Subsidised",
+    "Firms CAPEX - Subsidised",
+    "Firms Energy",
+    "Households CAPEX - Subsidised",
+    "Households Energy",
+]
+individual_unsub = [# Compare individual mechanisms to full shock (all CAPEX unsubsidised)
+    "All - Unsubsidised",
+    "Firms CAPEX - Unsubsidised",
+    "Firms Energy",
+    "Households CAPEX - Unsubsidised",
+    "Households Energy",
+]
+pair_sub = [# Compare pairs of mechanisms to full shock (all CAPEX subsidised)
+    "All - Firms & Households Subsidised",
+    "Firms & Households CAPEX - Subsidised",
+    "Firms & Households Energy",
+    "Firms Energy & CAPEX - Subsidised",
+    "Households Energy & CAPEX - Subsidised", 
+]
+pair_unsub = [# Compare pairs of mechanisms to full shock (all CAPEX unsubsidised)
+    "All - Unsubsidised",
+    "Firms & Households CAPEX - Unsubsidised",
+    "Firms & Households Energy",
+    "Firms Energy & CAPEX - Unsubsidised",
+    "Households Energy & CAPEX - Unsubsidised", 
+]
+energy = [# Compare individual and combined energy shocks
+    "Firms Energy",
+    "Households Energy",
+    "Firms & Households Energy",
+]
+CAPEX = [# Compare individual and combined CAPEX shocks with different subsidies
+    "Firms & Households CAPEX - Unsubsidised",
+    "Firms & Households CAPEX - Subsidised",
+    "Firms CAPEX - Unsubsidised",
+    "Firms CAPEX - Subsidised",
+    "Households CAPEX - Subsidised",
+    "Households CAPEX - Unsubsidised",
+]
+
+scenario_comparisons = {
+    'CB7 scenarios by subsidy': full_scenarios,
+    'Individual mechanisms (fully subsidised)': individual_sub,
+    'Individual mechanisms (no subsidies)': individual_unsub,
+    'Pairwise comparison of mechanisms (fully subsidised)': pair_sub,
+    'Pairwise comparison of mechanisms (no subsidies)': pair_unsub,
+    'Comparison of OPEX mechanims': energy,
+    'Comparison of CAPEX mechanisms': CAPEX
+}
+
+agent_fill_colour = { # 
+    'Firms & Households':'#ffac00',
+    'Households':'#d59399',
+    'Firms':'#b8a0ff',
+    'No-one': 'darkgrey'
+}
+sub_reciever_edge_colour = {
+    'Firms & Households':'#A0522D',
+    'Households':'#C20078',
+    'Firms':'#7142ff',
+    'No-one':'grey'
+}
+mechanism_texture = {
+    'CAPEX':'//',
+    'Energy':'\\\\',
+    'Energy & CAPEX':'xx',
+    'No':''
+}
+mechanism_linestyle = {
+    'CAPEX':'--',
+    'Energy':':',
+    'Energy & CAPEX':'-',
+    'No':'-'
+}
+subsidy_linewidth = {
+    'Subsidised':3,
+    'Unsubsidised':0.2
+}
+
+line_style_info = lambda d: {'color': agent_fill_colour[d['agent']], 'linestyle':mechanism_linestyle[d['mechanism']]}
+
+bar_style_info = lambda d: {
+    'facecolor': agent_fill_colour[d['agent']],
+    'hatch':mechanism_texture[d['mechanism']],
+    'edgecolor':sub_reciever_edge_colour[d['subsidy_reciever']],
+    'linewidth':subsidy_linewidth[d['subsidy']]
+    }
+
+def parse_scenario(name: str):
+    """
+    Splits scenario name into useful information for plot style.
+        Args:
+            name (str): scenario name 
+        Returns:
+            agent (str): who shock(s) is applied to: Firms | Households | Firms & Households | No-one
+            mechanism (str): type of shock(s) applied: CAPEX | Energy | Energy & CAPEX | No
+            subsidised (str): if CAPEX is subsidised: Unsubsidised | Subsidised
+            sub_reciever (str): who recieves subsidy: Firms | Households | Firms & Households | No-one
+    """
+    if name=='Baseline':
+        return {
+            'agent':'No-one', 
+            'mechanism':'No', 
+            'subsidy':'Unsubsidised', 
+            'subsidy_reciever':'No-one'
+        }
+    # Split off subsidy status — only present if ' - ' exists
+    if ' - ' in name:
+        left, subsidy_str = name.rsplit(' - ', 1)
+        m = re.match(r'^(.*?)\s*(Unsubsidised|Subsidised)', subsidy_str)
+        if m:
+            sub_reciever, subsidised = m.group(1), m.group(2)           
+    else:
+        left = name
+        sub_reciever = 'No-one'
+        subsidised = 'Unsubsidised'  # Energy-only scenarios carry no subsidy
+
+    if left == 'All':
+        agent, mechanism = 'Firms & Households', 'Energy & CAPEX'
+        if (sub_reciever=='') & (subsidised=='Subsidised'):
+            sub_reciever='Firms & Households'
+        elif (sub_reciever=='') & (subsidised=='Unsubsidised'):
+            sub_reciever='No-one'
+
+    else:
+        # Match compound type first, then single types — order matters
+        m = re.match(r'^(.*?)\s+(Energy & CAPEX|CAPEX|Energy)$', left)
+        agent, mechanism = m.group(1), m.group(2)
+        if (sub_reciever=='') & (subsidised=='Subsidised'):
+            sub_reciever=agent
+        elif (sub_reciever=='') & (subsidised=='Unsubsidised'):
+            sub_reciever='No-one'
+
+
+    return {
+        'agent': agent, 
+        'mechanism': mechanism, 
+        'subsidy': subsidised, 
+        'subsidy_reciever': sub_reciever}
+
 
 ################ Processing ################
 def read_all_experiments(results_folder: Path):
@@ -149,16 +315,17 @@ def read_all_experiments(results_folder: Path):
 
     for folder in scenario_folders:
         # File naming pattern with and seed number
-        pattern = r"exp(\d+)_combined_data.csv"
+        pattern = r"(\d+)_combined_data.csv"
 
         # Extract data from all files in scenario folder
         files = os.listdir(results_folder / folder)
         for file in files:
             # Match file naming pattern to extract seed number
+            prefix, file = file.rsplit('exp', 1)
             m = re.match(pattern, file)
             if m:
                 # Read csv file with MultiIndex columns (var_level, var_name) and Time index
-                df = pd.read_csv(results_folder / folder / file, header=[0, 1], index_col=0, parse_dates=True)
+                df = pd.read_csv(results_folder / folder / f"{prefix}exp{file}", header=[0, 1], index_col=0, parse_dates=True)
 
                 # Bin Time by year into Carbon Budget Periods
                 cb_periods = pd.cut(
@@ -175,7 +342,7 @@ def read_all_experiments(results_folder: Path):
 
                 # Update Index to include Scenario name and Seed number
                 df.index = pd.MultiIndex.from_arrays(
-                    [[READABLE_SCENARIOS[folder]] * len(df), [m.group(1)] * len(df), cb_periods, df.index],
+                    [[READABLE_SCENARIOS[folder]] * len(df), [int(m.group(1))] * len(df), cb_periods, df.index],
                     names=["Scenario", "Seed", "Carbon Budget Period", "Time"],
                 )
 
@@ -187,6 +354,20 @@ def read_all_experiments(results_folder: Path):
                     ],
                     level="var_name",
                 )
+
+                if ('Global', 'Wage Ratio') not in df.columns:                
+                    # Calculate Wage ratio
+                    df.loc[:, ('Global','Wage Ratio')] = df[('Global','Wages')]/(df[('Global','Wages')]+df[('Global','Profits')])
+                if ('Global', 'Profit Ratio') not in df.columns:  
+                    # Calculate Profit ratio
+                    df.loc[:, ('Global','Profit Ratio')] = df[('Global','Profits')]/(df[('Global','Wages')]+df[('Global','Profits')])
+                if ('Global', 'Real GDP') not in df.columns:  
+                    # Calculate real GDP
+                    df.loc[:, ('Global','Real GDP')] = df[('Global','GDP')]/df[('Global','CPI')]
+                if ('Global', 'Debt to GDP') not in df.columns:  
+                    # Calculate debt:GDP
+                    df.loc[:, ('Global','Debt to GDP')] = df[('Global','Government Debt')]/df[('Global','GDP')]
+            
                 # Add to list of all dataframes
                 dfs.append(df)
 
@@ -324,18 +505,20 @@ def plot_line(
     Produce & Save Line chart of single scenario (absolute/relative to baseline)
         with confidence intervals & descriptive labels & title.
 
-    Args:
-        results_path: Path - Path for relevant plot folder
-        scenarios_data: dataframe with multiindex (Scenario, Seed, Time) & cols (var_level, var_name)
-        scenario_name: str - name for labels/title
-        var_name: str - filter data & set labels/title
-        relative: bool - whether the data being passed is relative to baseline or absolute
-        central_line: str - name of estimator function to use for plotting central line
-        confidence_intervals: list of integers used as quantiles for confidence intervals
+        Args:
+            results_path: Path - Path for relevant plot folder
+            scenarios_data: dataframe with multiindex (Scenario, Seed, Time) & cols (var_level, var_name)
+            scenario_name: str - name for labels/title
+            var_name: str - filter data & set labels/title
+            relative: bool - whether the data being passed is relative to baseline or absolute
+            central_line: str - name of estimator function to use for plotting central line
+            confidence_intervals: list of integers used as quantiles for confidence intervals
     """
+    # Get style info from scenario name
+    style_info = line_style_info(parse_scenario(scenario_name))
+
     # Use time not cb period index
     scenarios_data = scenarios_data.droplevel("Carbon Budget Period", axis=0)
-    scenario_colour = SCENARIO_COLOURS[scenario_name]
 
     # filter data to relevant scenario, variable & rename (var_level, var_name) = 'variable'
     scenario_data = scenarios_data.xs(scenario_name, level="Scenario")
@@ -371,10 +554,10 @@ def plot_line(
         data=seaborn_data,
         x="Time",
         y="value",
-        color=scenario_colour,
         errorbar=seaborn_ci,
         estimator=central_line,
         ax=ax,
+        **style_info
     )
 
     # Add optional second set of error_bars
@@ -383,7 +566,7 @@ def plot_line(
             ci_data.index,
             ci_data[f"q{manual_ci[0]}"],
             ci_data[f"q{manual_ci[1]}"],
-            color=scenario_colour,
+            color=style_info['color'],
             alpha=0.2,
             linewidth=0,
             label=f"{abs(manual_ci[0]-manual_ci[1])}% CI",
@@ -441,6 +624,8 @@ def plot_price_lines(
         central_line: str - name of estimator function to use for plotting central line
         confidence_intervals: list of integers used as quantiles for confidence intervals
     """
+    # Get style info from scenario name
+    style_info = line_style_info(parse_scenario(scenario_name))
 
     # Set energy industries order and colours
     energy_industries = ["B05", "C19", "D"]
@@ -494,6 +679,7 @@ def plot_price_lines(
         y="value",
         hue="Industry",
         palette=energy_colours,
+        linestyle=style_info['linestyle'],
         hue_order=[INDUSTRIES[sic] for sic in energy_industries],
         errorbar=seaborn_ci,
         estimator=central_line,
@@ -588,8 +774,8 @@ def plot_cb7_industry_bar(
     n_industries=10,
 ):
 
-    # Get scenario colour
-    scenario_colour = SCENARIO_COLOURS[scenario_name]
+    # Get style info from scenario name
+    style_info = bar_style_info(parse_scenario(scenario_name))
 
     # use carbon budget period not time index
     scenarios_data = scenarios_data.droplevel("Time", axis=0)
@@ -631,11 +817,11 @@ def plot_cb7_industry_bar(
         seaborn_data,
         x="Industry",
         y="value",
-        color=scenario_colour,
         errorbar=seaborn_ci,
         order=ordered_industries,
         estimator=central_line,
         ax=ax,
+        **style_info
     )
 
     ax.axhline(0.0, color="0.4", linewidth=0.9, zorder=1)
@@ -670,7 +856,7 @@ def plot_comparison_bar(
     scenarios_data: pd.DataFrame,
     var_name: str,
     comparison_scenarios: list,
-    scenario_colours: dict,
+    title: str,
     central_line="median",
     confidence_intervals: list | None = None,
 ):
@@ -684,6 +870,17 @@ def plot_comparison_bar(
         var_name: str - filter data & set labels/title
         central_line: str - name of estimator function to use for plotting central line
     """
+    scenarios_style_info = {scenario: bar_style_info(parse_scenario(scenario)) for scenario in comparison_scenarios}
+    ordered_colours = [scenarios_style_info[scenario]['facecolor'] for scenario in comparison_scenarios]
+    
+    matching_style_info = {}
+    for style_param in ['edgecolor','hatch','linewidth']:
+        styles = [v[style_param] for v in scenarios_style_info.values()]
+        if len(set(styles))==1:
+            matching_style_info[style_param] = styles[0]
+
+    unique_style_params = list({'edgecolor','hatch','linewidth'}-{*matching_style_info.keys()})
+    
     # Use carbon budget periods not time index
     scenarios_data = scenarios_data.droplevel("Time", axis=0)
     # filter by relevant scenarios and cb periods
@@ -704,7 +901,6 @@ def plot_comparison_bar(
     seaborn_ci = ("pi", max(confidence_intervals) - min(confidence_intervals))
 
     # Create colour variables from scenario colours
-    scenario_colours = sns.color_palette([scenario_colours[scenario] for scenario in comparison_scenarios])
 
     fig, ax = plt.subplots(figsize=(12, 5))
 
@@ -715,15 +911,32 @@ def plot_comparison_bar(
         y="value",
         hue="Scenario",
         hue_order=comparison_scenarios,
-        palette=scenario_colours,
+        palette=sns.color_palette(ordered_colours),
         errorbar=seaborn_ci,
         estimator=central_line,
         ax=ax,
+        legend=False,
+        **matching_style_info
     )
+    
+    legend_handles = [
+        mpatches.Patch(**scenarios_style_info[scenario], label=scenario)
+        for scenario in comparison_scenarios
+    ]
+    ax.legend(handles=legend_handles,  handlelength=2, handleheight=2)
 
     ax.axhline(0.0, color="0.4", linewidth=0.9, zorder=1)
 
     annotate_bars(g, ax, True, var_name)
+
+    if unique_style_params:
+        for container, scenario in zip(g.containers, comparison_scenarios):
+
+            scenario_style = {param: scenarios_style_info[scenario][param] for param in unique_style_params}
+
+            for bar in container:
+                bar.set(**scenario_style)
+
 
     info = VAR_INFO.get(var_name, ('','',''))
 
@@ -732,12 +945,15 @@ def plot_comparison_bar(
     var_str = var_name + " relative to Baseline"
 
     # Create title from readable strings
-    title = f"{var_str}\nComparison of CB7 Scenarios at each Carbon Budget Period"
+    title = f"{var_str}\{title}"
 
     g.set(xlabel="Carbon Budget Period", ylabel=y_axis, title=title)
 
-    fig.savefig(results_path / f"{var_name}.png")
-    plt.close()
+    if results_path is None:
+        plt.show()
+    else:
+        fig.savefig(results_path / f"{var_name.replace(':','_')}.png")
+        plt.close()
 
 
 def produce_scenario_charts(
@@ -793,8 +1009,6 @@ def produce_scenario_charts(
 
 def plot_results(
     results_folder: str,
-    scenario_comparison_list: list = None,
-    scenario_colours: dict = None,
     variable_mapping:dict=None,
     plot_all_vars:bool=False,
     glob_vars: list = None,
@@ -829,15 +1043,6 @@ def plot_results(
     plots_folder = results_folder / "plots"
     os.makedirs(plots_folder, exist_ok=True)
 
-    if scenario_comparison_list is None:
-        scenario_comparison_list = [
-            "CB7: No Subsidies",
-            "CB7: Firms Subsidy",
-            "CB7: Households Subsidy",
-            "CB7: Firms & Households Subsidies",
-        ]
-    if scenario_colours is None:
-        scenario_colours = SCENARIO_COLOURS
     if variable_mapping is None:
         variable_mapping = VAR_INFO
     if glob_vars is None:
@@ -888,14 +1093,18 @@ def plot_results(
             )
 
     # plot comparison bar charts
-    os.makedirs(plots_folder / "comparison", exist_ok=True)
-    for var in glob_vars:
-        plot_comparison_bar(
-            results_path=plots_folder / "comparison",
-            scenarios_data=rel_df,
-            var_name=var,
-            comparison_scenarios=scenario_comparison_list,
-            scenario_colours=scenario_colours,
-            central_line=estimator,
-            confidence_intervals=confidence_intervals,
-        )
+    for title, comparison_list in scenario_comparisons.items():
+        if all(x in rel_df.index.get_level_values('Scenario').unique() for x in comparison_list):
+            folder = plots_folder / "comparison" / re.sub("[^a-zA-Z0-9]+", "_", title)
+            os.makedirs(folder, exist_ok=True)
+
+            for var in glob_vars:
+                plot_comparison_bar(
+                    results_path=folder,
+                    scenarios_data=rel_df,
+                    var_name=var,
+                    comparison_scenarios=comparison_list,
+                    title=title,
+                    central_line=estimator,
+                    confidence_intervals=confidence_intervals,
+                )
