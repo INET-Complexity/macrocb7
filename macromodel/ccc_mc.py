@@ -354,7 +354,7 @@ def parallel_run(
         elif hook_combos==1:
             exp_name = (f"firms_CAPEX_{firms_str}" if firms_CAPEX 
                         else f"firms_energy" if firms_energy
-                        else f"hh_CAPEX_{firms_str}" if hh_CAPEX
+                        else f"hh_CAPEX_{hh_str}" if hh_CAPEX
                         else f"hh_energy")
         elif hook_combos==2:
             exp_name = (

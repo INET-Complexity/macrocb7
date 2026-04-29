@@ -24,84 +24,76 @@ experiments = [
     #  "hh_CAPEX": None, "hh_energy": None, "hh_subsidy": None},
 
     ######### Individual Mechanisms #########
-    # A1: CCC firm CAPEX unsubsidised
+    # firm_CAPEX_unsub
     {"ccc": True, 
      "firms_CAPEX": True, "firms_energy": False, "firms_subsidy": False, 
      "hh_CAPEX": False, "hh_energy": False, "hh_subsidy": False},
-    # A2: CCC firm CAPEX subsidised
+    # firm_CAPEX_sub
     {"ccc": True, 
      "firms_CAPEX": True, "firms_energy": False, "firms_subsidy": True, 
      "hh_CAPEX": False, "hh_energy": False, "hh_subsidy": False},
-    # B1: CCC hh CAPEX unsubsidised
+    # hh_CAPEX_unsub
     {"ccc": True, 
      "firms_CAPEX": False, "firms_energy": False, "firms_subsidy": False, 
      "hh_CAPEX": True, "hh_energy": False, "hh_subsidy": False},
-    # B2: CCC hh CAPEX subsidised
+    # hh_CAPEX_sub
     {"ccc": True, 
      "firms_CAPEX": False, "firms_energy": False, "firms_subsidy": False, 
      "hh_CAPEX": True, "hh_energy": False, "hh_subsidy": True},
-    # C: CCC firm energy
+    # firms_energy
     {"ccc": True, 
      "firms_CAPEX": False, "firms_energy": True, "firms_subsidy": False, 
      "hh_CAPEX": False, "hh_energy": False, "hh_subsidy": False},
-    # D: CCC hh energy
+    # hh_energy
     {"ccc": True, 
      "firms_CAPEX": False, "firms_energy": False, "firms_subsidy": False, 
      "hh_CAPEX": False, "hh_energy": True, "hh_subsidy": False},
 
 
     ######### Pairwise ######### 
-    # CCC firms subsidised
+    # firms_shocks_sub
     {"ccc": True, 
      "firms_CAPEX": True, "firms_energy": True, "firms_subsidy": True, 
      "hh_CAPEX": False, "hh_energy": False, "hh_subsidy": False},
-    # CCC firms unsubsidised
+    # firms_shocks_unsub
     {"ccc": True, 
      "firms_CAPEX": True, "firms_energy": True, "firms_subsidy": False, 
      "hh_CAPEX": False, "hh_energy": False, "hh_subsidy": False},
-    # CCC hh subsidised
+    # hh_shocks_sub
     {"ccc": True,
      "firms_CAPEX": False, "firms_energy": False, "firms_subsidy": False, 
      "hh_CAPEX": True, "hh_energy": True, "hh_subsidy": True},
-    # CCC hh unsubsidised
+    # hh_shocks_unsub
     {"ccc": True,
      "firms_CAPEX": False, "firms_energy": False, "firms_subsidy": False, 
      "hh_CAPEX": True, "hh_energy": True, "hh_subsidy": False},
-    # CCC CAPEX fully subsidised
+    # CAPEX_shocks_sub
     {"ccc": True,
      "firms_CAPEX": True, "firms_energy": False, "firms_subsidy": True, 
      "hh_CAPEX": True, "hh_energy": False, "hh_subsidy": True},
-    # # CCC CAPEX hh subsidised
-    # {"ccc": True,
-    #  "firms_CAPEX": True, "firms_energy": False, "firms_subsidy": False, 
-    #  "hh_CAPEX": True, "hh_energy": False, "hh_subsidy": True},
-    # # CCC CAPEX firms subsidised
-    # {"ccc": True,
-    #  "firms_CAPEX": True, "firms_energy": False, "firms_subsidy": True, 
-    #  "hh_CAPEX": True, "hh_energy": False, "hh_subsidy": False},
-    # CCC CAPEX fully unsubsidised
+    # CAPEX_shocks_unsub
     {"ccc": True,
      "firms_CAPEX": True, "firms_energy": False, "firms_subsidy": False, 
-     "hh_CAPEX": True, "hh_energy": False, "hh_subsidy": False},
-    # CCC energy
+     "hh_CAPEX": True, "hh_energy": False, "hh_subsidy": True},
+    # energy_shocks
     {"ccc": True,
      "firms_CAPEX": False, "firms_energy": True, "firms_subsidy": False, 
      "hh_CAPEX": False, "hh_energy": True, "hh_subsidy": False},
 
     ######### All CB7 hooks #########
-    # # CB7 unsubsidised
+    # # CB7_firms_unsub_hh_unsub
     # {"ccc": True, 
     #  "firms_CAPEX": True, "firms_energy": True, "firms_subsidy": False, 
     #  "hh_CAPEX": True, "hh_energy": True, "hh_subsidy": False},  
-    # # CB7 fully subsidised
+    # # CB7_firms_unsub_hh_sub
     # {"ccc": True, 
     #  "firms_CAPEX": True, "firms_energy": True, "firms_subsidy": False, 
     #  "hh_CAPEX": True, "hh_energy": True, "hh_subsidy": True}, 
-    # # CB7 firms subsidised
+    # # CB7_firms_sub_hh_unsub
     # {"ccc": True, 
     #  "firms_CAPEX": True, "firms_energy": True, "firms_subsidy": True, 
     #  "hh_CAPEX": True, "hh_energy": True, "hh_subsidy": False},
-    # # CB7 hh subsidised
+    # # CB7_firms_sub_hh_sub
     # {"ccc": True,
     #  "firms_CAPEX": True, "firms_energy": True, "firms_subsidy": True, 
     #  "hh_CAPEX": True, "hh_energy": True, "hh_subsidy": True},
@@ -121,7 +113,7 @@ pkl_name = 'GBR_43ind.pkl'
 if __name__ == "__main__":
     for exp in experiments:
         parallel_run(
-            runs=500,
+            runs=2,
             t_max=148,  # 2014 Q1 - 2050 Q4
             results_path=results_folder,
             data_path=data_path,
