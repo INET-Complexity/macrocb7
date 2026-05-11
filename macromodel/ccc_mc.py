@@ -311,7 +311,7 @@ def parallel_run(
 
     if pkl_name is None:
         data_config = default_data_configuration(
-            countries=["GBR"], proxy_country_dict={"GBR": "FRA"}, aggregate_industries=False
+            time_unit=3, countries=["GBR"], proxy_country_dict={"GBR": "FRA"}, aggregate_industries=False
         )
 
         creator = DataWrapper.from_config(configuration=data_config, raw_data_path=Path(data_path) / "raw_data")
