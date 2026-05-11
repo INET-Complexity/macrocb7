@@ -51,11 +51,6 @@ def create_hh_consumption_weights_prehook(
         if t == 0:
             households.initial_consumption_weights = households.consumption_weights.copy()
 
-        if month not in [1, 4, 7, 10]:
-            logging.warning(
-                f"Household Targeted Investment Hook: current month {month} not start of a quarter (months: 1,4,7,10)."
-            )
-
         if (year not in yearly_energy_updates.index) | (month != 1):
             return
 
