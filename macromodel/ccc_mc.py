@@ -295,10 +295,10 @@ def model_run_worker(seed):
 
 
 def parallel_run(
-    runs,
-    t_max,
-    results_path,
-    data_path,
+    runs: int | tuple,
+    t_max: int,
+    results_path: str,
+    data_path: str,
     pkl_name: str | None = None,
     ccc: bool = False,
     firms_CAPEX: bool | None = None,
@@ -308,6 +308,11 @@ def parallel_run(
     hh_subsidy: bool | None = None,
     hh_energy: bool | None = None,
 ):
+
+    if isinstance(runs, int):
+        runs = (runs,)
+    elif not isinstance(runs, tuple):
+        raise ValueError(f"runs should be an integer or tuple of integers")
 
     if pkl_name is None:
         data_config = default_data_configuration(
@@ -416,4 +421,4 @@ def parallel_run(
             t_max,
         ),
     ) as pool:
-        list(tqdm(pool.imap_unordered(model_run_worker, range(runs)), total=runs, desc=exp_name))
+        list(tqdm(pool.imap_unordered(model_run_worker, range(*runs)), total=runs[0], desc=exp_name))
