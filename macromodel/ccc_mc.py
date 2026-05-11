@@ -310,8 +310,12 @@ def parallel_run(
 ):
 
     if isinstance(runs, int):
+        total_runs = runs
         runs = (runs,)
-    elif not isinstance(runs, tuple):
+        total_runs = runs
+    elif isinstance(runs, tuple):
+        total_runs = max(runs)-min(runs)
+    else:
         raise ValueError(f"runs should be an integer or tuple of integers")
 
     if pkl_name is None:
@@ -421,4 +425,4 @@ def parallel_run(
             t_max,
         ),
     ) as pool:
-        list(tqdm(pool.imap_unordered(model_run_worker, range(*runs)), total=runs[0], desc=exp_name))
+        list(tqdm(pool.imap_unordered(model_run_worker, range(*runs)), total=total_runs, desc=exp_name))
