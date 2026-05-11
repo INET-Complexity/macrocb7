@@ -19,9 +19,15 @@ from macromodel import parallel_run, plot_results
 
 experiments = [
     ######### Baseline #########
-    # {"ccc": False,
-    #  "firms_CAPEX": None, "firms_energy": None, "firms_subsidy": None,
-    #  "hh_CAPEX": None, "hh_energy": None, "hh_subsidy": None},
+    # {
+    #     "ccc": False,
+    #     "firms_CAPEX": None,
+    #     "firms_energy": None,
+    #     "firms_subsidy": None,
+    #     "hh_CAPEX": None,
+    #     "hh_energy": None,
+    #     "hh_subsidy": None,
+    # },
     ######### Individual Mechanisms #########
     # firm_CAPEX_unsub
     {
@@ -142,7 +148,7 @@ experiments = [
         "firms_subsidy": False,
         "hh_CAPEX": True,
         "hh_energy": False,
-        "hh_subsidy": True,
+        "hh_subsidy": False,
     },
     # energy_shocks
     {
@@ -156,21 +162,45 @@ experiments = [
     },
     ######### All CB7 hooks #########
     # # CB7_firms_unsub_hh_unsub
-    # {"ccc": True,
-    #  "firms_CAPEX": True, "firms_energy": True, "firms_subsidy": False,
-    #  "hh_CAPEX": True, "hh_energy": True, "hh_subsidy": False},
+    # {
+    #     "ccc": True,
+    #     "firms_CAPEX": True,
+    #     "firms_energy": True,
+    #     "firms_subsidy": False,
+    #     "hh_CAPEX": True,
+    #     "hh_energy": True,
+    #     "hh_subsidy": False,
+    # },
     # # CB7_firms_unsub_hh_sub
-    # {"ccc": True,
-    #  "firms_CAPEX": True, "firms_energy": True, "firms_subsidy": False,
-    #  "hh_CAPEX": True, "hh_energy": True, "hh_subsidy": True},
+    # {
+    #     "ccc": True,
+    #     "firms_CAPEX": True,
+    #     "firms_energy": True,
+    #     "firms_subsidy": False,
+    #     "hh_CAPEX": True,
+    #     "hh_energy": True,
+    #     "hh_subsidy": True,
+    # },
     # # CB7_firms_sub_hh_unsub
-    # {"ccc": True,
-    #  "firms_CAPEX": True, "firms_energy": True, "firms_subsidy": True,
-    #  "hh_CAPEX": True, "hh_energy": True, "hh_subsidy": False},
+    # {
+    #     "ccc": True,
+    #     "firms_CAPEX": True,
+    #     "firms_energy": True,
+    #     "firms_subsidy": True,
+    #     "hh_CAPEX": True,
+    #     "hh_energy": True,
+    #     "hh_subsidy": False,
+    # },
     # # CB7_firms_sub_hh_sub
-    # {"ccc": True,
-    #  "firms_CAPEX": True, "firms_energy": True, "firms_subsidy": True,
-    #  "hh_CAPEX": True, "hh_energy": True, "hh_subsidy": True},
+    # {
+    #     "ccc": True,
+    #     "firms_CAPEX": True,
+    #     "firms_energy": True,
+    #     "firms_subsidy": True,
+    #     "hh_CAPEX": True,
+    #     "hh_energy": True,
+    #     "hh_subsidy": True,
+    # },
 ]
 
 # New folder location where raw_results, processed_results, plots will be saved
@@ -181,16 +211,16 @@ results_folder = "dev/results/test"
 data_path = "dev/data"
 
 # Optional, include if pkl file already generated & saved in <data_path>/processed_data
-pkl_name = "GBR_43ind.pkl"
+# pkl_name = "GBR_43ind.pkl"
 
 if __name__ == "__main__":
     for exp in experiments:
         parallel_run(
-            runs=2,
+            runs=500,
             t_max=148,  # 2014 Q1 - 2050 Q4
             results_path=results_folder,
             data_path=data_path,
-            pkl_name=pkl_name,
+            # pkl_name=pkl_name,
             **exp,
         )
 
