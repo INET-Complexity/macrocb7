@@ -936,7 +936,7 @@ class SyntheticWASPopulation(SyntheticPopulation):
     def set_household_employee_income(self) -> None:
         """Set household employee income from WAS data."""
         if "Corresponding Individuals ID" in self.household_data.columns:
-            self.household_data["Employee Income"] = [
+            employee_income = [
                 (
                     self.individual_data.loc[
                         self.household_data["Corresponding Individuals ID"].iloc[i], "Income"
@@ -949,11 +949,13 @@ class SyntheticWASPopulation(SyntheticPopulation):
                 )
                 for i in range(len(self.household_data))
             ]
+            self.household_data["Employee Income"] = np.maximum(np.asarray(employee_income, dtype=float), 0.0)
         else:
             hid_col = "HID" if "HID" in self.household_data.columns else "Household identifier"
             ind_hid = "HID" if "HID" in self.individual_data.columns else "Corresponding Household ID"
             income_by_hid = self.individual_data.groupby(ind_hid)["Income"].sum()
-            self.household_data["Employee Income"] = self.household_data[hid_col].map(income_by_hid).fillna(0).values
+            employee_income = self.household_data[hid_col].map(income_by_hid).fillna(0).values.astype(float)
+            self.household_data["Employee Income"] = np.maximum(employee_income, 0.0)
 
     def set_household_social_transfers(
         self, total_social_transfers: float, independents: Optional[list[str]] = None
