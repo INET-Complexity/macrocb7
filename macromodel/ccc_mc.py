@@ -176,6 +176,26 @@ def model_run_worker(seed):
             [("Global", col) for col in df_global.columns],
             names=["var_level", "var_name"],
         )
+        # Calculate Wage ratio
+
+        industry_vars = {
+            "real_amount_bought_as_capital_goods": "Industry Capital expenditure",
+            "demand": "Industry Demand",
+            "production": "Industry Production",
+            "nominal_amount_sold_in_lcu": "Industry Sales",
+        }
+        df_global[("Global", "Wage Ratio")] = df_global[("Global", "Wages")] / (
+            df_global[("Global", "Wages")] + df_global[("Global", "Profits")]
+        )
+        # Calculate Profit ratio
+        df_global[("Global", "Profit Ratio")] = df_global[("Global", "Profits")] / (
+            df_global[("Global", "Wages")] + df_global[("Global", "Profits")]
+        )
+        # Calculate real GDP
+        df_global[("Global", "Real GDP")] = df_global[("Global", "GDP")] / df_global[("Global", "CPI")]
+        # Calculate debt:GDP
+        df_global[("Global", "Debt to GDP")] = df_global[("Global", "Government Debt")] / df_global[("Global", "GDP")]
+
         data.append(df_global)  # add to list for combined df
 
         # For each key industry level variable extract firm data
@@ -183,7 +203,7 @@ def model_run_worker(seed):
             # Extract data for each variable with multiindex (industry, variable)
             df_var = extract_from_simulation(sim, "GBR", var)
             df_var.columns = pd.MultiIndex.from_tuples(
-                [(ind, var) for ind in df_var.columns],
+                [(ind, industry_vars[var]) for ind in df_var.columns],
                 names=["var_level", "var_name"],
             )
             data.append(df_var)  # add to list for combined df
@@ -191,7 +211,7 @@ def model_run_worker(seed):
         # Extract household consumption industry level data with multiindex (industry, variable)
         df_hh_cons = extract_from_simulation_agent(sim, "GBR", "households", "industry_consumption")
         df_hh_cons.columns = pd.MultiIndex.from_tuples(
-            [(ind, "ind_hh_cons") for ind in df_hh_cons.columns],
+            [(ind, "Household Industry Consumption") for ind in df_hh_cons.columns],
             names=["var_level", "var_name"],
         )
         data.append(df_hh_cons)  # add to list for combined df
@@ -199,7 +219,7 @@ def model_run_worker(seed):
         # Extract prices industry level data with multiindex (industry, variable)
         df_prices = extract_from_simulation_agent(sim, "GBR", "economy", "good_prices")
         df_prices.columns = pd.MultiIndex.from_tuples(
-            [(ind, "prices") for ind in df_prices.columns],
+            [(ind, "Average Industry Price") for ind in df_prices.columns],
             names=["var_level", "var_name"],
         )
         data.append(df_prices)
@@ -207,7 +227,7 @@ def model_run_worker(seed):
         # Calculate inflation industry level data with multiindex (industry, variable)
         initial_prices = df_prices.iloc[0].replace(0, np.nan)
         df_inflation = df_prices.div(initial_prices)
-        df_inflation.columns = df_inflation.columns.set_levels(["inflation"], level=1)
+        df_inflation.columns = df_inflation.columns.set_levels(["Industry Price Inflation"], level=1)
         data.append(df_inflation)
 
         try:
@@ -217,7 +237,7 @@ def model_run_worker(seed):
             )
             # Save to dataframe with multindex (industry, variable)
             industry_sales_C27_D.columns = pd.MultiIndex.from_tuples(
-                [("Global", "C27_to_D_sales_LCU")],
+                [("Global", "C27 to D Sales")],
                 names=["var_level", "var_name"],
             )
             data.append(industry_sales_C27_D)  # add to list for combined df
