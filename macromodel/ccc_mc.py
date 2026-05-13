@@ -51,75 +51,118 @@ def ccc_hooks(
 
     firms_CAPEX_hook = create_firm_capex_shock_hook(country_code, firms_CAPEX, firms_subsidy)
 
-    target_industries = [
-        "A01",
-        "H51",
-        "D",
-        "C19",
-        "C23",
-        "C20",
-        "C10T12",
-        "C24",
-        "C13T15",
-        "C25",
-        "C26",
-        "C27",
-        "F",
-        "C28",
-        "C17",
-        "C29",
-        "C30",
-        "C16",
-        "A03",
-        "B05",
-        "B07",
-        "B09",
-        "C21",
-        "C22",
-        "C31T33",
-        "G",
-        "H50",
-        "H52",
-        "H53",
-        "I",
-        "J58T60",
-        "J61",
-        "J62",
-        "K",
-        "L",
-        "M",
-        "N",
-        "R_S",
-        "O",
-        "P",
-        "Q",
-        "H49",
-        "E",
-    ]
+target_industries = [
+    "A01",
+    "H51",
+    "D",
+    "C19",
+    "C23",
+    "C20",
+    "C10T12",
+    "C24",
+    "C13T15",
+    "C25",
+    "C26",
+    "C27",
+    "F",
+    "C28",
+    "C17",
+    "C29",
+    "C30",
+    "C16",
+    "A03",
+    "B05",
+    "B07",
+    "B09",
+    "C21",
+    "C22",
+    "C31T33",
+    "G",
+    "H50",
+    "H52",
+    "H53",
+    "I",
+    "J58T60",
+    "J61",
+    "J62",
+    "K",
+    "L",
+    "M",
+    "N",
+    "R_S",
+    "O",
+    "P",
+    "Q",
+    "H49",
+    "E",
+]
 
-    firms_energy_hook = create_firms_energy_transition_hook(
-        country_code,
-        csv_path=f"{ccc_data_path}/firms_energy_linear_transition_v1.csv",
-        target_industries_electricity=target_industries,
-        target_industries_oil=target_industries,
-        target_industries_gas=target_industries,
+_WORKER_DATA = None
+_WORKER_HOOKS = None
+_WORKER_RESULTS_FOLDER = None
+# _WORKER_REP_VARS = None
+_WORKER_T_MAX = None
+_WORKER_EXP_NAME = None
+
+
+def ccc_hooks(
+    ccc_data_path,
+    firms_CAPEX: bool,
+    firms_subsidy: bool,
+    firms_energy: bool,
+    hh_CAPEX: bool,
+    hh_subsidy: bool,
+    hh_energy: bool,
+    country_code: str = "GBR",
+):
+
+    hooks = []
+
+    data = process_ccc(
+        firms_CAPEX=firms_CAPEX,
+        firms_energy=False,  # Use firms_energy_linear_transition_v1.csv directly
+        hh_CAPEX=hh_CAPEX,
+        hh_energy=hh_energy,
+        sector_path=f"{ccc_data_path}/CCC_sector.csv",
+        subsector_path=f"{ccc_data_path}/CCC_subsector.csv",
     )
 
-    households_CAPEX_hook = create_targeted_hh_inv_prehook(country_code, hh_subsidy, households_CAPEX)
+    if firms_CAPEX:
+        hooks.append(create_firm_capex_shock_hook(country_code, data["firms_CAPEX"], firms_subsidy))
+
+    if firms_energy:
+        hooks.append(
+            create_firms_energy_transition_hook(
+                country_code,
+                csv_path=f"{ccc_data_path}/firms_energy_linear_transition_v1.csv",
+                target_industries_electricity=target_industries,
+                target_industries_oil=target_industries,
+                target_industries_gas=target_industries,
+            )
+        )
+
+    if hh_CAPEX:
+        hooks.append(create_targeted_hh_inv_prehook(country_code, hh_subsidy, data["households_CAPEX"]))
 
     households_energy_hook = create_hh_consumption_weights_prehook(country_code, households_energy, energy_split)
 
-    return [
-        firms_CAPEX_hook,
-        firms_energy_hook,
-        households_CAPEX_hook,
-        households_energy_hook,
-    ]
+    return hooks
 
 
-def _worker_init(ccc_data_path, pkl_path, results_path, firms_subsidy, hh_subsidy, energy_split, t_max):
+def _worker_init(
+    ccc_data_path,
+    pkl_path,
+    results_path,
+    firms_CAPEX: bool,
+    firms_subsidy: bool,
+    firms_energy: bool,
+    hh_CAPEX: bool,
+    hh_subsidy: bool,
+    hh_energy: bool,
+    t_max,
+):
 
-    global _WORKER_EXP_NAME, _WORKER_DATA, _WORKER_HOOKS, _WORKER_RESULTS_FOLDER, _WORKER_T_MAX
+    global _WORKER_DATA, _WORKER_HOOKS, _WORKER_RESULTS_FOLDER, _WORKER_T_MAX
 
     # _WORKER_REP_VARS = REPORTING_VARIABLES
 
@@ -138,16 +181,14 @@ def _worker_init(ccc_data_path, pkl_path, results_path, firms_subsidy, hh_subsid
 
         _WORKER_HOOKS = ccc_hooks(
             ccc_data_path=ccc_data_path,
-            energy_split=energy_split,
+            firms_CAPEX=firms_CAPEX,
             firms_subsidy=firms_subsidy,
+            firms_energy=firms_energy,
+            hh_CAPEX=hh_CAPEX,
             hh_subsidy=hh_subsidy,
+            hh_energy=hh_energy,
             country_code="GBR",
         )
-
-        _WORKER_EXP_NAME = "CB7"
-
-    else:
-        _WORKER_EXP_NAME = "Baseline"
 
 
 def model_run_worker(seed):
@@ -236,7 +277,7 @@ def model_run_worker(seed):
         df.index = df.index.map(dates)
         df.index.name = "Date"
 
-        csv_path = Path(_WORKER_RESULTS_FOLDER) / f"{_WORKER_EXP_NAME}_exp{seed:03d}_combined_data.csv"
+        csv_path = Path(_WORKER_RESULTS_FOLDER) / f"exp{seed:03d}_combined_data.csv"
 
         df.to_csv(csv_path)
 
@@ -255,16 +296,27 @@ def model_run_worker(seed):
 
 
 def parallel_run(
-    runs,
-    t_max,
-    results_path,
-    data_path,
+    runs: int | tuple,
+    t_max: int,
+    results_path: str,
+    data_path: str,
     pkl_name: str | None = None,
     ccc: bool = False,
+    firms_CAPEX: bool | None = None,
     firms_subsidy: bool | None = None,
+    firms_energy: bool | None = None,
+    hh_CAPEX: bool | None = None,
     hh_subsidy: bool | None = None,
-    energy_split: dict | None = None,
+    hh_energy: bool | None = None,
 ):
+
+    if isinstance(runs, int):
+        total_runs = runs
+        runs = (runs,)
+    elif isinstance(runs, tuple):
+        total_runs = max(runs)-min(runs)
+    else:
+        raise ValueError(f"runs should be an integer or tuple of integers")
 
     if pkl_name is None:
         data_config = default_data_configuration(
@@ -303,13 +355,45 @@ def parallel_run(
                 f"Please ensure that CCC_sector.csv & CCC_subsector.csv are saved to {data_path}/raw_data/CCC."
             )
 
-        firms_str = "subsidised" if firms_subsidy else "unsubsidised"
+        firms_str = "sub" if firms_subsidy else "unsub"
 
-        hh_str = "subsidised" if hh_subsidy else "unsubsidised"
+        hh_str = "sub" if hh_subsidy else "unsub"
 
-        exp_name = f"CB7_firms_{firms_str}_households_{hh_str}"
+        hook_combos = sum([firms_CAPEX, firms_energy, hh_CAPEX, hh_energy])
 
-        results_path = Path(results_path).resolve() / exp_name
+        if hook_combos == 4:
+            exp_name = f"CB7_firms_{firms_str}_hh_{hh_str}"
+        elif hook_combos == 1:
+            exp_name = (
+                f"firms_CAPEX_{firms_str}"
+                if firms_CAPEX
+                else f"firms_energy" if firms_energy else f"hh_CAPEX_{hh_str}" if hh_CAPEX else f"hh_energy"
+            )
+        elif hook_combos == 2:
+            exp_name = (
+                f"CAPEX_shocks_firms_{firms_str}_hh_{hh_str}"
+                if all([firms_CAPEX, not firms_energy, hh_CAPEX, not hh_energy])
+                else (
+                    "energy_shocks"
+                    if all([not firms_CAPEX, firms_energy, not hh_CAPEX, hh_energy])
+                    else (
+                        f"firms_shocks_{firms_str}"
+                        if all([firms_CAPEX, firms_energy, not hh_CAPEX, not hh_energy])
+                        else (
+                            f"hh_shocks_{hh_str}"
+                            if all([hh_CAPEX, hh_energy, not firms_CAPEX, not firms_energy])
+                            else None
+                        )
+                    )
+                )
+            )
+        else:
+            exp_name = None
+
+        if exp_name is None:
+            raise ValueError("Unexpected experiment type")
+
+        results_path = Path(results_path).resolve() / "raw_results" / exp_name
 
         os.makedirs(results_path, exist_ok=True)
 
@@ -319,7 +403,7 @@ def parallel_run(
 
         exp_name = "Baseline"
 
-        results_path = Path(results_path).resolve() / exp_name
+        results_path = Path(results_path).resolve() / "raw_results" / exp_name
 
         os.makedirs(results_path, exist_ok=True)
 
@@ -328,6 +412,17 @@ def parallel_run(
     with multiprocessing.Pool(
         processes=processes,
         initializer=_worker_init,
-        initargs=(ccc_data_path, pkl_path, results_path, firms_subsidy, hh_subsidy, energy_split, t_max),
+        initargs=(
+            ccc_data_path,
+            pkl_path,
+            results_path,
+            firms_CAPEX,
+            firms_subsidy,
+            firms_energy,
+            hh_CAPEX,
+            hh_subsidy,
+            hh_energy,
+            t_max,
+        ),
     ) as pool:
-        list(tqdm(pool.imap_unordered(model_run_worker, range(runs)), total=runs, desc=exp_name))
+        list(tqdm(pool.imap_unordered(model_run_worker, range(*runs)), total=total_runs, desc=exp_name))
