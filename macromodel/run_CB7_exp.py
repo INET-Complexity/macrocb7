@@ -15,7 +15,7 @@ Update with own results folder & data path
 If data already generated give pkl name that can be found in data_path / processed_data
 """
 
-from macromodel import parallel_run, plot_results
+from macromodel import parallel_run, produce_plots
 
 original_experiments = [
     ######### Baseline #########
