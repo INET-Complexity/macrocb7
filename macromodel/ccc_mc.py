@@ -312,7 +312,6 @@ def parallel_run(
     if isinstance(runs, int):
         total_runs = runs
         runs = (runs,)
-        total_runs = runs
     elif isinstance(runs, tuple):
         total_runs = max(runs)-min(runs)
     else:
