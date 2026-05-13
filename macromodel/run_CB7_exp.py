@@ -203,7 +203,6 @@ new_experiments = [
         "hh_energy": True,
         "hh_subsidy": False,
     },
-
 ]
 
 # New folder location where raw_results, processed_results, plots will be saved
@@ -219,7 +218,7 @@ data_path = "dev/data"
 if __name__ == "__main__":
     for exp in original_experiments:
         parallel_run(
-            runs=(200,500),
+            runs=(200, 500),
             t_max=148,  # 2014 Q1 - 2050 Q4
             results_path=results_folder,
             data_path=data_path,

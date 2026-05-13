@@ -51,6 +51,7 @@ def ccc_hooks(
 
     firms_CAPEX_hook = create_firm_capex_shock_hook(country_code, firms_CAPEX, firms_subsidy)
 
+
 target_industries = [
     "A01",
     "H51",
@@ -315,7 +316,7 @@ def parallel_run(
         total_runs = runs
         runs = (runs,)
     elif isinstance(runs, tuple):
-        total_runs = max(runs)-min(runs)
+        total_runs = max(runs) - min(runs)
     else:
         raise ValueError(f"runs should be an integer or tuple of integers")
 
