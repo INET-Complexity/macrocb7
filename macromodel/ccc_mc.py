@@ -255,36 +255,26 @@ def model_run_worker(seed):
 
 
 def parallel_run(
-    runs,
-    t_max,
-    results_path,
-    data_path,
-    pkl_name: str | None = None,
+    runs: int | tuple,
+    t_max: int,
+    results_path: str,
+    data_path: str,
+    pkl_name: str,
     ccc: bool = False,
     firms_subsidy: bool | None = None,
     hh_subsidy: bool | None = None,
     energy_split: dict | None = None,
 ):
 
-    if pkl_name is None:
-        data_config = default_data_configuration(
-            countries=["GBR"], proxy_country_dict={"GBR": "FRA"}, aggregate_industries=False
-        )
-
-        creator = DataWrapper.from_config(configuration=data_config, raw_data_path=Path(data_path) / "raw_data")
-
-        pkl_path = Path(data_path) / "processed_data" / "GBR.pkl"
-
-        # Save processed data
-        creator.save(path=pkl_path)
-
-    else:
+    if pkl_name is not None:
         pkl_path = Path(data_path).resolve() / "processed_data" / pkl_name
         if not Path.exists(pkl_path):
             raise FileNotFoundError(
                 f"File {pkl_name} not found in {data_path}/processed_data. "
-                f"If data has not yet been processed, please leave pkl_path=None and a new GBR.pkl will be generated"
+                f"Please ensure your pkl is saved in the correct folder, or generate a new pkl file."
             )
+    else:
+        raise ValueError("No pickle file name provided")
 
     if ccc:
 
