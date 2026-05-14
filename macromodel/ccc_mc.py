@@ -313,7 +313,7 @@ def parallel_run(
         total_runs = runs
         runs = (runs,)
     elif isinstance(runs, tuple):
-        total_runs = max(runs)-min(runs)
+        total_runs = max(runs) - min(runs)
     else:
         raise ValueError(f"runs should be an integer or tuple of integers")
 
@@ -325,7 +325,7 @@ def parallel_run(
                 f"Please ensure your pkl is saved in the correct folder, or generate a new pkl file."
             )
     else:
-        raise ValueError('No pickle file name provided')
+        raise ValueError("No pickle file name provided")
 
     if ccc:
 
