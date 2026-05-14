@@ -317,11 +317,14 @@ def read_all_experiments(results_folder: Path):
             # Match file naming pattern to extract seed number
             m = re.match(pattern, file)
             if m:
+                try:
                 # Read csv file with MultiIndex columns (var_level, var_name) and Time index
-                df = pd.read_csv(
-                    results_folder / folder / f"{prefix}exp{file}", header=[0, 1], index_col=0, parse_dates=True
-                )
-
+                    df = pd.read_csv(
+                        results_folder / folder / f"{prefix}exp{file}", header=[0, 1], index_col=0, parse_dates=True
+                    )
+                except Exception as e:
+                    raise ValueError(f"{e} - {folder} - {m.group(1)}")
+                    
                 # Bin Time by year into Carbon Budget Periods
                 cb_periods = pd.cut(
                     df.index.year,
@@ -346,11 +349,11 @@ def read_all_experiments(results_folder: Path):
                     [
                         [
                             READABLE_INDUSTRIES[col] if col in READABLE_INDUSTRIES else col
-                            for col in df.columns.levels["var_level"]
+                            for col in df.columns.get_level_values("var_level")
                         ],
                         [
                             READABLE_VARIABLES[col] if col in READABLE_VARIABLES else col
-                            for col in df.columns.levels["var_name"]
+                            for col in df.columns.get_level_values("var_name")
                         ],
                     ],
                     names=["var_level", "var_name"],
@@ -445,7 +448,7 @@ def run_matching(all_exps: pd.DataFrame, col_mapping: dict):
 
             # Baseline & scenario must have matching indices - Time 2014-2050
             if not baseline_df.index.equals(scenario_df.index):
-                raise ValueError("Mismatching Indices")
+                raise ValueError(f"Mismatching Indices for scenario {scenario} - run {run}")
 
             # Initialise empty dataframe with index = Time & cols = [var_level, var_name]
             result_df = pd.DataFrame(index=baseline_df.index, columns=mi_cols)
