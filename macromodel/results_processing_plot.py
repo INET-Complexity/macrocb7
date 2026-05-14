@@ -318,13 +318,13 @@ def read_all_experiments(results_folder: Path):
             m = re.match(pattern, file)
             if m:
                 try:
-                # Read csv file with MultiIndex columns (var_level, var_name) and Time index
+                    # Read csv file with MultiIndex columns (var_level, var_name) and Time index
                     df = pd.read_csv(
                         results_folder / folder / f"{prefix}exp{file}", header=[0, 1], index_col=0, parse_dates=True
                     )
                 except Exception as e:
                     raise ValueError(f"{e} - {folder} - {m.group(1)}")
-                    
+
                 # Bin Time by year into Carbon Budget Periods
                 cb_periods = pd.cut(
                     df.index.year,
