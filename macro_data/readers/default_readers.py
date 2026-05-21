@@ -202,32 +202,32 @@ class DataReaders:
 
     @classmethod
     def from_raw_data(
-        cls,
-        raw_data_path: Path | str,
-        country_names: list[Country | Region],
-        simulation_year: int,
-        scale_dict: dict[Country, int],
-        industries: list[str],
-        aggregate_industries: bool = True,
-        imputed_rent_year: int = 2017,
-        exog_data_range: Tuple[int, int] = (2010, 2018),
-        prune_date: Optional[date] = None,
-        force_single_hfcs_survey: bool = False,
-        single_icio_survey: bool = False,
-        proxy_country_dict: dict[Country, Country] = None,
-        use_disagg_can_2014_reader: bool = False,
-        use_provincial_can_reader: bool = False,
-        regions_dict: dict[Country, list[Region]] = None,
+            cls,
+            raw_data_path: Path | str,
+            country_list: list[Country | Region],
+            simulation_year: int,
+            scale_dict: dict[Country, int],
+            industries: list[str],
+            aggregate_industries: bool = True,
+            imputed_rent_year: int = 2017,
+            exog_data_range: Tuple[int, int] = (2010, 2018),
+            prune_date: Optional[date] = None,
+            force_single_hfcs_survey: bool = False,
+            single_icio_survey: bool = False,
+            proxy_country_dict: dict[Country, Country] = None,
+            use_disagg_can_2014_reader: bool = False,
+            use_provincial_can_reader: bool = False,
+            regions_dict: dict[Country, list[Region]] = None,
     ):
         if regions_dict:
             all_regions = [region for regions in regions_dict.values() for region in regions]
-            country_names = list(set(country_names) - set(all_regions))
+            country_list = list(set(country_list) - set(all_regions))
 
         if proxy_country_dict is None:
-            proxy_country_dict = {country: country for country in country_names}
+            proxy_country_dict = {country: country for country in country_list}
 
         raw_data_path = Path(raw_data_path)
-        short_names = {country_name: country_name.to_two_letter_code() for country_name in country_names}
+        short_names = {country_name: country_name.to_two_letter_code() for country_name in country_list}
 
         if single_icio_survey:
             all_years = [simulation_year]
@@ -243,25 +243,25 @@ class DataReaders:
 
         eurostat = EuroStatReader(path=datapaths.eurostat_path, country_code_path=datapaths.country_codes_path)
 
-        eu_only = [country for country in country_names if country.is_eu_country]
+        eu_only = [country for country in country_list if country.is_eu_country]
         proxy_eu = list(proxy_country_dict.values())
 
         eu_only = list(set(eu_only).union(set(proxy_eu)))
 
-        microdata_only = [country for country in country_names if country.has_microdata]
+        microdata_only = [country for country in country_list if country.has_microdata]
         proxy_microdata = list(proxy_country_dict.values())
         microdata_only = list(set(microdata_only).union(set(proxy_microdata)))
 
         def get_investment_year(year: int, country_names_: Optional[list[Country | Region]] = None):
             if country_names_ is None:
-                country_names_ = country_names
+                country_names_ = country_list
             return get_investment_fractions(country_names_, eurostat, proxy_country_dict, year)
 
         icio = {
             year: ICIOReader.agg_from_csv(
                 path=datapaths.icio_paths[year],
                 pivot_path=datapaths.icio_pivot_paths[year],
-                considered_countries=country_names,
+                considered_countries=country_list,
                 industries=industries,
                 year=year,
                 exchange_rates=exchange_rates,
@@ -274,7 +274,7 @@ class DataReaders:
         }
 
         total_output = {}
-        for country in country_names:
+        for country in country_list:
             total_output[country] = icio[simulation_year].get_total_output(country).sum()
 
         eurostat = EuroStatReader(
@@ -285,7 +285,7 @@ class DataReaders:
         # explicit proxy override always wins, otherwise fall back to the country
         # itself. This ensures, for example, that GBR→FRA loads HFCS under the FRA
         # key rather than GBR.
-        proxified = [proxy_country_dict.get(country, country) for country in country_names]
+        proxified = [proxy_country_dict.get(country, country) for country in country_list]
 
         hfcs = {
             proxy_country: HFCSReader.from_csv(
@@ -296,15 +296,17 @@ class DataReaders:
                 exchange_rates=exchange_rates,
                 num_surveys=1 if force_single_hfcs_survey else 5,
             )
-            for country_name, proxy_country in zip(country_names, proxified)
+            for country_name, proxy_country in zip(country_list, proxified)
         }
 
         # Load WAS only when GBR is present without an explicit proxy override —
         # when a proxy is set the dispatch in DataWrapper will route GBR through
         # the HFCS proxy path and WAS will be unused.
         was = {}
-        for country_name in country_names:
-            if country_name != "GBR":
+        for country_name in country_list:
+            two_letter_code = country_name.to_two_letter_code()
+            country_code = country_name.convert_two_letter_to_three(two_letter_code)
+            if country_code != "GBR":
                 continue
             if proxy_country_dict.get(country_name) not in (None, country_name):
                 continue
@@ -320,7 +322,7 @@ class DataReaders:
 
         if use_disagg_can_2014_reader:
             # check that only Canada is in the country names
-            if country_names != [Country("CAN")]:
+            if country_list != [Country("CAN")]:
                 raise ValueError("Only Canada is supported for this reader.")
 
             if simulation_year != 2014:
@@ -341,7 +343,7 @@ class DataReaders:
 
         if use_provincial_can_reader:
             # check that Canada is in the country names
-            if Country("CAN") not in country_names:
+            if Country("CAN") not in country_list:
                 raise ValueError("Canada must be in the country names for this reader.")
             if not regions_dict:
                 raise ValueError("Must provide regional disaggregation dictionary.")
@@ -356,7 +358,7 @@ class DataReaders:
             for key, value in regions_dict.items():
                 all_provinces.extend(value)
 
-            countries_set = set(all_provinces).union(set(country_names)) - set(regions_dict.keys())
+            countries_set = set(all_provinces).union(set(country_list)) - set(regions_dict.keys())
             # countries_set = countries_set.union(Country("ROW"))
 
             countries_and_regions = list(countries_set)
@@ -394,7 +396,7 @@ class DataReaders:
             for large_country, regions in regions_dict.items():
                 for region in regions:
                     icio[simulation_year].imputed_rents[region] = (
-                        icio[simulation_year].imputed_rents[large_country] * renorm_output[region]
+                            icio[simulation_year].imputed_rents[large_country] * renorm_output[region]
                     )
                 del icio[simulation_year].imputed_rents[large_country]
 
@@ -407,13 +409,13 @@ class DataReaders:
         if countries_and_regions is None:
             value_added_dict = {
                 country_name: icio[simulation_year].get_value_added_series(country_name)
-                * icio[simulation_year].yearly_factor
-                for country_name in country_names
+                              * icio[simulation_year].yearly_factor
+                for country_name in country_list
             }
         else:
             value_added_dict = {
                 country_name: icio[simulation_year].get_value_added_series(country_name)
-                * icio[simulation_year].yearly_factor
+                              * icio[simulation_year].yearly_factor
                 for country_name in countries_and_regions
             }
             for key, value in regions_dict.items():
@@ -423,7 +425,7 @@ class DataReaders:
             year=simulation_year,
             industries=industries,
             exchange_rates=exchange_rates,
-            country_names=country_names,
+            country_names=country_list,
             value_added_dict=value_added_dict,
             aggregation_type="Aggregate" if aggregate_industries else "All",
             proxy_country_dict=proxy_country_dict,
@@ -435,21 +437,21 @@ class DataReaders:
         reconcile_value_added(
             icio_reader=icio[simulation_year],
             sea_reader=structural_data,
-            country_names=country_names,
+            country_names=country_list,
             regions_dict=regions_dict,
         )
 
         add_investment_matrix_to_icio(
             icio_reader=icio[simulation_year],
             sea_reader=structural_data,
-            country_names=country_names,
+            country_names=country_list,
             regions_dict=regions_dict,
         )
 
         match_iot_with_sea(
             icio_reader=icio[simulation_year],
             sea_reader=structural_data,
-            country_names=country_names,
+            country_names=country_list,
             regions_dict=regions_dict,
         )
 
@@ -468,7 +470,7 @@ class DataReaders:
 
         ecb_reader = ECBReader(path=datapaths.ecb_path)
 
-        all_countries = list(set(country_names).union(set(proxy_country_dict.values())))
+        all_countries = list(set(country_list).union(set(proxy_country_dict.values())))
 
         compustat_firms = CompustatFirmsReader.from_raw_data(
             year=simulation_year,
@@ -516,11 +518,11 @@ class DataReaders:
 
     @classmethod
     def get_investment_fractions(
-        cls,
-        country_names: list[Country],
-        eurostat: EuroStatReader,
-        proxy_country_dict: dict[Country, Country],
-        year: int,
+            cls,
+            country_names: list[Country],
+            eurostat: EuroStatReader,
+            proxy_country_dict: dict[Country, Country],
+            year: int,
     ) -> dict[Country, dict[str, float]]:
         """Calculate investment fractions for each country.
 
@@ -575,7 +577,7 @@ class DataReaders:
             return None
 
     def get_benefits_inflation_data(
-        self, country_name: Country, year_min: int, year_max: int, exogenous_data: dict[str, Any]
+            self, country_name: Country, year_min: int, year_max: int, exogenous_data: dict[str, Any]
     ) -> pd.DataFrame:
         """Calculate benefits and inflation data for a country.
 
@@ -689,9 +691,9 @@ class DataReaders:
             float: Total export taxes
         """
         return (
-            self.world_bank.get_lcu_exports(country, year)
-            * self.exchange_rates.from_usd_to_lcu(country, year)
-            / self.icio[year].get_exports(country).sum()
+                self.world_bank.get_lcu_exports(country, year)
+                * self.exchange_rates.from_usd_to_lcu(country, year)
+                / self.icio[year].get_exports(country).sum()
         )
 
     def get_national_accounts_growth(self, country: Country) -> pd.DataFrame:
