@@ -69,7 +69,7 @@ package-data = {"*" = ["*.yaml"]}
 
 [tool.setuptools.packages.find]
 where = ["."]
-include = ["macro_data*", "macromodel*", "macrocalib*"]
+include = ["macro_data*", "macromodel*", "macrocalib*", "dashboards*"]
 
 [tool.black]
 line-length = 120

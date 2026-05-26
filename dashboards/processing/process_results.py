@@ -92,6 +92,43 @@ READABLE_VARIABLES = {
     "C27_to_D_sales_LCU": "C27 to D Sales",
 }
 
+VAR_INFO = {
+    # name: (relative_function, prefix, suffix)
+    "GDP": ("% change", "£", "B"),
+    "Unemployment Rate": ("difference", "", "%"),  # Only Absolute difference
+    "Imports": ("% change", "£", "B"),
+    "Exports": ("% change", "£", "B"),
+    "CPI": ("% change", "", "%"),
+    "Sales": ("% change", "£", "B"),
+    "Production": ("% change", "£", "B"),
+    "Wages": ("% change", "£", "B"),
+    "Profits": ("% change", "£", "B"),
+    "Capital Bought": ("% change", "£", "B"),
+    "Household Consumption": ("% change", "£", "B"),
+    "Gross Output": ("% change", "£", "B"),
+    "Government Debt": ("% change", "£", "B"),
+    "Government Revenue": ("% change", "£", "B"),
+    "Government Deficit": ("% change", "£", "B"),
+    "Household Income": ("% change", "£", "B"),
+    "Household Investment": ("% change", "£", "B"),
+    "Household Debt Total": ("% change", "£", "B"),
+    "Household Wealth Total": ("% change", "£", "B"),
+    "Household Real Assets": ("% change", "£", "B"),
+    "Household Savings": ("% change", "£", "B"),
+    "Industry Capital expenditure": ("% change", "£", "M"),
+    "Industry Demand": ("% change", "£", "B"),
+    "Industry Production": ("% change", "£", "B"),
+    "Industry Sales": ("% change", "£", "B"),
+    "Average Industry Price": ("% change", "£", ""),
+    "Industry Price Inflation": ("% change", "", "%"),
+    "Household Industry Consumption": ("% change", "£", "B"),
+    "C27 to D Sales": ("% change", "£", "M"),
+    "Wage Ratio": ("% change", "", "%"),
+    "Profit Ratio": ("% change", "", "%"),
+    "Real GDP": ("% change", "£", "B"),
+    "Debt to GDP": ("difference", "", "%"),
+}
+
 
 def read_all_experiments(raw_results_folder: Path, preprocessed_df: pd.DataFrame | None = None):
     """
@@ -292,7 +329,7 @@ def run_matching(all_exps: pd.DataFrame, col_mapping: dict, preprocessed_df: pd.
 
 
 def process_results(
-    results_path: Path,
+    results_folder: str,
     col_mapping: dict = None,
     save_processed_csvs: bool = True,
 ):
@@ -309,6 +346,9 @@ def process_results(
             rel_df (pd.DataFrame): df of all runs for all scenarios (exc. Baseline) relative to Baseline
 
     """
+    
+    results_path = Path(results_folder).resolve()
+
     abs_csv = results_path / "processed_results" / "raw_all_exps.csv"
     rel_csv = results_path / "processed_results" / "relative_scenario_exps.csv"
 
