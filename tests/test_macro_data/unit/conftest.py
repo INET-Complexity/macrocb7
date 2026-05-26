@@ -57,7 +57,7 @@ def readers(data_path):
     france = Country("FRA")
     readers = DataReaders.from_raw_data(
         raw_data_path=data_path,
-        country_names=[Country("FRA")],
+        country_list=[Country("FRA")],
         simulation_year=2014,
         # need to put in Afghanistan because that is used in tests...
         scale_dict={france: 100000, "AFG": 100000},
@@ -74,7 +74,7 @@ def readers_with_was(data_path):
     gbr = Country("GBR")
     readers = DataReaders.from_raw_data(
         raw_data_path=data_path,
-        country_names=[Country("FRA"), Country("GBR")],
+        country_list=[Country("FRA"), Country("GBR")],
         simulation_year=2014,
         scale_dict={france: 100000, gbr: 100000, "AFG": 100000},
         industries=AGGREGATED_INDUSTRIES,
@@ -90,7 +90,7 @@ def readers_disagg_can(data_path):
     france = Country("FRA")
     reader = DataReaders.from_raw_data(
         raw_data_path=data_path,
-        country_names=[Country("CAN")],
+        country_list=[Country("CAN")],
         simulation_year=2014,
         scale_dict={canada: 100000},
         industries=ALL_INDUSTRIES,
@@ -128,7 +128,7 @@ def readers_provincial_can(data_path):
 
     reader = DataReaders.from_raw_data(
         raw_data_path=data_path,
-        country_names=[Country("CAN")],
+        country_list=[Country("CAN")],
         simulation_year=2014,
         scale_dict={canada: 100000},
         industries=ALL_INDUSTRIES,
@@ -148,7 +148,7 @@ def all_readers(data_path):
     france = Country("FRA")
     all_readers = DataReaders.from_raw_data(
         raw_data_path=data_path,
-        country_names=[Country("FRA")],
+        country_list=[Country("FRA")],
         simulation_year=2014,
         scale_dict={france: 100000},
         industries=ALL_INDUSTRIES,
@@ -164,7 +164,7 @@ def all_industries_readers(data_path):
     france = Country("FRA")
     all_industries_readers = DataReaders.from_raw_data(
         raw_data_path=data_path,
-        country_names=[Country("FRA")],
+        country_list=[Country("FRA")],
         simulation_year=2014,
         scale_dict={france: 100000},
         industries=ALL_INDUSTRIES,
@@ -180,7 +180,7 @@ def gen_multic_readers(data_path):
     france = Country("FRA")
     multic_readers = DataReaders.from_raw_data(
         raw_data_path=data_path,
-        country_names=[Country("FRA"), Country("USA"), Country("CAN")],
+        country_list=[Country("FRA"), Country("USA"), Country("CAN")],
         simulation_year=2014,
         # need to put in Afghanistan because that is used in tests...
         scale_dict={france: 100000, "AFG": 100000},
@@ -217,7 +217,7 @@ def gen_multic_readers_with_was(data_path):
     gbr = Country("GBR")
     multic_readers = DataReaders.from_raw_data(
         raw_data_path=data_path,
-        country_names=[Country("FRA"), Country("USA"), Country("CAN"), Country("GBR")],
+        country_list=[Country("FRA"), Country("USA"), Country("CAN"), Country("GBR")],
         simulation_year=2014,
         scale_dict={france: 100000, gbr: 100000, "AFG": 100000},
         industries=[

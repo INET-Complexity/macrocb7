@@ -84,7 +84,7 @@ def build_synthetic_was_population_for_tests(
     try:
         readers = DataReaders.from_raw_data(
             raw_data_path=raw_data_path,
-            country_names=[Country.UNITED_KINGDOM],
+            country_list=[Country.UNITED_KINGDOM],
             simulation_year=year,
             scale_dict={Country.UNITED_KINGDOM: scale},
             industries=AGGREGATED_INDUSTRIES,
