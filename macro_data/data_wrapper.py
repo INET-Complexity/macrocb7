@@ -199,7 +199,7 @@ class DataWrapper:
 
         readers = DataReaders.from_raw_data(
             raw_data_path=raw_data_path,
-            country_names=country_names,
+            country_list=country_names,
             industries=industries,
             simulation_year=year,
             scale_dict=scale_dict,
