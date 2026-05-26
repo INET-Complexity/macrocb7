@@ -184,6 +184,7 @@ def default_data_configuration(
     scale: dict[str | Country, int] | int = 10_000,
     seed: Optional[int] = None,
     use_disagg_can_2014_reader: bool = False,
+    time_unit: int = 3,
 ) -> DataConfiguration:
     """
     Create a complete data configuration with sensible defaults for model initialization.
@@ -262,7 +263,7 @@ def default_data_configuration(
     country_configurations = create_country_configurations(countries, scale, proxy_country_dict)
     return DataConfiguration(
         year=year,
-        time_unit=1,
+        time_unit=time_unit,
         country_configs=country_configurations,
         aggregate_industries=aggregate_industries,
         seed=seed,
