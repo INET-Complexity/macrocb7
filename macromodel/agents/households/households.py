@@ -365,15 +365,11 @@ class Households(Agent):
         Returns:
             np.ndarray: Employment income by household
         """
-        n_households = int(self.ts.current("n_households"))
-        corr_households = np.asarray(corr_households, dtype=int)
-        individual_income = np.asarray(individual_income, dtype=float)
-        valid = (corr_households >= 0) & (corr_households < n_households)
         return np.bincount(
-            corr_households[valid],
-            weights=individual_income[valid],
-            minlength=n_households,
-        )[:n_households]
+            corr_households,
+            weights=individual_income,
+            minlength=self.ts.current("n_households"),
+        )
 
     def compute_expected_social_transfer_income(
         self,

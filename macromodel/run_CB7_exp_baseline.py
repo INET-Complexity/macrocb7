@@ -60,7 +60,7 @@ if __name__ == "__main__":
     for exp in original_experiments:
         parallel_run(
             runs=1,
-            t_max=20,  # 2014 Q1 - 2050 Q4
+            t_max=10,  # 2014 Q1 - 2050 Q4
             results_path=results_folder,
             data_path=data_path,
             pkl_name=pkl_name,
