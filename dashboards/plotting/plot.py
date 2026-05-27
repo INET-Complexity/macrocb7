@@ -13,10 +13,56 @@ rel_df = rel_df.astype("float32")
 
 
 plot_lines(
-    plot_path = Path("dev/results/plots").resolve(),
+    plot_path = Path("dev/results/plots/cb7_headline.png").resolve(),
+    title = ("Headline Figures for full CB7 scenarios - with & without Subsidies"
+             r"\n(relative to Baseline)"),
     data=rel_df,
     filter_dims = {"Scenario": ["All - Unsubsidised", "All - Firms & Households Subsidised"],
                    "var_level":"Global",
                    "var_name":["GDP","Unemployment Rate", "CPI", "Household Income"]},
     aesthetic_dims = {"hue":"Scenario","style":"Scenario","col":"var_name"},
 )
+
+plot_lines(
+    plot_path = Path("dev/results/plots/gdp_mechanisms_sub.png").resolve(),
+    title = r"GDP breakdown by individual mechanisms\n(relative to Basline)",
+    data=rel_df,
+    filter_dims = {"Scenario": ["Firms CAPEX - Subsidised", "Firms Energy",
+                                "Households CAPEX - Subsidised", "Households Energy"],
+                   "var_level":"Global",
+                   "var_name":"GDP"},
+    aesthetic_dims = {"hue":"Scenario","style":"Scenario"},
+)
+
+plot_lines(
+    plot_path = Path("dev/results/plots/gdp_mechanisms_unsub.png").resolve(),
+    title = r"GDP breakdown by individual mechanisms\n(relative to Basline)",
+    data=rel_df,
+    filter_dims = {"Scenario": ["Firms CAPEX - Unsubsidised", "Firms Energy",
+                                "Households CAPEX - Unsubsidised", "Households Energy"],
+                   "var_level":"Global",
+                   "var_name":"GDP"},
+    aesthetic_dims = {"hue":"Scenario","style":"Scenario"},
+)
+
+plot_lines(
+    plot_path = Path("dev/results/plots/gdp_go_imp.png").resolve(),
+    title = r"Macro Variable for full CB7 scenario (no subsidy)\n(relative to Baseline)",
+    data=rel_df,
+    filter_dims = {"Scenario": "All - Unsubsidised",
+                   "var_level":"Global",
+                   "var_name":["GDP","Gross Output", "Imports"]},
+    aesthetic_dims = {"hue":"Scenario","style":"Scenario","col":"var_name"},
+)
+
+
+
+# ['Firms CAPEX - Subsidised', 'Households Energy & CAPEX - Subsidised',
+#        'Firms Energy & CAPEX - Subsidised',
+#        'Households Energy & CAPEX - Unsubsidised', 'Households Energy',
+#        'Firms CAPEX - Unsubsidised', 'Firms & Households CAPEX - Subsidised',
+#        'Households CAPEX - Unsubsidised', 'All - Firms Subsidised',
+#        'Firms Energy & CAPEX - Unsubsidised', 'Firms & Households Energy',
+#        'All - Firms & Households Subsidised', 'Households CAPEX - Subsidised',
+#        'Firms & Households CAPEX - Unsubsidised', 'Firms Energy',
+#        'All - Households Subsidised', 'All - Unsubsidised']
