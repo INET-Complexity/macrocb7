@@ -159,7 +159,7 @@ def filter_data(
 
     if isinstance(var_level, list) and isinstance(var_name, list):
         data = data.melt(
-            var_name = ["Industry", "Variable"],
+            var_name = ["Industry", "var_name"],
             ignore_index=False,
         )
     elif isinstance(var_level, list):
@@ -170,7 +170,7 @@ def filter_data(
         )
     elif isinstance(var_name, list):
         data = data.melt(
-            var_name = "Variable",
+            var_name = "var_name",
             ignore_index=False,
             col_level=1
         )
@@ -179,20 +179,6 @@ def filter_data(
     
     return data.reset_index().drop("Seed", axis=1)
     
-def add_shock_line(x, **kwargs):
-    ax = plt.gca()
-    ax.axvline(x=dt.datetime(2025, 1, 1), linestyle="--", color="grey")
-    ax.text(
-        dt.datetime(2025, 1, 1),
-        0.97,
-        " CCC shock start",
-        color="grey",
-        rotation=0,
-        va="top",
-        ha="left",
-        transform=ax.get_xaxis_transform(),
-    )
-
 def plot_lines(
     plot_path: Path,
     data: pd.DataFrame,
@@ -223,7 +209,7 @@ def plot_lines(
 
         else:
             data["value"] = data.apply(
-                lambda row: row["value"] * scales[row["Variable"]],
+                lambda row: row["value"] * scales[row["var_name"]],
                 axis=1
             )
             ylabel = ylabels
@@ -240,7 +226,7 @@ def plot_lines(
         hue_dim = aesthetic_dims["hue"]
         hue_order = filter_dims[hue_dim]
         aesthetic_dims["hue_order"] = hue_order
-        aesthetic_dims["palette"] = sns.palette(get_colours(hue_order, hue_dim))
+        aesthetic_dims["palette"] = sns.color_palette(get_colours(hue_order, hue_dim))
     if "style" in aesthetic_dims:
         style_dim = aesthetic_dims["style"]
         style_order = filter_dims[style_dim]
@@ -260,32 +246,69 @@ def plot_lines(
         kind="line",
         **aesthetic_dims,
         **plotting_vars,
-        legend=False
+        legend=False,
+        height=3,
+        aspect=3,
+        # facet_kws={"sharey":False},
     )
 
     # Add Shock start line
-    g.map(add_shock_line, "x")
+    for ax in g.axes.flat:
+        ax.axvline(x=dt.datetime(2025, 1, 1), linestyle="--", color="grey")
+        ax.text(
+            dt.datetime(2025, 1, 1),
+            0.97,
+            " CCC shock start",
+            color="grey",
+            va="top",
+            ha="left",
+            transform=ax.get_xaxis_transform(),
+        )
 
     # Add y axis label(s)
     if isinstance(ylabel, str):
         g.set(ylabel=ylabel)
-    elif isinstance(ylabel, dict) and (aesthetic_dims["col"]=="Variable"):
+    elif isinstance(ylabel, dict) and (aesthetic_dims["col"]=="var_name"):
         for var, ax in g.axes_dict.items():
             ax.set_ylabel(ylabel[var])
 
     # Add legend
-    if aesthetic_dims["hue"] == aesthetic_dims["style"]:
+    if ("hue" in aesthetic_dims) and ("style" in aesthetic_dims):
+        if aesthetic_dims["hue"] == aesthetic_dims["style"]:
+            legend_list = [
+                mlines.Line2D(
+                    [0],[0],
+                    label = aesthetic_dims["hue_order"][i],
+                    color = aesthetic_dims["palette"][i],
+                    linestyle = aesthetic_dims["dashes"][i]
+                )
+                for i in range(len(aesthetic_dims["hue_order"]))
+            ]
+            g.figure.legend(handles = legend_list, loc = "outside right center")
+        else:
+            colour_list = [
+                mlines.Line2D(
+                    [0],[0],
+                    label = aesthetic_dims["hue_order"][i],
+                    color = aesthetic_dims["palette"][i],
+                    linestyle = "-"
+                )
+                for i in range(len(aesthetic_dims["hue_order"]))
+            ]
+            style_list = [
+                mlines.Line2D(
+                    [0],[0],
+                    label = aesthetic_dims["style_order"][i],
+                    color = "black",
+                    linestyle = aesthetic_dims["dashes"][i]
+                )
+                for i in range(len(aesthetic_dims["style_order"]))
+            ]
+            legend_list = colour_list + style_list
+
+            g.figure.legend(handles = legend_list, loc = "outside right center")
+    elif "hue" in aesthetic_dims:
         legend_list = [
-            mlines.Line2D(
-                [0],[0],
-                label = aesthetic_dims["hue_order"][i],
-                color = aesthetic_dims["palette"][i],
-                linestyle = aesthetic_dims["dashes"][i]
-            )
-            for i in range(len(aesthetic_dims["hue_order"]))
-        ]
-    else:
-        colour_list = [
             mlines.Line2D(
                 [0],[0],
                 label = aesthetic_dims["hue_order"][i],
@@ -294,7 +317,9 @@ def plot_lines(
             )
             for i in range(len(aesthetic_dims["hue_order"]))
         ]
-        style_list = [
+        g.figure.legend(handles = legend_list, loc = "outside right center")
+    elif "style" in aesthetic_dims:
+        legend_list = [
             mlines.Line2D(
                 [0],[0],
                 label = aesthetic_dims["style_order"][i],
@@ -303,9 +328,8 @@ def plot_lines(
             )
             for i in range(len(aesthetic_dims["style_order"]))
         ]
-        legend_list = colour_list + style_list
+        g.figure.legend(handles = legend_list, loc = "outside right center")
 
-        g.legend(handles = legend_list)
 
     g.savefig(plot_path)
     
