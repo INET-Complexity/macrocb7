@@ -130,7 +130,7 @@ VAR_INFO = {
 }
 
 
-def read_all_experiments(raw_results_folder: Path, preprocessed_df: pd.DataFrame | None = None):
+def read_all_experiments(raw_results_folder: Path, abs_csv: Path):
     """
     Read all csv files in nested results folder.
 
@@ -141,18 +141,40 @@ def read_all_experiments(raw_results_folder: Path, preprocessed_df: pd.DataFrame
             all_exps (pd.DataFrame): Combined df with MultiIndex: (Scenario, Seed, Carbon Budget Period, Time)
 
     """
-
     dfs = []
 
-    if preprocessed_df is not None:
-        dfs.append(preprocessed_df)
+    if abs_csv.exists():
+        print(f'Existing processed data found, loading data ...', flush=True)
+        start_time = dt.datetime.now()
+
+        preprocessed_df = (
+            pd.read_csv(
+                abs_csv,
+                header=[0, 1],
+                index_col=[0, 1, 2, 3],
+                parse_dates=[3],
+            )
+            .apply(pd.to_numeric, errors="coerce")
+            .astype(float)
+        )
+        end_time = dt.datetime.now()
+
+        print(f'Absolute dataframe loaded in {end_time-start_time}', flush=True)
+        
         preprocessed_scenarios = list(preprocessed_df.index.unique(level='Scenario'))
+
+        dfs.append(preprocessed_df)
     else:
         preprocessed_scenarios = []
+        
+    start_time = dt.datetime.now()
 
     sceanrios_to_process = [s for s in os.listdir(raw_results_folder)
                             if s in READABLE_SCENARIOS and
                             READABLE_SCENARIOS[s] not in preprocessed_scenarios]
+
+    if len(scenarios_to_process)==0:
+        return preprocessed_df.apply(pd.to_numeric, errors="coerce").astype("float32")
 
     for folder in sceanrios_to_process:
         # File naming pattern with seed number
@@ -225,20 +247,30 @@ def read_all_experiments(raw_results_folder: Path, preprocessed_df: pd.DataFrame
                 if ("Global", "Debt to GDP") not in df.columns:
                     # Calculate debt:GDP
                     df.loc[:, ("Global", "Debt to GDP")] = df[("Global", "Government Debt")] / df[("Global", "GDP")]
+                
+                df = df.apply(pd.to_numeric, errors="coerce")
+                df = df.astype("float32")
 
-                # Add processed df to list of all dataframes
-                dfs.append(df.apply(pd.to_numeric, errors="coerce").astype(float))
-
-    # Combine all dataframes read from files, using only common columns
+                dfs.append(df)
+    
     all_exps = pd.concat(dfs, join="inner")
 
     # Sort df & correct typing
     all_exps.sort_index(inplace=True)
 
+    
+    end_time = dt.datetime.now()
+    print(f"Created absolute df in {end_time-start_time}", flush=True)
+
+    start_time = dt.datetime.now()
+    all_exps.to_csv(abs_csv)
+    end_time = dt.datetime.now()
+    print(f"Saved absolute df in {end_time-start_time}", flush=True)
+
     return all_exps
 
 
-def run_matching(all_exps: pd.DataFrame, col_mapping: dict, preprocessed_df: pd.DataFrame | None = None):
+def run_matching(all_exps: pd.DataFrame, rel_csv: Path, col_mapping: dict):
     """
     Matches Scenario data to Baseline data by seed number for each sceanrio.
 
@@ -253,7 +285,7 @@ def run_matching(all_exps: pd.DataFrame, col_mapping: dict, preprocessed_df: pd.
         Returns:
             (pd.DataFrame): combined df with MultiIndex (Scenario, Seed, Carbon Budget Period, Time) with all Scenarios (excluding Scenario==Baseline) relative to Baseline
     """
-
+    
     # Extract scenario names from df
     scenarios = set(all_exps.index.unique(level="Scenario"))
 
@@ -261,17 +293,41 @@ def run_matching(all_exps: pd.DataFrame, col_mapping: dict, preprocessed_df: pd.
         raise ValueError(
             "No Basline Scenario found. In order to calculate relative change, please ensure there are results for Baseline scenario."
         )
-
+    
     # Initialise empty list of relative dfs
     dfs = []
 
-    if preprocessed_df is not None:
-        dfs.append(preprocessed_df)
+    if rel_csv.exists():
+        print(f'Existing processed data found, loading data ...', flush=True)
+        start_time = dt.datetime.now()
+
+        preprocessed_df = (
+            pd.read_csv(
+                rel_csv,
+                header=[0, 1],
+                index_col=[0, 1, 2, 3],
+                parse_dates=[3],
+            )
+            .apply(pd.to_numeric, errors="coerce")
+            .astype(float)
+        )
+        end_time = dt.datetime.now()
+
+        print(f'Relative dataframe loaded in {end_time-start_time}', flush=True)
+        
         preprocessed_scenarios = list(preprocessed_df.index.unique(level='Scenario'))
-    else: 
+
+        dfs.append(preprocessed_df)
+    else:
         preprocessed_scenarios = []
 
+    
+    start_time = dt.datetime.now()
+
     scenarios_to_process = list(scenarios - {"Baseline"} - set(preprocessed_scenarios))
+
+    if len(scenarios_to_process)==0:
+        return 
 
     # Filter columns to those of interest
     cols = [col_tuple for col_tuple in all_exps.columns if col_tuple[1] in col_mapping]
@@ -281,25 +337,18 @@ def run_matching(all_exps: pd.DataFrame, col_mapping: dict, preprocessed_df: pd.
     rate_cols = [c for c in cols if col_mapping[c[1]] == "% change"]
     abs_cols = [c for c in cols if col_mapping[c[1]] == "difference"]
 
+    # get baseline seed set
+    baseline_seeds = set(all_exps.xs("Baseline", level="Scenario").index.get_level_values("Seed").unique())
 
-    # For each run match baseline to scenario dfs
-    for run in all_exps.index.unique(level="Seed"):
+    for scenario in scenarios_to_process:
+        # get scenario seed set and match to baseline
+        scenario_seeds = set(all_exps.xs(scenario, level="Scenario").index.get_level_values("Seed").unique())
+        seeds_to_process = sorted(baseline_seeds & scenario_seeds)
 
-        # Extract data for baseline seed run
-        try:
-            baseline_df = all_exps.xs(("Baseline", run), level=("Scenario", "Seed"))[cols].copy()
-        except Exception as e:
-            print(f"Could not extract Baseline run {run}, Error message: {e}")
-            continue
-
-        for scenario in scenarios_to_process:
-
-            # Extract data for scenario seed run
-            try:
-                scenario_df = all_exps.xs((scenario, run), level=("Scenario", "Seed"))[cols].copy()
-            except Exception as e:
-                print(f"Could not extract {scenario} run {run},Error message: {e}")
-                continue
+        for run in seeds_to_process:
+            # extract baseline and scenario seed runs
+            baseline_df = all_exps.xs(("Baseline", run), level=("Scenario", "Seed"))[cols]
+            scenario_df = all_exps.xs((scenario, run), level=("Scenario", "Seed"))[cols]
 
             # Baseline & scenario must have matching indices - Time 2014-2050
             if not baseline_df.index.equals(scenario_df.index):
@@ -322,16 +371,29 @@ def run_matching(all_exps: pd.DataFrame, col_mapping: dict, preprocessed_df: pd.
             )
 
             # Add relative df for scenario, run to full list
+            result_df = result_df.astype("float32")
             dfs.append(result_df)
 
     # Combine list of dfs for all scenarios & seeds
-    return pd.concat(dfs)
+    rel_df = pd.concat(dfs)
+    
+    end_time = dt.datetime.now()
+
+    print(f"Created relative df in {end_time-start_time}", flush=True)
+
+    del all_exps
+    
+    start_time = dt.datetime.now()
+    rel_df.to_csv(rel_csv)
+    end_time = dt.datetime.now()
+
+    print(f"Saved relative df in {end_time-start_time}", flush=True)
+
 
 
 def process_results(
     results_folder: str,
     col_mapping: dict = None,
-    save_processed_csvs: bool = True,
 ):
     """
     Read all experiments into absolute dataframe, then calculate relative dataframe using seed matching to Baseline. Optionally save outputs to csv
@@ -349,81 +411,23 @@ def process_results(
     
     results_path = Path(results_folder).resolve()
 
-    abs_csv = results_path / "processed_results" / "raw_all_exps.csv"
-    rel_csv = results_path / "processed_results" / "relative_scenario_exps.csv"
-
-    if abs_csv.exists() and rel_csv.exists():
-        abs_size = os.path.getsize(abs_csv)
-        rel_size = os.path.getsize(rel_csv)
-
-        print(f'Existing processed data found, loading data ...')
-        start_time = dt.datetime.now()
-
-        abs_df = (
-            pd.read_csv(
-                abs_csv,
-                header=[0, 1],
-                index_col=[0, 1, 2, 3],
-                parse_dates=[3],
-            )
-            .apply(pd.to_numeric, errors="coerce")
-            .astype(float)
-        )
-        end_time = dt.datetime.now()
-
-        print(f'Absolute dataframe (size {abs_size}) loaded in {end_time-start_time}')
-
-        start_time = dt.datetime.now()
-        rel_df = (
-            pd.read_csv(
-                rel_csv,
-                header=[0, 1],
-                index_col=[0, 1, 2, 3],
-                parse_dates=[3],
-            )
-            .apply(pd.to_numeric, errors="coerce")
-            .astype(float)
-        )
-        end_time = dt.datetime.now()
-        print(f'Relative dataframe (size {rel_size}) loaded in {end_time-start_time}')
-
-    else:
-        abs_df = None
-        rel_df = None
-        print('No preprocessed data found, creating data ...')
-
-    # Read all results
-    start_time = dt.datetime.now()
-    absolute_exps = read_all_experiments(results_path / "raw_results", preprocessed_df=abs_df)
-    end_time = dt.datetime.now()
-    print(f'Absolute dataframe created in {end_time-start_time}')
+    print("Creating absolute Dataframe...", flush=True)
+    absolute_exps = read_all_experiments(
+        results_path / "raw_results", 
+        abs_csv=results_path / "processed_results" / "raw_all_exps.csv",
+    )
 
     # Calculate scenario results relative to baseline
     if col_mapping is None:
         col_mapping = {k: v[0] for k, v in VAR_INFO.items()}
 
-    start_time = dt.datetime.now()
-    relative_exps = run_matching(absolute_exps, col_mapping, preprocessed_df=rel_df)
-    end_time = dt.datetime.now()
-    print(f'Relative dataframe created in {end_time-start_time}')
+    rel_csv=results_path / "processed_results" / "relative_scenario_exps.csv"
 
-    if save_processed_csvs:
-        processed_results_path = results_path / "processed_results"
-        os.makedirs(processed_results_path, exist_ok=True)
+    print("Creating relative Dataframe...", flush=True)
+    rel_df = run_matching(
+        absolute_exps, 
+        rel_csv=rel_csv,
+        col_mapping=col_mapping,
+    )
 
-        # Save processed results
-        start_time = dt.datetime.now()
-        absolute_exps.to_csv(abs_csv)
-        end_time = dt.datetime.now()
-
-        abs_size = os.path.getsize(abs_csv)
-        print(f'Absolute dataframe (size {abs_size}) written to file in {end_time-start_time}')
-
-        start_time = dt.datetime.now()
-        relative_exps.to_csv(rel_csv)
-        end_time = dt.datetime.now()
-
-        rel_size = os.path.getsize(rel_csv)
-        print(f'Relative dataframe (size {rel_size}) written to file in {end_time-start_time}')
-
-    return (absolute_exps, relative_exps)
+    return 
