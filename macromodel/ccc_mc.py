@@ -10,7 +10,6 @@ from dateutil import relativedelta as rd
 from tqdm import tqdm
 
 from macro_data import DataWrapper
-from macro_data.configuration_utils import default_data_configuration
 from macromodel.configurations import CountryConfiguration, SimulationConfiguration
 from macromodel.simulation import Simulation
 from macromodel.utils import (
@@ -396,7 +395,7 @@ def parallel_run(
 
         os.makedirs(results_path, exist_ok=True)
 
-    processes = 2
+    processes = 4
 
     with multiprocessing.Pool(
         processes=processes,
