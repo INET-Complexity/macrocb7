@@ -10,12 +10,16 @@ rel_df = pd.read_csv(
 )
 rel_df = rel_df.apply(pd.to_numeric, errors="coerce")
 rel_df = rel_df.astype("float32")
+print("Loaded df")
 
-
+# Headline Figure
 plot_lines(
     plot_path = Path("dev/results/plots/cb7_headline.png").resolve(),
-    title = ("Headline Figures for full CB7 scenarios - with & without Subsidies"
-             r"\n(relative to Baseline)"),
+    title = (
+        "Headline Figures for full CB7 scenarios - with & without Subsidies"
+        "\n"
+        "(relative to Baseline)"
+    ),
     data=rel_df,
     filter_dims = {"Scenario": ["All - Unsubsidised", "All - Firms & Households Subsidised"],
                    "var_level":"Global",
@@ -23,9 +27,14 @@ plot_lines(
     aesthetic_dims = {"hue":"Scenario","style":"Scenario","col":"var_name"},
 )
 
+# Individual Mechanism
 plot_lines(
     plot_path = Path("dev/results/plots/gdp_mechanisms_sub.png").resolve(),
-    title = r"GDP breakdown by individual mechanisms\n(relative to Basline)",
+    title = (
+        "GDP breakdown by individual mechanisms"
+        "\n"
+        "(relative to Basline)"
+        ),
     data=rel_df,
     filter_dims = {"Scenario": ["Firms CAPEX - Subsidised", "Firms Energy",
                                 "Households CAPEX - Subsidised", "Households Energy"],
@@ -36,7 +45,11 @@ plot_lines(
 
 plot_lines(
     plot_path = Path("dev/results/plots/gdp_mechanisms_unsub.png").resolve(),
-    title = r"GDP breakdown by individual mechanisms\n(relative to Basline)",
+    title = (
+        "GDP breakdown by individual mechanisms"
+        "\n"
+        "(relative to Basline)"
+    ),
     data=rel_df,
     filter_dims = {"Scenario": ["Firms CAPEX - Unsubsidised", "Firms Energy",
                                 "Households CAPEX - Unsubsidised", "Households Energy"],
@@ -47,7 +60,11 @@ plot_lines(
 
 plot_lines(
     plot_path = Path("dev/results/plots/gdp_go_imp.png").resolve(),
-    title = r"Macro Variable for full CB7 scenario (no subsidy)\n(relative to Baseline)",
+    title = (
+        "Macroeconomic breakdown figures for full CB7 scenario (no subsidy)"
+        "\n"
+        "(relative to Baseline)"
+    ),
     data=rel_df,
     filter_dims = {"Scenario": "All - Unsubsidised",
                    "var_level":"Global",

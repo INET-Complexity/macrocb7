@@ -92,6 +92,7 @@ def parse_scenario(name: str, attribute: str):
             subsidised (str): if CAPEX is subsidised: Unsubsidised | Subsidised
             sub_reciever (str): who recieves subsidy: Firms | Households | Firms & Households | No-one
     """
+
     if name == "Baseline":
         colour = "darkgrey"
         style = ""
@@ -140,11 +141,11 @@ get_styles = lambda ls, dim: [parse_scenario(x, "style") for x in ls] if dim=="S
 def filter_data(
         data,
         time_unit: str = "Time",
-        Scenario: list | slice = slice(None),
-        Seed: list | slice = slice(None),
-        Time: list | slice = slice(None),
-        var_level: list | slice = slice(None),
-        var_name: list | slice = slice(None),
+        Scenario: list | str | slice = slice(None),
+        Seed: list | str | slice = slice(None),
+        Time: list | str | slice = slice(None),
+        var_level: list | str | slice = slice(None),
+        var_name: list | str | slice = slice(None),
 ):
     
     if time_unit == "Time":
@@ -181,8 +182,12 @@ def filter_data(
             ignore_index=False,
             col_level=1
         )
-    else:
+    elif isinstance(data, pd.Series):
+        data = data.to_frame("value")
+    elif data.shape[1] == 1:
         data.columns = pd.Index(["value"])
+
+    
     
     return data.reset_index().drop("Seed", axis=1)
     
@@ -200,11 +205,14 @@ def plot_lines(
     data = filter_data(data, time_unit="Time", **filter_dims)
 
     if ("Scenario" in filter_dims):
-        filter_dims["Scenario"] = ["All - Subsidised" if s=="All - Firms & Households Subsidised" else s for s in filter_dims["Scenario"]]
+        scenarios = filter_dims["Scenario"]
+        scenarios = scenarios if isinstance(scenarios, list) else [scenarios]
+        filter_dims["Scenario"] = ["All - Subsidised" if s=="All - Firms & Households Subsidised" else s for s in scenarios]
     
     # Scale data by variable(s) scale
-    if len(filter_dims["var_name"])==1:
-        scale, ylabel = var_scale_label(relative, *filter_dims["var_name"])
+    if (isinstance(filter_dims["var_name"], str) or 
+        (isinstance(filter_dims["var_name"], list) and len(filter_dims["var_name"]==1))):
+        scale, ylabel = var_scale_label(relative, filter_dims["var_name"])
         data["value"] = data["value"]*scale
 
     elif len(filter_dims["var_name"])>1:
@@ -236,21 +244,31 @@ def plot_lines(
     if "hue" in aesthetic_dims:
         hue_dim = aesthetic_dims["hue"]
         hue_order = filter_dims[hue_dim]
+        print(f"Getting colour(s) from hue_dim:{hue_dim} & hue_order:{hue_order}")
+        hue_order = hue_order if isinstance(hue_order, list) else [hue_order]
         aesthetic_dims["hue_order"] = hue_order
         aesthetic_dims["palette"] = sns.color_palette(get_colours(hue_order, hue_dim))
     if "style" in aesthetic_dims:
         style_dim = aesthetic_dims["style"]
         style_order = filter_dims[style_dim]
+        style_order = style_order if isinstance(style_order, list) else [style_order]
         aesthetic_dims["style_order"] = style_order
+        print(f"Getting style(s) from style_dim:{style_dim} & style_order:{style_order}")
         aesthetic_dims["dashes"] = get_styles(style_order, style_dim)
     if "col" in aesthetic_dims:
         col_order = filter_dims[aesthetic_dims["col"]]
+        col_order = col_order if isinstance(col_order, list) else [col_order]
         aesthetic_dims["col_order"] = col_order
         if len(col_order)%2==0:
             aesthetic_dims["col_wrap"]=2
         else:
             aesthetic_dims["col_wrap"]=1
     
+    hues = aesthetic_dims.get("hue_order", [])
+    styles = aesthetic_dims.get("style_order", [])
+    if len(hues)<=1 and len(styles)<=1:
+        plotting_vars["legend"]=False
+
     aesthetic_dims = {
         k: "Industry" if v=="var_level" else "Variable" if v=="var_name" else v 
         for k,v in aesthetic_dims.items()
@@ -262,15 +280,13 @@ def plot_lines(
         kind="line",
         **aesthetic_dims,
         **plotting_vars,
-        # legend="full",
         height=3,
-        aspect=3,
+        aspect=2.5,
         facet_kws={"sharey":False},
-    ).set_titles("{col_name}")
-    
-    g.fig.subplots_adjust(top=.8)
+    ).set_titles("{col_name}").set(xlim=(dt.datetime(2014,1,1), dt.datetime(2050,1,1)))
 
     #add overall title
+    g.fig.subplots_adjust(top=.8)
     g.fig.suptitle(title)
 
     # Add Shock start line
@@ -285,6 +301,38 @@ def plot_lines(
             ha="left",
             transform=ax.get_xaxis_transform(),
         )
+        ax.axvline(x=dt.datetime(2028, 1, 1), linestyle=":", color="grey")
+        ax.text(
+            dt.datetime(2028, 1, 1),
+            0.97,
+            " CB5",
+            color="grey",
+            va="top",
+            ha="left",
+            transform=ax.get_xaxis_transform(),
+        )
+        ax.axvline(x=dt.datetime(2033, 1, 1), linestyle=":", color="grey")
+        ax.text(
+            dt.datetime(2033, 1, 1),
+            0.97,
+            " CB6",
+            color="grey",
+            va="top",
+            ha="left",
+            transform=ax.get_xaxis_transform(),
+        )
+        ax.axvline(x=dt.datetime(2038, 1, 1), linestyle=":", color="grey")
+        ax.text(
+            dt.datetime(2038, 1, 1),
+            0.97,
+            " CB7",
+            color="grey",
+            va="top",
+            ha="left",
+            transform=ax.get_xaxis_transform(),
+        )
+        ax.axvline(x=dt.datetime(2042, 1, 1), linestyle=":", color="grey")
+        ax.axvline(x=dt.datetime(2050, 1, 1), linestyle=":", color="grey")
 
     # Add y axis label(s)
     if isinstance(ylabel, str):
@@ -292,80 +340,6 @@ def plot_lines(
     elif isinstance(ylabel, dict) and (aesthetic_dims["col"]=="var_name"):
         for var, ax in g.axes_dict.items():
             ax.set_ylabel(ylabel[var])
-
-    # # Add legend if relevant
-    # legend_list = []
-
-    # if ("hue" in aesthetic_dims) and ("style" in aesthetic_dims):
-    #     if aesthetic_dims["hue"] == aesthetic_dims["style"]:
-    #         legend_list = [
-    #             mlines.Line2D(
-    #                 [0],[0],
-    #                 label = aesthetic_dims["hue_order"][i],
-    #                 color = aesthetic_dims["palette"][i],
-    #                 linestyle = aesthetic_dims["dashes"][i],
-    #                 linewidth=2.5
-    #             )
-    #             for i in range(len(aesthetic_dims["hue_order"]))
-    #         ]
-    #     else:
-    #         colour_list = [
-    #             mlines.Line2D(
-    #                 [0],[0],
-    #                 label = aesthetic_dims["hue_order"][i],
-    #                 color = aesthetic_dims["palette"][i],
-    #                 linestyle = "-",
-    #                 linewidth=2.5
-    #             )
-    #             for i in range(len(aesthetic_dims["hue_order"]))
-    #         ]
-    #         style_list = [
-    #             mlines.Line2D(
-    #                 [0],[0],
-    #                 label = aesthetic_dims["style_order"][i],
-    #                 color = "black",
-    #                 linestyle = aesthetic_dims["dashes"][i],
-    #                 linewidth=2.5
-    #             )
-    #             for i in range(len(aesthetic_dims["style_order"]))
-    #         ]
-    #         legend_list = colour_list + style_list
-
-    # elif "hue" in aesthetic_dims:
-    #     legend_list = [
-    #         mlines.Line2D(
-    #             [0],[0],
-    #             label = aesthetic_dims["hue_order"][i],
-    #             color = aesthetic_dims["palette"][i],
-    #             linestyle = "-",
-    #             linewidth=2.5
-    #         )
-    #         for i in range(len(aesthetic_dims["hue_order"]))
-    #     ]
-        
-    # elif "style" in aesthetic_dims:
-    #     legend_list = [
-    #         mlines.Line2D(
-    #             [0],[0],
-    #             label = aesthetic_dims["style_order"][i],
-    #             color = "black",
-    #             linestyle = aesthetic_dims["dashes"][i],
-    #             linewidth=2.5
-    #         )
-    #         for i in range(len(aesthetic_dims["style_order"]))
-    #     ]
-
-    # if legend_list:
-
-    #     g.figure.legend(
-    #         handles=legend_list,
-    #         loc="center left",
-    #         bbox_to_anchor=(1.02, 0.5),
-    #         frameon=True,
-    #         handlelength=2.5,
-    #     )
-
-    #     g.figure.subplots_adjust(right=0.82)
 
     g.savefig(plot_path)
     
