@@ -83,14 +83,14 @@ READABLE_SCENARIOS = {
     "Baseline": "Baseline",
     # Full CB7 scenarios
     "CB7_firms_unsub_hh_unsub": "All - Unsubsidised",
-    "CB7_firms_sub_hh_unsub": "All - Firms Subsidised",
-    "CB7_firms_unsub_hh_sub": "All - Households Subsidised",
-    "CB7_firms_sub_hh_sub": "All - Firms & Households Subsidised",
+    # "CB7_firms_sub_hh_unsub": "All - Firms Subsidised",
+    # "CB7_firms_unsub_hh_sub": "All - Households Subsidised",
+    "CB7_firms_sub_hh_sub": "All - Subsidised",
     # Old names for full CB7 scenarios
     "CB7_firms_unsubsidised_households_unsubsidised": "All - Unsubsidised",
-    "CB7_firms_subsidised_households_unsubsidised": "All - Firms Subsidised",
-    "CB7_firms_unsubsidised_households_subsidised": "All - Households Subsidised",
-    "CB7_firms_subsidised_households_subsidised": "All - Firms & Households Subsidised",
+    # "CB7_firms_subsidised_households_unsubsidised": "All - Firms Subsidised",
+    # "CB7_firms_unsubsidised_households_subsidised": "All - Households Subsidised",
+    "CB7_firms_subsidised_households_subsidised": "All - Subsidised",
     # Individual Mechanisms
     "firms_CAPEX_sub": "Firms CAPEX - Subsidised",
     "firms_CAPEX_unsub": "Firms CAPEX - Unsubsidised",
@@ -1222,7 +1222,7 @@ def plot_comparison_bar(
     scenarios_data.columns = pd.Index(["value"])
 
     # Aggregate by CB7 period
-    cb_data = scenarios_data.groupby(level=['Seed','Carbon Budget Period']).mean()
+    cb_data = scenarios_data.groupby(level=["Scenario", 'Seed','Carbon Budget Period']).mean()
 
     # Reindex & drop differentiating 'Seed' for seaborn estimator func
     seaborn_data = cb_data.reset_index().drop("Seed", axis=1)

@@ -7,60 +7,61 @@ from pathlib import Path
 import matplotlib.lines as mlines
 import matplotlib.patches as mpatches
 import matplotlib.pyplot as plt
+import matplotlib.dates as mdates
 import numpy as np
 import pandas as pd
 import seaborn as sns
 
-sns.set_style("whitegrid")
+sns.set_style("whitegrid"
+            #   , rc={"axes.spines[:].set_visible":True}
+            )
 
 ################ Variable Meta Data and processing ################
 VAR_INFO = {
     # name: (relative_function, prefix, suffix)
-    "GDP": ("% change", "£", "B"),
-    "Unemployment Rate": ("difference", "", "%"),  # Only Absolute difference
-    "Imports": ("% change", "£", "B"),
-    "Exports": ("% change", "£", "B"),
-    "CPI": ("% change", "", "%"),
-    "Sales": ("% change", "£", "B"),
-    "Production": ("% change", "£", "B"),
-    "Wages": ("% change", "£", "B"),
-    "Profits": ("% change", "£", "B"),
-    "Capital Bought": ("% change", "£", "B"),
-    "Household Consumption": ("% change", "£", "B"),
-    "Gross Output": ("% change", "£", "B"),
-    "Government Debt": ("% change", "£", "B"),
-    "Government Revenue": ("% change", "£", "B"),
-    "Government Deficit": ("% change", "£", "B"),
-    "Household Income": ("% change", "£", "B"),
-    "Household Investment": ("% change", "£", "B"),
-    "Household Debt Total": ("% change", "£", "B"),
-    "Household Wealth Total": ("% change", "£", "B"),
-    "Household Real Assets": ("% change", "£", "B"),
-    "Household Savings": ("% change", "£", "B"),
-    "Industry Capital expenditure": ("% change", "£", "M"),
-    "Industry Demand": ("% change", "£", "B"),
-    "Industry Production": ("% change", "£", "B"),
-    "Industry Sales": ("% change", "£", "B"),
-    "Average Industry Price": ("% change", "£", ""),
-    "Industry Price Inflation": ("% change", "", "%"),
-    "Household Industry Consumption": ("% change", "£", "B"),
-    "C27 to D Sales": ("% change", "£", "M"),
-    "Wage Ratio": ("% change", "", "%"),
-    "Profit Ratio": ("% change", "", "%"),
-    "Real GDP": ("% change", "£", "B"),
-    "Debt to GDP": ("difference", "", "%"),
+    "GDP": ("% change", "£", "B", (0,7,1)),
+    "Unemployment Rate": ("difference", "", "%", (-0.005,0.006,0.001)),
+    "Imports": ("% change", "£", "B",(-8,4,1)),
+    "Exports": ("% change", "£", "B",()),
+    "CPI": ("% change", "", "%",(-1,6,1)),
+    "Sales": ("% change", "£", "B",()),
+    "Production": ("% change", "£", "B",()),
+    "Wages": ("% change", "£", "B",()),
+    "Profits": ("% change", "£", "B",()),
+    "Capital Bought": ("% change", "£", "B",()),
+    "Household Consumption": ("% change", "£", "B",(-1,6,1)),
+    "Gross Output": ("% change", "£", "B", (-2,6,1)),
+    "Government Debt": ("% change", "£", "B",()),
+    "Government Revenue": ("% change", "£", "B",()),
+    "Government Deficit": ("% change", "£", "B",()),
+    "Household Income": ("% change", "£", "B",(-1,6,1)),
+    "Household Investment": ("% change", "£", "B",()),
+    "Household Debt Total": ("% change", "£", "B",()),
+    "Household Wealth Total": ("% change", "£", "B",()),
+    "Household Real Assets": ("% change", "£", "B",()),
+    "Household Savings": ("% change", "£", "B",()),
+    "Industry Capital expenditure": ("% change", "£", "M",()),
+    "Industry Demand": ("% change", "£", "B",()),
+    "Industry Production": ("% change", "£", "B",()),
+    "Industry Sales": ("% change", "£", "B",()),
+    "Average Industry Price": ("% change", "£", "",()),
+    "Industry Price Inflation": ("% change", "", "%",()),
+    "Household Industry Consumption": ("% change", "£", "B",()),
+    "C27 to D Sales": ("% change", "£", "M",()),
+    "Wage Ratio": ("% change", "", "%",()),
+    "Profit Ratio": ("% change", "", "%",()),
+    "Real GDP": ("% change", "£", "B", (-1,6,1)),
+    "Debt to GDP": ("difference", "", "%",()),
 }
 
-def var_scale_label(relative, variable):
-    rel_eq, unit, scale = VAR_INFO.get(variable, ("", "", ""))
+def var_scale(relative, variable):
+    rel_eq, _, scale, _ = VAR_INFO.get(variable, ("", "", "",""))
 
     if relative and (rel_eq=='% change'):
-        ylabel = f"{rel_eq} from Baseline"
-        return 1, ylabel
+        return 1
     else:
-        ylabel = f"{rel_eq} from Baseline ({unit}{scale})" if relative else f"({unit}{scale})"
         scale_factor = 1e-9 if scale=='B' else 1e-6 if scale=='M' else 1
-        return scale_factor, ylabel
+        return scale_factor
 
 ################ Chart Style by attributes ################
 unsub_colour = {  #
@@ -75,7 +76,10 @@ sub_colour = {
 energy_colours = {
     "Electricity": "green",
     "Petroleum": "blue",
-    "Coal & Gas": "black"
+    "Coal & Gas": "black",
+    "Unshocked": "yellow",
+    "Shocked":"green",
+    "Coal & Gas & Mining Support":"black"
 }
 mechanism_texture = {"CAPEX": "//", "Energy": "\\\\", "Energy & CAPEX": "xx"}
 mechanism_linestyle = {"CAPEX": (5,5), "Energy": (1,1), "Energy & CAPEX": ""}
@@ -132,7 +136,7 @@ def parse_scenario(name: str, attribute: str):
     else: 
         return texture
 
-get_colours = lambda ls, dim: [energy_colours[x] for x in ls] if dim=="var_label" else [parse_scenario(x, "colour") for x in ls] if dim=="Scenario" else []
+get_colours = lambda ls, dim: [energy_colours[x] for x in ls] if dim=="var_level" else [parse_scenario(x, "colour") for x in ls] if dim=="Scenario" else []
 
 
 get_styles = lambda ls, dim: [parse_scenario(x, "style") for x in ls] if dim=="Scenario" else []
@@ -189,20 +193,21 @@ def filter_data(
 
     
     
-    return data.reset_index().drop("Seed", axis=1)
+    return data.reset_index()
     
 def plot_lines(
-    plot_path: Path,
-    title: str,
-    data: pd.DataFrame,
-    filter_dims: dict,
-    aesthetic_dims: dict,
-    relative: bool = True,
-    central_line: str = "median",
-    confidence_intervals: list | None = None,
-):
+        plot_path: Path,
+        data: pd.DataFrame,
+        filter_dims: dict,
+        aesthetic_dims: dict,
+        relative: bool = True,
+        central_line: str = "median",
+        confidence_intervals: list | None = None,
+        sharey=True,
+        legend: bool = False,
+    ):
     
-    data = filter_data(data, time_unit="Time", **filter_dims)
+    data = filter_data(data, time_unit="Time", **filter_dims).drop("Seed", axis=1)
 
     if ("Scenario" in filter_dims):
         scenarios = filter_dims["Scenario"]
@@ -210,28 +215,24 @@ def plot_lines(
         filter_dims["Scenario"] = ["All - Subsidised" if s=="All - Firms & Households Subsidised" else s for s in scenarios]
     
     # Scale data by variable(s) scale
-    if (isinstance(filter_dims["var_name"], str) or 
-        (isinstance(filter_dims["var_name"], list) and len(filter_dims["var_name"]==1))):
-        scale, ylabel = var_scale_label(relative, filter_dims["var_name"])
+    if isinstance(filter_dims["var_name"], str):
+        scale = var_scale(relative, filter_dims["var_name"])
         data["value"] = data["value"]*scale
+    elif isinstance(filter_dims["var_name"], list):
+        if len(filter_dims["var_name"])==1:
+            scale = var_scale(relative, filter_dims["var_name"])
+            data["value"] = data["value"]*scale
+        elif len(filter_dims["var_name"])>1:
+            scales = {var: var_scale(relative, var) for var in filter_dims["var_name"]}
+            scales_ls = [*scales.values()]
 
-    elif len(filter_dims["var_name"])>1:
-        vars_info = {var: var_scale_label(relative, var) for var in filter_dims["var_name"]}
-        scales = {var: vars_info[var][0] for var in filter_dims["var_name"]}
-        scales_ls = [*scales.values()]
-        ylabels = {var: vars_info[var][1] for var in filter_dims["var_name"]}
-        ylabels_ls = [*ylabels.values()]
-
-        if len(set(scales_ls))==1 and len(set(ylabels_ls))==1:
-            data["value"] = data["value"] * scales_ls[0]
-            ylabel = ylabels_ls[0]
-
-        else:
-            data["value"] = data.apply(
-                lambda row: row["value"] * scales[row["Variable"]],
-                axis=1
-            )
-            ylabel = ylabels
+            if len(set(scales_ls))==1:
+                data["value"] = data["value"] * scales_ls[0]
+            else:
+                data["value"] = data.apply(
+                    lambda row: row["value"] * scales[row["Variable"]],
+                    axis=1
+                )
 
     # define seaborn errorbars method
     if confidence_intervals is None:
@@ -264,10 +265,11 @@ def plot_lines(
         else:
             aesthetic_dims["col_wrap"]=1
     
-    hues = aesthetic_dims.get("hue_order", [])
-    styles = aesthetic_dims.get("style_order", [])
-    if len(hues)<=1 and len(styles)<=1:
+    if not legend:
         plotting_vars["legend"]=False
+
+    if not sharey:
+        plotting_vars["facet_kws"]={"sharey":False}
 
     aesthetic_dims = {
         k: "Industry" if v=="var_level" else "Variable" if v=="var_name" else v 
@@ -281,65 +283,128 @@ def plot_lines(
         **aesthetic_dims,
         **plotting_vars,
         height=3,
-        aspect=2.5,
-        facet_kws={"sharey":False},
-    ).set_titles("{col_name}").set(xlim=(dt.datetime(2014,1,1), dt.datetime(2050,1,1)))
+        aspect=2,
+    ).set_titles("{col_name}").set(
+        xlim=(dt.datetime(2014,1,1), dt.datetime(2050,1,1)),)
 
-    #add overall title
-    g.fig.subplots_adjust(top=.8)
-    g.fig.suptitle(title)
+    if len(g.axes)==1:
+        g.axes_dict[filter_dims["var_name"]] = g.axes[0][0]
 
-    # Add Shock start line
-    for ax in g.axes.flat:
+    # Add axes details
+    for var, ax in g.axes_dict.items():
+        
+        # Axis Title
+        if var in filter_dims["var_name"]:
+            var_name = var
+            var_level = filter_dims["var_level"]
+            ax.set_title(var)
+        elif var in filter_dims["var_level"]:
+            var_level = var
+            var_name = filter_dims["var_name"]
+            ax.set_title(var_name.replace("Industry",var_level).replace("Capital expenditure", "CAPEX"))
+        elif var in filter_dims["Scenario"]:
+            var_level = filter_dims["var_level"]
+            var_name = filter_dims["var_name"]
+            ax.set_title(var)
+        
+        var_info = VAR_INFO[var_name]
+
+        # Axis y label
+        if relative:
+            if var in [var_name, var_level]:
+                ax.set_ylabel(f"{var_info[0]} from Baseline")
+            else:
+                short_var = (var_name
+                             .replace("Industry ","")
+                             .replace("Capital expenditure","CAPEX")
+                             .replace("Household","HH")
+                             .replace("Average","Avg")
+                )
+                ax.set_ylabel(f"{short_var} {var_info[0]}")
+            ax.axhline(y=0, color="grey", linewidth=0.5)
+        else:
+            ax.set_ylabel(f"{var_name} ({var_info[1]}{var_info[2]})")
+        
+        # Update y ticks
+        if not sharey and var_info[3]:
+            ax.set_yticks(np.arange(*var_info[3]))
+
+        # Update x ticks
+        ax.xaxis.set_major_locator(mdates.YearLocator(5))
+        ax.xaxis.set_minor_locator(mdates.YearLocator(1))
+        ax.xaxis.set_major_formatter(mdates.DateFormatter("%Y"))
+        ax.tick_params(axis="x", which="minor", length=3, width=0.5, bottom=True, color="grey")
+        ax.tick_params(axis="x", which="major", length=5, width=1, bottom=True, color="grey")
+
+        # Add shock & carbon budget lines
         ax.axvline(x=dt.datetime(2025, 1, 1), linestyle="--", color="grey")
         ax.text(
             dt.datetime(2025, 1, 1),
-            0.97,
-            " CCC shock start",
+            0.9,
+            " Start",
             color="grey",
-            va="top",
+            va="bottom",
             ha="left",
             transform=ax.get_xaxis_transform(),
         )
         ax.axvline(x=dt.datetime(2028, 1, 1), linestyle=":", color="grey")
         ax.text(
-            dt.datetime(2028, 1, 1),
-            0.97,
-            " CB5",
+            dt.datetime(2029, 12, 1),
+            0.9,
+            "CB5",
             color="grey",
-            va="top",
+            va="bottom",
             ha="left",
             transform=ax.get_xaxis_transform(),
         )
         ax.axvline(x=dt.datetime(2033, 1, 1), linestyle=":", color="grey")
         ax.text(
-            dt.datetime(2033, 1, 1),
-            0.97,
-            " CB6",
+            dt.datetime(2034, 12, 1),
+            0.9,
+            "CB6",
             color="grey",
-            va="top",
+            va="bottom",
             ha="left",
             transform=ax.get_xaxis_transform(),
         )
         ax.axvline(x=dt.datetime(2038, 1, 1), linestyle=":", color="grey")
         ax.text(
-            dt.datetime(2038, 1, 1),
-            0.97,
-            " CB7",
+            dt.datetime(2039, 12, 1),
+            0.9,
+            "CB7",
             color="grey",
-            va="top",
+            va="bottom",
             ha="left",
             transform=ax.get_xaxis_transform(),
         )
-        ax.axvline(x=dt.datetime(2042, 1, 1), linestyle=":", color="grey")
-        ax.axvline(x=dt.datetime(2050, 1, 1), linestyle=":", color="grey")
+        ax.axvline(x=dt.datetime(2043, 1, 1), linestyle=":", color="grey")
 
-    # Add y axis label(s)
-    if isinstance(ylabel, str):
-        g.set(ylabel=ylabel)
-    elif isinstance(ylabel, dict) and (aesthetic_dims["col"]=="var_name"):
-        for var, ax in g.axes_dict.items():
-            ax.set_ylabel(ylabel[var])
+    # Reposition Legend
+    fig_legend = None
+    if g.legend is not None:
+        handles = g.legend.legend_handles
+        labels = [t.get_text() for t in g.legend.get_texts()]
+        g.legend.remove()
+        g.figure.set_size_inches(3 * 2 * g._ncol, 3 * g._nrow)
+        fig_legend = g.figure.legend(
+            handles, labels,
+            loc="upper center",
+            bbox_to_anchor=(0.5, 0.99),
+            ncol=2,
+            frameon=True,
+        )
+
+    # Adjust figure layout to fit legend
+    if fig_legend is not None:
+        g.figure.canvas.draw()
+        renderer = g.figure.canvas.get_renderer()
+        fig_bbox = g.figure.get_window_extent(renderer)
+        leg_bbox = fig_legend.get_window_extent(renderer)
+        legend_height_frac = leg_bbox.height / fig_bbox.height
+        new_top = 1.0 - legend_height_frac - 0.02
+        g.figure.tight_layout(rect=[0, 0, 1, new_top])
+    else:
+        g.figure.tight_layout()
 
     g.savefig(plot_path)
     
