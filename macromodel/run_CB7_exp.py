@@ -23,7 +23,7 @@ from macromodel import parallel_run
 
 ################################### Experiment kwargs ###################################
 
-original_experiments = [
+experiments = [
     ######### Baseline #########
     {
         "ccc": False,
@@ -75,10 +75,6 @@ original_experiments = [
         "hh_energy": True,
         "hh_subsidy": True,
     },
-]
-new_experiments = [
-    ######### Individual Mechanisms #########
-    # firm_CAPEX_unsub
     {
         "ccc": True,
         "firms_CAPEX": True,
@@ -217,31 +213,13 @@ results_folder = "dev/results/test"
 
 # Existing folder containing raw_data folder and optional processed_data folder with pkl
 # <data_path>/raw_data must contain CCC data folder with up to date firms_energy_linear_transition_v1.csv
-data_path = "dev/data"
+data_path = ""
 
-# Or generate a new pkl file and save to data_path / processed_data
-data_config = default_data_configuration(
-    seed=42, time_unit=3, countries=["GBR"], proxy_country_dict={"GBR": "FRA"}, aggregate_industries=False
-)
-
-datawrapper = DataWrapper.from_config(configuration=data_config, raw_data_path=Path(data_path) / "raw_data")
-
-pkl_name = "GBR.pkl"
-
-datawrapper.save(path=Path(data_path) / "processed_data" / pkl_name)
+pkl_name = "proxy_GBR.pkl"
 
 
 if __name__ == "__main__":
-    for exp in original_experiments:
-        parallel_run(
-            runs=(200, 500),
-            t_max=148,  # 2014 Q1 - 2050 Q4
-            results_path=results_folder,
-            data_path=data_path,
-            # pkl_name=pkl_name,
-            **exp,
-        )
-    for exp in new_experiments:
+    for exp in experiments:
         parallel_run(
             runs=500,
             t_max=148,  # 2014 Q1 - 2050 Q4
@@ -251,4 +229,3 @@ if __name__ == "__main__":
             **exp,
         )
 
-    produce_plots(results_folder)
