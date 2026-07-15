@@ -1,11 +1,12 @@
 """Descriptive smoke test for a processed ``data.pkl`` built by ``macro_data``.
 
-Unlike the tests under ``unit/``, this loads a real, pre-built ``DataWrapper``
-pickle rather than the small sample fixtures, so it is skipped automatically
-when the file isn't present locally (``inet-macro-dev/`` is git-ignored).
+Unlike the other tests under ``unit/``, this loads a real, pre-built
+``DataWrapper`` pickle rather than the small sample fixtures, so it is
+skipped automatically when the file isn't present locally (``inet-macro-dev/``
+is git-ignored).
 
 Run with ``-s`` to see the printed summary tables, e.g.:
-    uv run pytest tests/test_macro_data/unit/test_processed_data_summary.py -s
+    uv run pytest tests/test_macro_data/unit/pkl_tester.py -s
 """
 
 from pathlib import Path
