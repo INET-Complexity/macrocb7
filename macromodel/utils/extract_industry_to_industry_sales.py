@@ -114,31 +114,31 @@ def extract_industry_sales(
     # Create DataFrame
     df = pd.DataFrame(
         {f"{seller_industry}_to_{buyer_industry}_sales_LCU": sales_time_series},
-        index=pd.Index(range(n_timesteps), name="Timestep"),
+        index=pd.Index(range(n_timesteps), name="Time"),
     )
 
-    # Try to add date index if available
-    try:
-        if hasattr(simulation, "timestep") and hasattr(simulation.timestep, "year"):
-            # Create date index based on timestep
-            dates = []
-            initial_year = simulation.initial_year if hasattr(simulation, "initial_year") else None
-            initial_month = 1  # Assuming starting from month 1
+    # # Try to add date index if available
+    # try:
+    #     if hasattr(simulation, "timestep") and hasattr(simulation.timestep, "year"):
+    #         # Create date index based on timestep
+    #         dates = []
+    #         initial_year = simulation.initial_year if hasattr(simulation, "initial_year") else None
+    #         initial_month = 1  # Assuming starting from month 1
 
-            for t in range(n_timesteps):
-                # Assuming quarterly timesteps (adjust if different)
-                year = initial_year + (t // 4) if initial_year else None
-                quarter = (t % 4) + 1
-                if year:
-                    dates.append(f"{year}-Q{quarter}")
-                else:
-                    dates.append(f"T{t}")
+    #         for t in range(n_timesteps):
+    #             # Assuming quarterly timesteps (adjust if different)
+    #             year = initial_year + (t // 4) if initial_year else None
+    #             quarter = (t % 4) + 1
+    #             if year:
+    #                 dates.append(f"{year}-Q{quarter}")
+    #             else:
+    #                 dates.append(f"T{t}")
 
-            if dates:
-                df.index = pd.Index(dates, name="Date")
-    except Exception:
-        # If date creation fails, keep numeric index
-        pass
+    #         if dates:
+    #             df.index = pd.Index(dates, name="Date")
+    # except Exception:
+    #     # If date creation fails, keep numeric index
+    #     pass
 
     # Save to CSV if path provided
     if output_path is not None:

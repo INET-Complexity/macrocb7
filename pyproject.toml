@@ -33,6 +33,7 @@ dependencies = [
     "cvxpy",
     "torch",
     "joblib",
+    "seaborn",
     "sbi",
     "pytest>=8.4.1",
     "streamlit>=1.53.1",

@@ -143,15 +143,44 @@ class Firms(Agent):
         # Select columns for each firm's industry
         base_coefficients = self.base_intermediate_inputs_productivity_matrix[:, self.states["Industry"]].T
 
+        effective = base_coefficients
+
         # Apply firm-specific multipliers if they exist
         multipliers = self.states.get("intermediate_tech_multipliers")
         if multipliers is not None:
             # Multipliers are [n_firms, n_industries]
-            # Base coefficients are [n_firms, n_industries] after transpose
-            # Element-wise multiply each firm's coefficients by their multipliers
-            return base_coefficients * multipliers
+            effective = effective * multipliers
 
-        return base_coefficients
+        # Apply any optional intervention-period multipliers (stack multiplicatively).
+        # This is kept separate from the baseline `intermediate_tech_multipliers` so
+        # temporary policies can be applied without mutating persistent productivity state.
+        intervention_multipliers = self.states.get("intermediate_tech_intervention_multipliers")
+        if intervention_multipliers is not None:
+            effective = effective * intervention_multipliers
+
+        return effective
+
+    def get_effective_intermediate_coefficients_for_planning(self) -> np.ndarray:
+        """Get the effective intermediate input coefficients used for *planning* input demand.
+
+        This mirrors :meth:`get_effective_intermediate_coefficients`, but optionally applies a
+        separate intervention layer intended for forward-looking purchasing decisions:
+
+        - ``intermediate_tech_intervention_multipliers_planning`` (if present), else no
+          intervention layer.
+        """
+        base_coefficients = self.base_intermediate_inputs_productivity_matrix[:, self.states["Industry"]].T
+        effective = base_coefficients
+
+        multipliers = self.states.get("intermediate_tech_multipliers")
+        if multipliers is not None:
+            effective = effective * multipliers
+
+        planning_layer = self.states.get("intermediate_tech_intervention_multipliers_planning")
+        if planning_layer is not None:
+            effective = effective * planning_layer
+
+        return effective
 
     def get_effective_capital_coefficients(self) -> np.ndarray:
         """Get the effective capital input coefficients for each firm.
@@ -1052,7 +1081,7 @@ class Firms(Agent):
         """
         return self.functions["target_intermediate_inputs"].compute_unconstrained_target_intermediate_inputs(
             current_target_production=self.ts.current("target_intermediate_inputs_production"),
-            intermediate_inputs_productivity_matrix=self.get_effective_intermediate_coefficients(),
+            intermediate_inputs_productivity_matrix=self.get_effective_intermediate_coefficients_for_planning(),
             prev_intermediate_inputs_stock=self.ts.current("intermediate_inputs_stock"),
             initial_intermediate_inputs_stock=self.ts.initial("intermediate_inputs_stock"),
             prev_production=self.ts.current("production"),
@@ -1120,6 +1149,8 @@ class Firms(Agent):
             # additional_depreciation shape: [n_firms, n_industries]
             # base_target_capital_inputs shape: [n_firms, n_industries]
             base_target_capital_inputs += additional_depreciation
+            # Allow negative shocks (CAPEX reductions), but do not allow target spending to go negative.
+            base_target_capital_inputs = np.maximum(0.0, base_target_capital_inputs)
 
         return base_target_capital_inputs
 
@@ -1275,6 +1306,23 @@ class Firms(Agent):
                     expected_inflation=expected_inflation,
                 )
             )
+
+        # Optional policy constraint: ban increases in selected intermediate input purchases
+        # relative to the previous period's *used* quantities.
+        #
+        # Usage:
+        #   firms.states["ban_increasing_intermediate_inputs_by_code"] = ["B05", "C19"]
+        #
+        # This caps target purchases; it does not directly cap *use* if firms already hold large stocks.
+        banned_codes = self.states.get("ban_increasing_intermediate_inputs_by_code")
+        if banned_codes:
+            banned_codes = [str(c) for c in banned_codes]
+            banned_indices = [self.industries.index(code) for code in banned_codes if code in self.industries]
+            if banned_indices:
+                prev_used = self.ts.current("used_intermediate_inputs")
+                curr_target = self.ts.dicts["target_intermediate_inputs"][-1]
+                for j in banned_indices:
+                    curr_target[:, j] = np.minimum(curr_target[:, j], prev_used[:, j])
 
         # Target capital inputs
         if assume_zero_growth:
@@ -1548,6 +1596,8 @@ class Firms(Agent):
             # additional_depreciation shape: [n_firms, n_industries]
             # base_used_capital_inputs shape: [n_firms, n_industries]
             base_used_capital_inputs += additional_depreciation
+            # Allow negative shocks (CAPEX reductions), but do not allow used inputs to go negative.
+            base_used_capital_inputs = np.maximum(0.0, base_used_capital_inputs)
 
         return base_used_capital_inputs
 

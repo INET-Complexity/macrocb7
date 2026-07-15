@@ -26,6 +26,13 @@ import numpy as np
 import pandas as pd
 
 
+def extract_from_simulation_agent(simulation, country_name: str, agent_name: str, variable_name: str):
+    agent_data = getattr(simulation.countries[country_name], agent_name)
+    industries = simulation.countries[country_name].firms.industries
+
+    return pd.DataFrame(agent_data.ts.historic(variable_name), columns=industries)
+
+
 def extract_from_simulation(
     simulation,
     country_name: str,
@@ -138,19 +145,6 @@ def extract_from_simulation(
             raise ValueError(
                 f"Invalid aggregation_method: {aggregation_method}. " f"Must be one of: sum, mean, median, min, max"
             )
-
-    # Create date index
-    try:
-        if hasattr(simulation, "timestep"):
-            # Use simulation timestep if available
-            dates = []
-            current = simulation.timestep.current
-            for i in range(n_timesteps):
-                dates.append(current)
-            if len(dates) == n_timesteps:
-                aggregated_df.index = pd.Index(dates, name="Date")
-    except Exception:
-        pass
 
     if output_path is not None:
         output_path = Path(output_path)

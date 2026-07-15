@@ -704,9 +704,9 @@ class Households(Agent):
             np.ndarray: Target investment by household
         """
         if assume_zero_growth:
-            return self.ts.initial("investment").astype(float)
+            investment = self.ts.initial("investment").astype(float)
         else:
-            return self.functions["investment"].compute_target_investment(
+            investment = self.functions["investment"].compute_target_investment(
                 expected_inflation=expected_inflation,
                 current_cpi=current_cpi,
                 initial_cpi=initial_cpi,
@@ -717,6 +717,12 @@ class Households(Agent):
                 investment_rate=self.states["investment_rate"],
                 tau_cf=tau_cf,
             )
+
+        if "extra_investment" in self.states:
+            return investment + self.states["extra_investment"]
+
+        else:
+            return investment
 
     def prepare_housing_market_clearing(
         self,
