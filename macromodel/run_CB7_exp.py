@@ -15,7 +15,13 @@ Update with own results folder & data path
 If data already generated give pkl name that can be found in data_path / processed_data
 """
 
-from macromodel import parallel_run, produce_plots
+from pathlib import Path
+
+from macro_data import DataWrapper
+from macro_data.configuration_utils import default_data_configuration
+from macromodel import parallel_run
+
+################################### Experiment kwargs ###################################
 
 original_experiments = [
     ######### Baseline #########
@@ -205,6 +211,7 @@ new_experiments = [
     },
 ]
 
+################################### Folders ###################################
 # New folder location where raw_results, processed_results, plots will be saved
 results_folder = "dev/results/test"
 
@@ -212,8 +219,17 @@ results_folder = "dev/results/test"
 # <data_path>/raw_data must contain CCC data folder with up to date firms_energy_linear_transition_v1.csv
 data_path = "dev/data"
 
-# Optional, include if pkl file already generated & saved in <data_path>/processed_data
-# pkl_name = "GBR_43ind.pkl"
+# Or generate a new pkl file and save to data_path / processed_data
+data_config = default_data_configuration(
+    seed=42, time_unit=3, countries=["GBR"], proxy_country_dict={"GBR": "FRA"}, aggregate_industries=False
+)
+
+datawrapper = DataWrapper.from_config(configuration=data_config, raw_data_path=Path(data_path) / "raw_data")
+
+pkl_name = "GBR.pkl"
+
+datawrapper.save(path=Path(data_path) / "processed_data" / pkl_name)
+
 
 if __name__ == "__main__":
     for exp in original_experiments:
@@ -231,8 +247,8 @@ if __name__ == "__main__":
             t_max=148,  # 2014 Q1 - 2050 Q4
             results_path=results_folder,
             data_path=data_path,
-            # pkl_name=pkl_name,
+            pkl_name=pkl_name,
             **exp,
         )
 
-    # plot_results(results_folder)
+    produce_plots(results_folder)
