@@ -202,22 +202,22 @@ class DataReaders:
 
     @classmethod
     def from_raw_data(
-            cls,
-            raw_data_path: Path | str,
-            country_list: list[Country | Region],
-            simulation_year: int,
-            scale_dict: dict[Country, int],
-            industries: list[str],
-            aggregate_industries: bool = True,
-            imputed_rent_year: int = 2017,
-            exog_data_range: Tuple[int, int] = (2010, 2018),
-            prune_date: Optional[date] = None,
-            force_single_hfcs_survey: bool = False,
-            single_icio_survey: bool = False,
-            proxy_country_dict: dict[Country, Country] = None,
-            use_disagg_can_2014_reader: bool = False,
-            use_provincial_can_reader: bool = False,
-            regions_dict: dict[Country, list[Region]] = None,
+        cls,
+        raw_data_path: Path | str,
+        country_list: list[Country | Region],
+        simulation_year: int,
+        scale_dict: dict[Country, int],
+        industries: list[str],
+        aggregate_industries: bool = True,
+        imputed_rent_year: int = 2017,
+        exog_data_range: Tuple[int, int] = (2010, 2018),
+        prune_date: Optional[date] = None,
+        force_single_hfcs_survey: bool = False,
+        single_icio_survey: bool = False,
+        proxy_country_dict: dict[Country, Country] = None,
+        use_disagg_can_2014_reader: bool = False,
+        use_provincial_can_reader: bool = False,
+        regions_dict: dict[Country, list[Region]] = None,
     ):
         if regions_dict:
             all_regions = [region for regions in regions_dict.values() for region in regions]
@@ -396,7 +396,7 @@ class DataReaders:
             for large_country, regions in regions_dict.items():
                 for region in regions:
                     icio[simulation_year].imputed_rents[region] = (
-                            icio[simulation_year].imputed_rents[large_country] * renorm_output[region]
+                        icio[simulation_year].imputed_rents[large_country] * renorm_output[region]
                     )
                 del icio[simulation_year].imputed_rents[large_country]
 
@@ -409,13 +409,13 @@ class DataReaders:
         if countries_and_regions is None:
             value_added_dict = {
                 country_name: icio[simulation_year].get_value_added_series(country_name)
-                              * icio[simulation_year].yearly_factor
+                * icio[simulation_year].yearly_factor
                 for country_name in country_list
             }
         else:
             value_added_dict = {
                 country_name: icio[simulation_year].get_value_added_series(country_name)
-                              * icio[simulation_year].yearly_factor
+                * icio[simulation_year].yearly_factor
                 for country_name in countries_and_regions
             }
             for key, value in regions_dict.items():
@@ -518,11 +518,11 @@ class DataReaders:
 
     @classmethod
     def get_investment_fractions(
-            cls,
-            country_names: list[Country],
-            eurostat: EuroStatReader,
-            proxy_country_dict: dict[Country, Country],
-            year: int,
+        cls,
+        country_names: list[Country],
+        eurostat: EuroStatReader,
+        proxy_country_dict: dict[Country, Country],
+        year: int,
     ) -> dict[Country, dict[str, float]]:
         """Calculate investment fractions for each country.
 
@@ -577,7 +577,7 @@ class DataReaders:
             return None
 
     def get_benefits_inflation_data(
-            self, country_name: Country, year_min: int, year_max: int, exogenous_data: dict[str, Any]
+        self, country_name: Country, year_min: int, year_max: int, exogenous_data: dict[str, Any]
     ) -> pd.DataFrame:
         """Calculate benefits and inflation data for a country.
 
@@ -691,9 +691,9 @@ class DataReaders:
             float: Total export taxes
         """
         return (
-                self.world_bank.get_lcu_exports(country, year)
-                * self.exchange_rates.from_usd_to_lcu(country, year)
-                / self.icio[year].get_exports(country).sum()
+            self.world_bank.get_lcu_exports(country, year)
+            * self.exchange_rates.from_usd_to_lcu(country, year)
+            / self.icio[year].get_exports(country).sum()
         )
 
     def get_national_accounts_growth(self, country: Country) -> pd.DataFrame:
