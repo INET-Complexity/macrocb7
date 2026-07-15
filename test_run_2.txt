@@ -1,0 +1,159 @@
+﻿uv :    Building macromodel @ file:///C:/Users/reub0509/Documents/Pythoning/macro/macrocb7
+At C:\Users\reub0509\AppData\Local\Temp\ps-script-548bebd2-ddd2-4015-937c-1dcf96252412.ps1:112 char:1
++ uv run pytest tests/test_macro_data/unit/pkl_tester.py -v -s 2>&1 | O ...
++ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (   Building mac.../macro/macrocb7:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+      Built macromodel @ file:///C:/Users/reub0509/Documents/Pythoning/macro/macrocb7
+Uninstalled 1 package in 18ms
+Installed 1 package in 57ms
+============================= test session starts =============================
+platform win32 -- Python 3.12.10, pytest-8.4.1, pluggy-1.6.0 -- C:\Users\reub0509\Documents\Pythoning\macro\macrocb7\.venv\Scripts\python.exe
+cachedir: .pytest_cache
+rootdir: C:\Users\reub0509\Documents\Pythoning\macro\macrocb7
+configfile: pyproject.toml
+plugins: timeout-2.4.0
+collecting ... collected 2 items
+
+tests/test_macro_data/unit/pkl_tester.py::TestProcessedDataSummary::test_agent_counts United Kingdom - Household: 10000 agents
+United Kingdom - Firm: 43 agents
+United Kingdom - Bank: 1 agents
+United Kingdom - Government: 43 agents
+PASSED
+tests/test_macro_data/unit/pkl_tester.py::TestProcessedDataSummary::test_key_variable_summary 
+United Kingdom - Household (10000 agents)
+                                                                         mean           min           max  n_na  n_zero
+Household identifier                                             4.999500e+03  0.000000e+00  9.999000e+03     0       1
+Household weight                                                 1.508438e+03  1.434660e+01  1.495232e+04     0       0
+DV - Type of household                                           4.186300e+00  1.000000e+00  1.000000e+01     0       0
+Annual Household Income - Gross rental income                    1.507778e+03  0.000000e+00  1.250000e+06     0    9111
+Annual Household Income - Gross investment income                2.786025e+03  0.000000e+00  9.990000e+05     0    3158
+Annual Household Income - Gross occupational or private pension  7.183917e+03  0.000000e+00  3.960000e+05     0    5696
+Annual Household Income - Total benefits received                7.295174e+03  0.000000e+00  6.050000e+04     0    3092
+Total gross regular household annual income                      4.748503e+04 -2.000000e+02  1.290000e+06     0      23
+Total net regular household annual income (after housing costs)  3.441261e+04 -2.670000e+04  1.150000e+06     0       3
+Current value of main residence                                  2.598165e+05 -9.000000e+00  6.000000e+06     0       0
+Value of main residence                                          2.590619e+05  0.000000e+00  6.000000e+06     0    2417
+Total value of other houses                                      1.457949e+04  0.000000e+00  2.500000e+06     0    9419
+Total value of other property excluding main property            5.989316e+04  0.000000e+00  9.000000e+06     0    8276
+Sum of all property values                                       3.189550e+05  0.000000e+00  9.750000e+06     0    2266
+Total value of all vehicles                                      1.148202e+04  0.000000e+00  1.560000e+06     0    1786
+Value of all household goods and collectables                    5.244672e+04  2.500000e+03  4.455000e+06     0       0
+Total value of savings accounts                                  2.305532e+04  0.000000e+00  2.000000e+06     0    3528
+Total value of all formal financial assets                       1.294646e+05  0.000000e+00  2.651260e+07     0     211
+Value of other investments (formal financial assets)             2.460238e+03  0.000000e+00  1.407000e+06     0    9838
+Total value of individual pension wealth                         3.307527e+05  0.000000e+00  2.120982e+07     0    1361
+Total mortgage on main residence                                 3.040960e+04  0.000000e+00  1.500000e+06     0    7345
+Total debt houses not main residence                             1.317372e+03  0.000000e+00  1.500000e+06     0    9877
+Total property debt excluding main residence                     9.623854e+03  0.000000e+00  1.625000e+06     0    9410
+Hhold total outstanding credit/store/charge card balance         1.010303e+03  0.000000e+00  6.900000e+04     0    6025
+Burden from non-mortgage debt                                   -5.968400e+00 -9.000000e+00  3.000000e+00     0       0
+Tenure Status of the Main Residence                              1.161500e+00 -1.000000e+00  3.000000e+00     0       0
+Landlord                                                        -5.981000e+00 -9.000000e+00  7.000000e+00     0       0
+How much is usual household rent                                 1.443020e+03 -9.000000e+00  9.000000e+04     0       0
+Type                                                             5.130070e+01  5.100000e+01  5.200000e+01     0       0
+HID                                                              4.999500e+03  0.000000e+00  9.999000e+03     0       1
+Two-Year Savings                                                 5.833600e+03 -1.250000e+04  1.250000e+05     0    6230
+Tenure                                                           1.161500e+00 -1.000000e+00  3.000000e+00     0       0
+Rent Paid                                                        4.441931e+06  0.000000e+00  4.772111e+08     0    7584
+Value of the Main Residence                                      2.590927e+05  0.000000e+00  6.000000e+06     0    2416
+Value of other Properties                                        1.692175e+04 -8.338502e+03  2.500000e+06     0    8669
+Rental Income from Real Estate                                   3.986514e+06  0.000000e+00  3.618851e+09     0    9576
+Income                                                           4.941877e+07  3.618216e+06  3.689704e+09     0       0
+Income after housing                                             3.441261e+04 -2.670000e+04  1.150000e+06     0       3
+Number of Properties other than Household Main Residence         0.000000e+00  0.000000e+00  0.000000e+00     0   10000
+Outstanding Balance of Mortgages on other Properties             0.000000e+00  0.000000e+00  0.000000e+00     0   10000
+Number of second homes                                           8.280000e-02  0.000000e+00  6.000000e+00     0    9432
+number of buy to let properties                                  2.340000e-01  0.000000e+00  4.800000e+01     0    9161
+Corresponding Bank ID                                            0.000000e+00  0.000000e+00  0.000000e+00     0   10000
+Corresponding Inhabited House ID                                 3.698462e+03 -1.000000e+00  9.916000e+03     0       1
+Corresponding Property Owner                                     3.796707e+03  0.000000e+00  9.997000e+03     0    2417
+Wealth Other Real Assets                                         8.085049e+08 -3.838501e+07  5.324596e+10     0       0
+Wealth in Real Assets                                            8.087640e+08 -3.838501e+07  5.324896e+10     0       0
+Wealth in Deposits                                               2.305532e+08  0.000000e+00  2.000000e+10     0    3528
+Other Assets                                                     0.000000e+00  0.000000e+00  0.000000e+00     0   10000
+Wealth in Other Financial Assets                                 4.602173e+09  0.000000e+00  2.695604e+11     0      99
+Wealth in Financial Assets                                       4.832726e+09  0.000000e+00  2.706614e+11     0      99
+Wealth                                                           5.641490e+09 -8.385012e+06  2.775323e+11     0       0
+Outstanding Balance of HMR Mortgages                             4.003345e+04  0.000000e+00  2.165000e+06     0    7061
+Outstanding Balance of other Non-Mortgage Loans                  1.010303e+07  0.000000e+00  6.900000e+08     0    6025
+Debt                                                             1.014307e+07  0.000000e+00  6.900000e+08     0    4734
+Net Wealth                                                       5.631347e+09 -8.500000e+07  2.775100e+11     0       0
+Rent Imputed                                                     5.254316e+06  0.000000e+00  6.928160e+06     0    2416
+Employee Income                                                  2.759274e+07  0.000000e+00  2.934753e+09     0    3060
+Regular Social Transfers                                         1.087445e+07  0.000000e+00  5.459122e+07     0      20
+Income from Pensions                                             0.000000e+00  0.000000e+00  0.000000e+00     0   10000
+Income from Financial Assets                                     6.965062e+06  0.000000e+00  4.079605e+08     0      99
+Saving                                                           2.916800e+03 -6.250000e+03  6.250000e+04     0    6230
+Saving Rate                                                      3.703123e-01  3.702601e-01  3.734077e-01     0       0
+Investment Rate                                                  5.545188e-02  3.791568e-02  9.520638e-02     0       0
+Consumption                                                      2.753682e+07  2.016242e+06  2.056078e+09     0       0
+Investment                                                       2.455060e+06  9.698622e+04  2.483444e+08     0       0
+Debt Installments                                                8.422531e+05  0.000000e+00  5.750000e+07     0    4734
+
+United Kingdom - Firm (43 agents)
+                                   mean           min           max  n_na  n_zero
+Industry                   2.100000e+01  0.000000e+00  4.200000e+01     0       1
+Number of Employees        2.639070e+02  2.230000e+02  2.940000e+02     0       0
+Total Wages                8.005938e+09  1.060435e+07  4.522044e+10     0       0
+Total Wages Paid           9.110757e+09  1.206775e+07  5.146087e+10     0       0
+Production                 2.682468e+10  6.965992e+08  1.177487e+11     0       0
+Price in USD               1.000000e+00  1.000000e+00  1.000000e+00     0       0
+Price                      7.834451e-01  7.834451e-01  7.834451e-01     0       0
+Labour Inputs              2.682468e+10  6.965992e+08  1.177487e+11     0       0
+Labour Productivity        1.016236e+08  2.721091e+06  4.163296e+08     0       0
+Inventory                  0.000000e+00  0.000000e+00  0.000000e+00     0      43
+Demand                     2.682468e+10  6.965992e+08  1.177487e+11     0       0
+Deposits                   1.751523e+10  1.751523e+10  1.751523e+10     0       0
+Debt                       2.742035e+10  5.176804e+08  5.768462e+11     0       0
+Equity                     1.796687e+11  2.072584e+10  3.232167e+12     0       0
+Corresponding Bank ID      0.000000e+00  0.000000e+00  0.000000e+00     0      43
+Taxes paid on Production   4.279419e+08  1.454624e+07  2.335983e+09     0       0
+Interest paid on deposits -1.313642e+08 -1.313642e+08 -1.313642e+08     0       0
+Interest paid on loans     2.513302e+08  4.744968e+06  5.287272e+09     0       0
+Interest paid              1.199659e+08 -1.266193e+08  5.155908e+09     0       0
+Profits                   -1.199659e+08 -5.155908e+09  1.266193e+08     0       0
+Unit Costs                 7.834451e-01  7.834451e-01  7.834451e-01     0       0
+Corporate Taxes Paid       9.844609e+06  0.000000e+00  2.405766e+07     0      17
+Debt Installments          4.570058e+08  8.628006e+06  9.614104e+09     0       0
+
+United Kingdom - Bank (1 agents)
+                                                       mean           min           max  n_na  n_zero
+Equity                                         6.520680e+11  6.520680e+11  6.520680e+11     0       0
+Deposits from Firms                            7.531550e+11  7.531550e+11  7.531550e+11     0       0
+Deposits from Households                       2.305532e+12  2.305532e+12  2.305532e+12     0       0
+Loans to Firms                                 1.179075e+12  1.179075e+12  1.179075e+12     0       0
+Consumption Loans to Households                1.010303e+11  1.010303e+11  1.010303e+11     0       0
+Mortgages to Households                        4.003345e+08  4.003345e+08  4.003345e+08     0       0
+Loans to Households                            1.014307e+11  1.014307e+11  1.014307e+11     0       0
+Interest Rates on Firm Deposits                7.500000e-03  7.500000e-03  7.500000e-03     0       0
+Interest Rates on Household Deposits           7.500000e-03  7.500000e-03  7.500000e-03     0       0
+Deposits                                       2.430249e+12  2.430249e+12  2.430249e+12     0       0
+Short-Term Interest Rates on Firm Loans        9.165827e-03  9.165827e-03  9.165827e-03     0       0
+Long-Term Interest Rates on Firm Loans         9.165827e-03  9.165827e-03  9.165827e-03     0       0
+Interest Rates on Household Payday Loans       3.270582e-02  3.270582e-02  3.270582e-02     0       0
+Interest Rates on Household Consumption Loans  3.270582e-02  3.270582e-02  3.270582e-02     0       0
+Interest Rates on Mortgages                    1.269432e-02  1.269432e-02  1.269432e-02     0       0
+Overdraft Rate on Firm Deposits                9.165827e-03  9.165827e-03  9.165827e-03     0       0
+Overdraft Rate on Household Deposits           3.270582e-02  3.270582e-02  3.270582e-02     0       0
+Interest received from Loans                   1.411656e+10  1.411656e+10  1.411656e+10     0       0
+Interest received from Deposits               -4.713283e+09 -4.713283e+09 -4.713283e+09     0       0
+Profits                                        9.403277e+09  9.403277e+09  9.403277e+09     0       0
+Corporate Taxes Paid                           1.786623e+09  1.786623e+09  1.786623e+09     0       0
+Liability                                      3.710755e+12  3.710755e+12  3.710755e+12     0       0
+Market Share                                   1.000000e+00  1.000000e+00  1.000000e+00     0       0
+
+United Kingdom - Government (43 agents)
+                            mean           min           max  n_na  n_zero
+Consumption in USD  3.579975e+09  3.725721e+06  5.981853e+10     0       0
+Consumption in LCU  2.804714e+09  2.918898e+06  4.686453e+10     0       0
+PASSED
+
+============================== warnings summary ===============================
+macro_data\readers\economic_data\eurostat_reader.py:984
+  C:\Users\reub0509\Documents\Pythoning\macro\macrocb7\macro_data\readers\economic_data\eurostat_reader.py:984: SyntaxWarning: invalid escape sequence '\T'
+    df = self.data["real_estate_services"].set_index("freq,unit,stk_flow,induse,prod_na,geo\TIME_PERIOD")
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+======================== 2 passed, 1 warning in 0.13s =========================
