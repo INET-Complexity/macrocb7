@@ -767,26 +767,22 @@ class SyntheticWASPopulation(SyntheticPopulation):
         self.set_household_income()
 
     def set_household_other_properties(self) -> None:
-        """Set household other properties from WAS data."""
-        # Sum other properties across all individuals in household (group by HID)
-        hid_col = "HID" if "HID" in self.individual_data.columns else "Corresponding Household ID"
-        hhid_col = "HID" if "HID" in self.household_data.columns else "Household identifier"
+        """Set household other properties from WAS data.
+
+        ``Number of second homes`` and ``number of buy to let properties`` are already
+        household-level columns by this point: ``from_readers`` aggregates them from
+        individuals *before* ``process_individual_data`` drops the raw per-person
+        columns from ``individual_data``. So they must be read directly off
+        ``household_data`` here, not re-aggregated from ``individual_data`` (which no
+        longer has them, causing the aggregate to silently fall back to zero).
+        """
         second_homes = "Number of second homes"
         btl = "number of buy to let properties"  # was_reader uses lowercase
-        if second_homes in self.individual_data.columns and btl in self.individual_data.columns:
-            agg = self.individual_data.groupby(hid_col)[[second_homes, btl]].sum()
-            total = agg[second_homes].fillna(0) + agg[btl].fillna(0)
-            self.household_data["Number of second homes"] = (
-                self.household_data[hhid_col].map(agg[second_homes].fillna(0)).fillna(0).astype(int)
-            )
-            self.household_data["number of buy to let properties"] = (
-                self.household_data[hhid_col].map(agg[btl].fillna(0)).fillna(0).astype(int)
-            )
+        if second_homes in self.household_data.columns and btl in self.household_data.columns:
+            total = self.household_data[second_homes].fillna(0) + self.household_data[btl].fillna(0)
         else:
-            total = pd.Series(0.0, index=self.household_data[hhid_col].unique())
-        self.household_data["Number of Properties other than Household Main Residence"] = (
-            self.household_data[hhid_col].map(total).fillna(0).astype(int)
-        )
+            total = pd.Series(0.0, index=self.household_data.index)
+        self.household_data["Number of Properties other than Household Main Residence"] = total.astype(int)
 
     def set_household_other_real_assets_wealth(self) -> None:
         """Set other real assets wealth from WAS data."""
