@@ -11,13 +11,16 @@ Run with ``-s`` to see the printed summary tables, e.g.:
 
 from pathlib import Path
 
+import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 import pytest
+import seaborn as sns
 
 from macro_data import DataWrapper
 
 DATA_PATH = Path(__file__).resolve().parents[3] / "inet-macro-dev" / "data" / "processed_data" / "data.pkl"
+PLOT_DIR = Path(__file__).resolve().parent / "output" / "household_distributions"
 
 AGENT_TABLES = {
     "Household": lambda country: country.population.household_data,
@@ -39,6 +42,30 @@ def summarise_columns(df: pd.DataFrame) -> pd.DataFrame:
             "n_zero": (numeric == 0).sum(),
         }
     )
+
+
+def plot_household_income_wealth(household_data: pd.DataFrame, country_name: str, output_dir: Path) -> Path:
+    """Save a histogram of household Income and Wealth to ``output_dir``.
+
+    Both variables are typically right-skewed, so non-positive values are
+    dropped and the x-axis is log-scaled to keep the distribution shape legible.
+    """
+    output_dir.mkdir(parents=True, exist_ok=True)
+    fig, axes = plt.subplots(1, 2, figsize=(12, 5))
+
+    for ax, column in zip(axes, ["Income", "Wealth"]):
+        positive_values = household_data[column][household_data[column] > 0]
+        sns.histplot(positive_values, bins=50, log_scale=True, ax=ax)
+        ax.set_title(f"{country_name} - Household {column}")
+        ax.set_xlabel(f"{column} (log scale)")
+
+    fig.suptitle(f"{country_name}: Household Income and Wealth Distribution")
+    fig.tight_layout()
+
+    output_path = output_dir / f"{country_name}_household_income_wealth.png"
+    fig.savefig(output_path)
+    plt.close(fig)
+    return output_path
 
 
 @pytest.mark.skipif(not DATA_PATH.exists(), reason=f"No processed data.pkl found at {DATA_PATH}")
@@ -66,3 +93,14 @@ class TestProcessedDataSummary:
 
                 fully_na = summary.index[summary["n_na"] == len(df)]
                 assert fully_na.empty, f"{country_name} {agent_name} has fully-NaN columns: {list(fully_na)}"
+
+    def test_household_income_wealth_distribution(self, data_wrapper):
+        """(c) Plot the income and wealth distribution of households, saved as PNGs."""
+        for country_name, country in data_wrapper.synthetic_countries.items():
+            output_path = plot_household_income_wealth(
+                household_data=country.population.household_data,
+                country_name=country_name,
+                output_dir=PLOT_DIR,
+            )
+            print(f"{country_name}: saved household Income/Wealth distribution plot to {output_path}")
+            assert output_path.exists()
