@@ -31,6 +31,7 @@ VARIABLE_GROUPS = {
         "GDP": "GDP (Value)",
         "Gross Output": "Gross Output (Value)",
         "Household Consumption": "Household Consumption (Value)",
+        "Household Investment": "Household Investment (Value)",
         "Government Consumption": "Government Consumption (Value)",
         "Capital Bought": "Gross Fixed Capital Formation (Value)",
         "Imports": "Imports (Value)",
@@ -135,13 +136,26 @@ def _gross_output_series(run_data):
     raise KeyError("Missing Gross Output and GDP columns")
 
 
+def _resolve_mc_column(run_data, var):
+    """Match a dashboard variable to a column in an MC or shallow-output CSV."""
+    if var in run_data.columns:
+        return var
+    aliases = {"Taxes on Products": "Taxes on products"}
+    alias = aliases.get(var)
+    if alias and alias in run_data.columns:
+        return alias
+    lower_cols = {str(c).lower(): c for c in run_data.columns}
+    return lower_cols.get(var.lower())
+
+
 def _mc_variable_series(run_data, var):
     """Extract one variable's series from a parsed MC run, handling naming quirks."""
     if var == "Gross Output":
         return _gross_output_series(run_data)
-    if var == "Unemployment Rate" and var not in run_data.columns and "Unemployment Rate (Value)" in run_data.columns:
-        return run_data["Unemployment Rate (Value)"]
-    return run_data[var] if var in run_data.columns else np.nan
+    col = _resolve_mc_column(run_data, var)
+    if col is None and var == "Unemployment Rate" and "Unemployment Rate (Value)" in run_data.columns:
+        col = "Unemployment Rate (Value)"
+    return run_data[col] if col is not None else np.nan
 
 
 def _infer_sim_start(file):
@@ -183,15 +197,16 @@ def _parse_monte_carlo_csv(file):
 
 
 @st.cache_data
-def load_monte_carlo_results(results_dir, _loader_version=5):
+def load_monte_carlo_results(results_dir, _loader_version=6):
     """Load and process Monte Carlo simulation results, and use nominal Gross Output levels.
-    Discovers UK_run_*.csv, GBR_shallow_output*.csv, and exp*_combined_data.csv files."""
+    Discovers UK_run_*.csv, *shallow_output*.csv, and exp*_combined_data.csv files."""
     results_dir = Path(results_dir).resolve()
     files = sorted(
         {
             *results_dir.glob("UK_run_*.csv"),
             *results_dir.glob("GBR_shallow_output_*.csv"),
             *results_dir.glob("GBR_shallow_output*.csv"),
+            *results_dir.glob("*shallow_output*.csv"),
             *results_dir.glob("exp*.csv"),
         }
     )
