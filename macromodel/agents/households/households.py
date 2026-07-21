@@ -1446,6 +1446,10 @@ class Households(Agent):
         """
         return self.ts.get_aggregate("income")
 
+    def gini_income(self) -> np.ndarray:
+        """Get Gini income time series."""
+        return self.ts.get_gini("income")
+
     def consumption_loan_debt(self) -> np.ndarray:
         """Get consumption loan debt time series.
 
@@ -1461,7 +1465,7 @@ class Households(Agent):
             np.ndarray: Aggregate mortgage debt over time
         """
         return self.ts.get_aggregate("mortgage_debt")
-    
+
     def total_debt(self) -> np.ndarray:
         """Get total debt time series.
 

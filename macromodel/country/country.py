@@ -1443,25 +1443,23 @@ class Country:
                 (GDP, inflation, unemployment, etc.)
         """
         data_dict = {
-            #National accounts
+            # National accounts
             "GDP": self.economy.gdp_output(),
             "Imports": self.economy.total_imports(),
             "Exports": self.economy.total_exports(),
             "PPI": self.economy.total_ppi_inflation(),
             "CPI": self.economy.total_cpi_inflation(),
             "CFPI": self.economy.total_cfpi_inflation(),
-
-            #Household aggregates
+            # Household aggregates
             "Household Income": self.households.total_income(),
             "Household Consumption": self.households.total_consumption(),
             "Household Investment": self.households.total_investment(),
             "Household Debt Total": self.households.total_debt(),
             "Household Wealth Total": self.households.total_wealth(),
-            "Income inequality (Gini)": self.economy.gini_coefficient(self.households.ts.current("income")),
+            # "Income inequality (Gini)": self.households.ts.get_gini("income")),
             "Consumption Expansion Loan Debt": self.households.consumption_loan_debt(),
             "Mortgage Debt": self.households.mortgage_debt(),
-
-            #Firms aggregates
+            # Firms aggregates
             "Sales": self.firms.total_sales(),
             "Production": self.firms.total_production(),
             "Taxes Paid on Production": self.firms.total_taxes_paid_on_production(),
@@ -1472,20 +1470,17 @@ class Country:
             "Inventory Changes": self.firms.total_inventory_change(),
             "Profits": self.firms.total_profits(),
             "Capital Bought": self.firms.total_capital_bought(),
-
-            #Labour aggregates
+            # Labour aggregates
             "Employment Rate": self.economy.employment_rate(),
             "Unemployment Rate": self.economy.unemployment_rate(),
             "Wages": self.firms.total_wages(),
-
-            #Government aggregates
+            # Government aggregates
             "Central Bank Policy Rate": self.central_bank.ts.get_aggregate("policy_rate"),
             "Government Consumption": self.government_entities.total_consumption(),
             "Taxes on products": self.central_government.total_taxes(),
             "Government Debt": self.central_government.total_debt(),
             "Government Revenue": self.central_government.total_revenue(),
             "Government Deficit": self.central_government.total_deficit(),
-
         }
 
         if self.add_emissions:
@@ -1512,6 +1507,16 @@ class Country:
                     input_rename
                 )
 
+        return pd.DataFrame(data_dict)
+
+    def inequality_output(self) -> pd.DataFrame:
+        """Create DataFrame of inequality measures.
+        Returns:
+            pd.DataFrame: DataFrame containing inequality measures
+        """
+        data_dict = {
+            "Income inequality (Gini)": self.households.ts.get_gini("income"),
+        }
         return pd.DataFrame(data_dict)
 
     def gdp_debug_output(self) -> pd.DataFrame:
