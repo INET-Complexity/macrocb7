@@ -1443,32 +1443,49 @@ class Country:
                 (GDP, inflation, unemployment, etc.)
         """
         data_dict = {
+            #National accounts
             "GDP": self.economy.gdp_output(),
-            "Employment Rate": self.economy.employment_rate(),
-            "Unemployment Rate": self.economy.unemployment_rate(),
-            "Inequality (Gini)": self.economy.gini_coefficient(self.households.ts.current("income")),
             "Imports": self.economy.total_imports(),
             "Exports": self.economy.total_exports(),
             "PPI": self.economy.total_ppi_inflation(),
             "CPI": self.economy.total_cpi_inflation(),
             "CFPI": self.economy.total_cfpi_inflation(),
+
+            #Household aggregates
+            "Household Income": self.households.total_income(),
+            "Household Consumption": self.households.total_consumption(),
+            "Household Investment": self.households.total_investment(),
+            "Household Debt Total": self.households.total_debt(),
+            "Household Wealth Total": self.households.total_wealth(),
+            "Income inequality (Gini)": self.economy.gini_coefficient(self.households.ts.current("income")),
+            "Consumption Expansion Loan Debt": self.households.consumption_loan_debt(),
+            "Mortgage Debt": self.households.mortgage_debt(),
+
+            #Firms aggregates
             "Sales": self.firms.total_sales(),
             "Production": self.firms.total_production(),
             "Taxes Paid on Production": self.firms.total_taxes_paid_on_production(),
+            "Gross Output": self.firms.total_sales() + self.firms.total_taxes_paid_on_production(),
             "Used Input Costs": self.firms.total_used_input_costs(),
             "Bought Input Costs": self.firms.total_bought_input_costs(),
             "Operating Surplus": self.firms.total_operating_surplus(),
-            "Wages": self.firms.total_wages(),
             "Inventory Changes": self.firms.total_inventory_change(),
             "Profits": self.firms.total_profits(),
             "Capital Bought": self.firms.total_capital_bought(),
-            "Household Consumption": self.households.total_consumption(),
-            "Government Consumption": self.government_entities.total_consumption(),
-            "Taxes on Products": self.central_government.total_taxes(),
-            "Gross Output": self.firms.total_sales() + self.firms.total_taxes_paid_on_production(),
-            "Consumption Expansion Loan Debt": self.households.consumption_loan_debt(),
-            "Mortgage Debt": self.households.mortgage_debt(),
+
+            #Labour aggregates
+            "Employment Rate": self.economy.employment_rate(),
+            "Unemployment Rate": self.economy.unemployment_rate(),
+            "Wages": self.firms.total_wages(),
+
+            #Government aggregates
             "Central Bank Policy Rate": self.central_bank.ts.get_aggregate("policy_rate"),
+            "Government Consumption": self.government_entities.total_consumption(),
+            "Taxes on products": self.central_government.total_taxes(),
+            "Government Debt": self.central_government.total_debt(),
+            "Government Revenue": self.central_government.total_revenue(),
+            "Government Deficit": self.central_government.total_deficit(),
+
         }
 
         if self.add_emissions:

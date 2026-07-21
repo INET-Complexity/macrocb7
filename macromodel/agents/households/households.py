@@ -1438,6 +1438,14 @@ class Households(Agent):
         """
         return self.ts.get_aggregate("total_consumption")
 
+    def total_income(self) -> np.ndarray:
+        """Get total income time series.
+
+        Returns:
+            np.ndarray: Aggregate income over time
+        """
+        return self.ts.get_aggregate("income")
+
     def consumption_loan_debt(self) -> np.ndarray:
         """Get consumption loan debt time series.
 
@@ -1453,6 +1461,38 @@ class Households(Agent):
             np.ndarray: Aggregate mortgage debt over time
         """
         return self.ts.get_aggregate("mortgage_debt")
+    
+    def total_debt(self) -> np.ndarray:
+        """Get total debt time series.
+
+        Returns:
+            np.ndarray: Aggregate total debt over time
+        """
+        return self.ts.get_aggregate("debt")
+
+    def total_wealth(self) -> np.ndarray:
+        """Get total wealth time series.
+
+        Returns:
+            np.ndarray: Aggregate total wealth over time
+        """
+        return self.ts.get_aggregate("net_wealth")
+
+    def total_investment(self) -> np.ndarray:
+        """Get total investment time series.
+
+        Returns:
+            np.ndarray: Aggregate total investment over time
+        """
+        return self.ts.get_aggregate("investment")
+
+    def total_investment(self) -> np.ndarray:
+        """Get total investment time series.
+
+        Returns:
+            np.ndarray: Aggregate total investment over time
+        """
+        return self.ts.get_aggregate("total_investment")
 
     def consumption_emissions(self) -> np.ndarray:
         """Get consumption emissions time series.
