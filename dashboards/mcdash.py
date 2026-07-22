@@ -190,6 +190,11 @@ def _parse_monte_carlo_csv(file):
 
     run_data = pd.DataFrame({var: _mc_variable_series(run_data, var) for var in VARIABLES_OF_INTEREST})
 
+    # "Capital Bought" is firm capital purchases only; add household investment so it matches
+    # historical Gross Fixed Capital Formation, which covers firms and households (dwellings).
+    if "Capital Bought" in run_data.columns and "Household Investment" in run_data.columns:
+        run_data["Capital Bought"] = run_data["Capital Bought"] + run_data["Household Investment"]
+
     for var in PRICE_INDEX_VARS:
         if var in run_data.columns:
             run_data[var] = run_data[var] / run_data[var].iloc[0] * 100
@@ -197,7 +202,7 @@ def _parse_monte_carlo_csv(file):
 
 
 @st.cache_data
-def load_monte_carlo_results(results_dir, _loader_version=7):
+def load_monte_carlo_results(results_dir, _loader_version=8):
     """Load and process Monte Carlo simulation results, and use nominal Gross Output levels.
     Discovers UK_run_*.csv, *shallow_output*.csv, and exp*_combined_data.csv files."""
     results_dir = Path(results_dir).resolve()
