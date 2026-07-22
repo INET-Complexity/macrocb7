@@ -13,7 +13,7 @@ from macro_data import DataWrapper
 st.set_page_config(page_title="Macromodel Validation", layout="wide", initial_sidebar_state="expanded")
 
 # Constants
-SIM_START = pd.Timestamp("2014-01-01")  # default/fallback for formats without real timestamps
+SIM_START = pd.Timestamp("2019-01-01")  # default/fallback for formats without real timestamps
 
 # Each dashboard variable maps to a historic source: a national_accounts column name (str), a
 # (table_name, column) pair for other exogenous_data tables, or None if loaded via
@@ -119,7 +119,7 @@ def load_historical_data(sim_start=SIM_START):
         start_year = 2000
     # If the index is not already a DatetimeIndex, create one
     if not isinstance(df.index, pd.DatetimeIndex):
-        df.index = pd.date_range(start=f"{start_year}-01-01", periods=len(df), freq="QE")
+        df.index = pd.date_range(start=f"{start_year}-01-01", periods=len(df), freq="QS")
     # Rebase price indices so that the first simulation period is 100
     for var in PRICE_INDEX_VARS:
         if var in df.columns and sim_start in df.index:
@@ -197,7 +197,7 @@ def _parse_monte_carlo_csv(file):
 
 
 @st.cache_data
-def load_monte_carlo_results(results_dir, _loader_version=6):
+def load_monte_carlo_results(results_dir, _loader_version=7):
     """Load and process Monte Carlo simulation results, and use nominal Gross Output levels.
     Discovers UK_run_*.csv, *shallow_output*.csv, and exp*_combined_data.csv files."""
     results_dir = Path(results_dir).resolve()
@@ -282,7 +282,7 @@ def load_var_forecast(results_dir, historical_data=None, sim_start=SIM_START):
             if all(isinstance(p, (int, np.integer)) for p in period_values) or np.issubdtype(
                 var_forecast.index.dtype, np.integer
             ):
-                var_forecast.index = pd.date_range(start=sim_start, periods=len(var_forecast), freq="QE")
+                var_forecast.index = pd.date_range(start=sim_start, periods=len(var_forecast), freq="QS")
             else:
 
                 def parse_period(p):
@@ -316,7 +316,7 @@ def load_var_forecast(results_dir, historical_data=None, sim_start=SIM_START):
             if var_col in var_data.columns:
                 var_forecast[std_col] = var_data[var_col]
         if not isinstance(var_forecast.index, pd.DatetimeIndex):
-            var_forecast.index = pd.date_range(start=sim_start, periods=len(var_forecast), freq="QE")
+            var_forecast.index = pd.date_range(start=sim_start, periods=len(var_forecast), freq="QS")
         return var_forecast
     except Exception as e:
         st.warning(f"Error loading VAR forecast: {str(e)}")
@@ -405,7 +405,7 @@ def load_treasury_forecast(historical_data=None, sim_start=SIM_START):
 
         treasury = pd.DataFrame(
             {"GDP": quarterly_gdp, "CPI": quarterly_cpi},
-            index=pd.date_range(start=sim_start, periods=len(quarterly_gdp), freq="QE"),
+            index=pd.date_range(start=sim_start, periods=len(quarterly_gdp), freq="QS"),
         )
 
         _growth_pct_to_level(treasury, "CPI", base_val=100)
@@ -527,7 +527,7 @@ def create_plot(
 ):
     """Create a single plot for a variable. If compare_stats/compare_run are set, add second set with distinct colors."""
     fig = go.Figure()
-    forecast_dates = pd.date_range(start=sim_start, periods=len(mc_stats[var_key]), freq="QE")
+    forecast_dates = pd.date_range(start=sim_start, periods=len(mc_stats[var_key]), freq="QS")
     fig.add_vrect(
         x0=forecast_dates[0], x1=forecast_dates[-1], fillcolor="rgba(200,255,200,0.2)", layer="below", line_width=0
     )
@@ -639,7 +639,7 @@ def create_plot(
     # Comparison set (optional)
     if compare_stats is not None and compare_run is not None and var_key in compare_stats:
         n_compare = len(compare_stats[var_key])
-        compare_dates = pd.date_range(start=compare_sim_start or sim_start, periods=n_compare, freq="QE")
+        compare_dates = pd.date_range(start=compare_sim_start or sim_start, periods=n_compare, freq="QS")
         fig.add_trace(
             go.Scatter(
                 x=compare_dates,
@@ -830,7 +830,7 @@ def build_selected_run_pct_change_table(run_a, run_b, var_name, label_b_vs_a, si
     n = min(len(run_a), len(run_b))
     if n == 0 or var_name not in run_a.columns or var_name not in run_b.columns:
         return pd.DataFrame()
-    dates = pd.date_range(start=sim_start, periods=n, freq="QE")
+    dates = pd.date_range(start=sim_start, periods=n, freq="QS")
     rows = []
     for i in range(n):
         a_val = run_a[var_name].iloc[i]
@@ -849,7 +849,7 @@ def create_single_var_comparison_chart(run_a, run_b, label_a, label_b, var_name,
     n = min(len(run_a), len(run_b))
     if n == 0 or var_name not in run_a.columns or var_name not in run_b.columns:
         return go.Figure()
-    dates = pd.date_range(start=sim_start, periods=n, freq="QE")
+    dates = pd.date_range(start=sim_start, periods=n, freq="QS")
     fig = go.Figure()
     fig.add_trace(go.Scatter(x=dates, y=run_a[var_name].values[:n], name=label_a, line=dict(color="red")))
     fig.add_trace(go.Scatter(x=dates, y=run_b[var_name].values[:n], name=label_b, line=dict(color="blue", dash="dash")))
