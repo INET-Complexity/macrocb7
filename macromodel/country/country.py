@@ -942,6 +942,7 @@ class Country:
             forecasting_window=self.forecasting_window,
             assume_zero_growth=self.assume_zero_growth,
             assume_zero_noise=self.assume_zero_noise,
+            historic_government_revenue=self.central_government.ts.historic("revenue"),
         )
 
     def update_realised_metrics(self) -> None:

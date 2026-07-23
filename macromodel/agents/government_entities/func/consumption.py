@@ -5,6 +5,7 @@ consumption targets, including:
 - Autoregressive forecasting
 - Constant growth assumptions
 - Exogenous consumption paths
+- Revenue-linked growth
 
 The consumption strategies consider:
 - Historical consumption patterns
@@ -74,6 +75,7 @@ class GovernmentConsumptionSetter(ABC):
         current_time: int,
         exogenous_total_consumption: Optional[np.ndarray],
         forecasting_window: int,
+        historic_government_revenue: Optional[np.ndarray] = None,
         assume_zero_noise: bool = False,
     ) -> np.ndarray:
         """Calculate target government consumption.
@@ -92,6 +94,8 @@ class GovernmentConsumptionSetter(ABC):
             exogenous_total_consumption (np.ndarray, optional):
                 Pre-specified consumption path
             forecasting_window (int): Window for consumption forecasting
+            historic_government_revenue (np.ndarray, optional): Historical
+                total government revenue, most recent entry last
             assume_zero_noise (bool, optional): Whether to assume
                 deterministic consumption paths
 
@@ -129,6 +133,7 @@ class AutoregressiveGovernmentConsumptionSetter(GovernmentConsumptionSetter):
         current_time: int,
         exogenous_total_consumption: Optional[np.ndarray],
         forecasting_window: int,
+        historic_government_revenue: Optional[np.ndarray] = None,
         assume_zero_noise: bool = False,
         log_it: bool = True,
     ) -> np.ndarray:
@@ -154,6 +159,8 @@ class AutoregressiveGovernmentConsumptionSetter(GovernmentConsumptionSetter):
             exogenous_total_consumption (np.ndarray, optional):
                 Pre-specified consumption path
             forecasting_window (int): Window for consumption forecasting
+            historic_government_revenue (np.ndarray, optional): Unused;
+                present for interface compatibility
             assume_zero_noise (bool, optional): Whether to assume
                 deterministic consumption paths
             log_it (bool, optional): Whether to use log transformation
@@ -237,6 +244,7 @@ class ConstantGrowthGovernmentConsumptionSetter(GovernmentConsumptionSetter):
         current_time: int,
         exogenous_total_consumption: Optional[np.ndarray],
         forecasting_window: int,
+        historic_government_revenue: Optional[np.ndarray] = None,
         assume_zero_noise: bool = False,
     ) -> np.ndarray:
         """Calculate consumption targets using constant growth.
@@ -261,6 +269,8 @@ class ConstantGrowthGovernmentConsumptionSetter(GovernmentConsumptionSetter):
             exogenous_total_consumption (np.ndarray, optional):
                 Pre-specified consumption path
             forecasting_window (int): Window for consumption forecasting
+            historic_government_revenue (np.ndarray, optional): Unused;
+                present for interface compatibility
             assume_zero_noise (bool, optional): Whether to assume
                 deterministic consumption paths
 
@@ -286,6 +296,79 @@ class ConstantGrowthGovernmentConsumptionSetter(GovernmentConsumptionSetter):
             * current_good_prices
             / initial_good_prices
             * (1 + self.default_growth)
+            * previous_desired_government_consumption,
+        )
+
+
+def _last_scalar(value) -> float:
+    """Extract a plain float from a time-series entry that may be a bare
+    scalar or a length-1 list/array (both occur in `TimeSeries` histories)."""
+    return float(value[0]) if isinstance(value, (list, tuple, np.ndarray)) else float(value)
+
+
+class RevenueGrowthGovernmentConsumptionSetter(GovernmentConsumptionSetter):
+    """Revenue-linked consumption target determination.
+
+    This class implements consumption targeting that grows government
+    consumption in line with the change in government revenue observed in
+    the previous timestep:
+    - Consumption growth mirrors the most recent revenue growth rate
+    - Price level adjustments
+    - Industry-specific allocation
+    """
+
+    def compute_target_consumption(
+        self,
+        previous_desired_government_consumption: np.ndarray,
+        model: Optional[Any],
+        historic_total_consumption: Optional[np.ndarray],
+        initial_good_prices: np.ndarray,
+        current_good_prices: np.ndarray,
+        expected_growth: float,
+        expected_inflation: float,
+        current_time: int,
+        exogenous_total_consumption: Optional[np.ndarray],
+        forecasting_window: int,
+        historic_government_revenue: Optional[np.ndarray] = None,
+        assume_zero_noise: bool = False,
+    ) -> np.ndarray:
+        """Calculate consumption targets from the previous period's revenue growth.
+
+        Args:
+            previous_desired_government_consumption (np.ndarray):
+                Previous period's consumption targets
+            model (Any, optional): Unused; present for interface compatibility
+            historic_total_consumption (np.ndarray, optional): Unused;
+                present for interface compatibility
+            initial_good_prices (np.ndarray): Initial price levels
+            current_good_prices (np.ndarray): Current price levels
+            expected_growth (float): Unused; present for interface compatibility
+            expected_inflation (float): Expected inflation rate
+            current_time (int): Unused; present for interface compatibility
+            exogenous_total_consumption (np.ndarray, optional): Unused;
+                present for interface compatibility
+            forecasting_window (int): Unused; present for interface compatibility
+            historic_government_revenue (np.ndarray, optional): Historical
+                total government revenue, most recent entry last
+            assume_zero_noise (bool, optional): Unused; present for
+                interface compatibility
+
+        Returns:
+            np.ndarray: Target consumption by industry
+        """
+        if historic_government_revenue is None or len(historic_government_revenue) < 2:
+            revenue_growth = 0.0
+        else:
+            previous_revenue = _last_scalar(historic_government_revenue[-1])
+            revenue_before_that = _last_scalar(historic_government_revenue[-2])
+            revenue_growth = 0.0 if revenue_before_that == 0.0 else previous_revenue / revenue_before_that - 1.0
+
+        return np.maximum(
+            0.0,
+            (1 + expected_inflation)
+            * current_good_prices
+            / initial_good_prices
+            * (1 + revenue_growth)
             * previous_desired_government_consumption,
         )
 
@@ -318,6 +401,7 @@ class AutoregressiveGrowthGovernmentConsumptionSetter(GovernmentConsumptionSette
         current_time: int,
         exogenous_total_consumption: Optional[np.ndarray],
         forecasting_window: int,
+        historic_government_revenue: Optional[np.ndarray] = None,
         assume_zero_noise: bool = False,
         log_it: bool = False,
     ) -> np.ndarray:
@@ -344,6 +428,8 @@ class AutoregressiveGrowthGovernmentConsumptionSetter(GovernmentConsumptionSette
             exogenous_total_consumption (np.ndarray, optional):
                 Pre-specified consumption path
             forecasting_window (int): Window for consumption forecasting
+            historic_government_revenue (np.ndarray, optional): Unused;
+                present for interface compatibility
             assume_zero_noise (bool, optional): Whether to assume
                 deterministic consumption paths
             log_it (bool, optional): Whether to use log transformation
@@ -430,6 +516,7 @@ class ExogenousGovernmentConsumptionSetter(GovernmentConsumptionSetter):
         current_time: int,
         exogenous_total_consumption: Optional[np.ndarray],
         forecasting_window: int,
+        historic_government_revenue: Optional[np.ndarray] = None,
         assume_zero_noise: bool = False,
     ) -> np.ndarray:
         """Calculate consumption targets using exogenous path.
@@ -454,6 +541,8 @@ class ExogenousGovernmentConsumptionSetter(GovernmentConsumptionSetter):
             exogenous_total_consumption (np.ndarray, optional):
                 Pre-specified consumption path
             forecasting_window (int): Window for consumption forecasting
+            historic_government_revenue (np.ndarray, optional): Unused;
+                present for interface compatibility
             assume_zero_noise (bool, optional): Whether to assume
                 deterministic consumption paths
 
