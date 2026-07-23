@@ -365,8 +365,7 @@ class RevenueGrowthGovernmentConsumptionSetter(GovernmentConsumptionSetter):
 
         return np.maximum(
             0.0,
-            (1 + revenue_growth)
-            * previous_desired_government_consumption,
+            (1 + revenue_growth) * previous_desired_government_consumption,
         )
 
 
