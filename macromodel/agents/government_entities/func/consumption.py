@@ -357,7 +357,10 @@ class AutoregressiveGrowthGovernmentConsumptionSetter(GovernmentConsumptionSette
 
         # Fitting based on target consumption
         if self.consistency == 1.0:
-            if self.fixed_total_government_consumption is None:
+            if (
+                self.fixed_total_government_consumption is None
+                or len(self.fixed_total_government_consumption) < current_time
+            ):
                 historic_total_consumption_growth = (
                     historic_total_consumption[1:] / historic_total_consumption[:-1] - 1.0
                 )
@@ -365,7 +368,7 @@ class AutoregressiveGrowthGovernmentConsumptionSetter(GovernmentConsumptionSette
                     np.exp(
                         ManualAutoregForecaster().forecast(
                             data=historic_total_consumption_growth,
-                            t=20,
+                            t=max(current_time + self.buffer, current_time),
                             assume_zero_noise=assume_zero_noise,
                         )
                     )
