@@ -643,12 +643,12 @@ class Households(Agent):
 
         # Target consumption
         if assume_zero_growth:
-            return np.outer(
+            target_consumption = np.outer(
                 self.ts.initial("consumption"),
                 self.states["consumption_weights_data"],
             ).astype(float)
         else:
-            return self.functions["consumption"].compute_target_consumption(
+            target_consumption = self.functions["consumption"].compute_target_consumption(
                 expected_inflation=expected_inflation,
                 current_cpi=current_cpi,
                 initial_cpi=initial_cpi,
@@ -669,6 +669,13 @@ class Households(Agent):
                 initial_taxes=initial_taxes,
                 bundle_matrix=self.bundle_matrix,
             )
+
+        # Optional per-household energy scale from CCC retrofit consumption hook.
+        # Shape (n_households, n_industries); defaults to 1 for non-eligible households.
+        if "retrofit_energy_scale" in self.states:
+            target_consumption = target_consumption * self.states["retrofit_energy_scale"]
+
+        return target_consumption
 
     def compute_target_investment(
         self,
