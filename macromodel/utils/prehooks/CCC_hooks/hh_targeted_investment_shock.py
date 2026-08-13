@@ -73,6 +73,8 @@ def create_targeted_hh_inv_prehook(
 
         if "retrofitted" not in properties.columns:
             properties["retrofitted"] = False
+        if "retrofitted_at" not in properties.columns:
+            properties["retrofitted_at"] = np.where(properties["retrofitted"], -1, np.iinfo(np.int32).max)
 
         if year not in yearly_capex:
             households.states["extra_investment"] = np.zeros((n_households, n_industries))
@@ -139,6 +141,7 @@ def create_targeted_hh_inv_prehook(
                 extra_investment[household_id, :] += capex_per_house
 
         properties.loc[selected_ids, "retrofitted"] = True
+        properties.loc[selected_ids, "retrofitted_at"] = t
         households.states["extra_investment"] = extra_investment
 
         if subsidy:
