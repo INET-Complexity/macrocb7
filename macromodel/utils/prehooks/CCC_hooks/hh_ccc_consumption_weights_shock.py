@@ -1,56 +1,43 @@
 """CCC household energy consumption-weight shock tied to retrofit status.
 
-Energy consumption factors from the CCC pathway are applied only to households
-linked to houses that were retrofitted in a *previous* timestep. Every eligible
-household receives the same industry energy multipliers.
+Fixed industry multipliers are applied only to households linked to houses that
+were retrofitted in a *previous* timestep. Every eligible household receives the
+same multipliers.
 """
 
 from __future__ import annotations
 
 import logging
-from typing import Callable
+from typing import Callable, Mapping
 
 import numpy as np
 import pandas as pd
 
 from macromodel.simulation import Simulation
 
+# Easy-to-edit defaults for retrofit energy consumption response.
+DEFAULT_ENERGY_MULTIPLIERS: dict[str, float] = {
+    "D": 1.5,
+    "B05": 0.1,
+}
+
 
 def create_hh_consumption_weights_prehook(
     country_code: str,
-    yearly_CCC_data: pd.DataFrame,
-    energy_split: dict | None = None,
+    energy_multipliers: Mapping[str, float] | None = None,
 ) -> Callable[[Simulation, int, int, int], None]:
     """Create a prehook that updates energy consumption after retrofit.
 
     Args:
         country_code: Country in the simulation to apply the shock to.
-        yearly_CCC_data: Household energy pathway (must include ``year`` and the
-            keys in ``energy_split``).
-        energy_split: Map from CCC energy column names to model industry codes.
-            Defaults to ``{"electricity": "D", "fossil fuel + gas": "B05"}``.
+        energy_multipliers: Fixed industry-code → multiplier map applied to
+            eligible households. Defaults to ``DEFAULT_ENERGY_MULTIPLIERS``
+            (``D=1.5``, ``B05=0.1``). Pass a new dict to override, e.g.
+            ``{"D": 1.2, "B05": 0.5}``.
     """
     applied = [False]
 
-    if energy_split is None:
-        energy_split = {"electricity": "D", "fossil fuel + gas": "B05"}
-
-    yearly_energy_updates = (
-        yearly_CCC_data.loc[:, ["year", *energy_split.keys()]]
-        .rename(columns=energy_split)
-        .drop_duplicates(subset="year")
-        .set_index("year")
-        .sort_index()
-    )
-
-    def _energy_factors_for_year(year: int, industries: list[str]) -> np.ndarray | None:
-        if year in yearly_energy_updates.index:
-            row = yearly_energy_updates.loc[year]
-        elif year > yearly_energy_updates.index.max():
-            row = yearly_energy_updates.loc[yearly_energy_updates.index.max()]
-        else:
-            return None
-        return row.reindex(industries, fill_value=1.0).to_numpy(dtype=float)
+    multipliers = dict(DEFAULT_ENERGY_MULTIPLIERS if energy_multipliers is None else energy_multipliers)
 
     def _households_eligible_for_energy_change(properties: pd.DataFrame, t: int, n_households: int) -> np.ndarray:
         """Households linked to houses retrofitted strictly before this timestep."""
@@ -85,13 +72,13 @@ def create_hh_consumption_weights_prehook(
         n_households = int(households.ts.n_households[0])
         properties = country.housing_market.states["properties"]
 
-        for energy_code in yearly_energy_updates.columns:
-            if energy_code not in industries:
-                logging.warning(
-                    f"Household Consumption Weights Hook: Industry '{energy_code}' not found in country '{country_code}'. "
-                    f"Available industries: {industries}"
-                )
-                return
+        missing = [code for code in multipliers if code not in industries]
+        if missing:
+            logging.warning(
+                f"Household Consumption Weights Hook: Industries {sorted(missing)} not found in country '{country_code}'. "
+                f"Available industries: {industries}"
+            )
+            return
 
         if month not in [1, 4, 7, 10]:
             logging.warning(
@@ -108,19 +95,16 @@ def create_hh_consumption_weights_prehook(
         else:
             baseline = np.asarray(households.initial_consumption_weights, dtype=float).reshape(-1)
 
-        # Restore shared weights to baseline so non-eligible households keep original energy shares.
         households.consumption_weights = baseline.copy()
 
-        energy_factors = _energy_factors_for_year(year, industries)
+        energy_factors = np.ones(n_industries, dtype=float)
+        for industry_code, factor in multipliers.items():
+            energy_factors[list(industries).index(industry_code)] = float(factor)
+
         scale = np.ones((n_households, n_industries), dtype=float)
-
-        if energy_factors is None:
-            households.states["retrofit_energy_scale"] = scale
-            return
-
         eligible_hh = _households_eligible_for_energy_change(properties, t=t, n_households=n_households)
         if len(eligible_hh) > 0:
-            # Same absolute/multiplicative energy change for every eligible household.
+            # Same fixed energy change for every eligible household.
             scale[eligible_hh, :] = energy_factors
             applied[0] = True
 
