@@ -175,6 +175,8 @@ class HousingMarket:
             n_houses=len(property_data),
             proportion=housing_market_configuration.initial_retrofitted_proportion,
         )
+        # -1 = retrofitted before the simulation; large sentinel = not yet retrofitted.
+        property_data["retrofitted_at"] = np.where(property_data["retrofitted"], -1, np.iinfo(np.int32).max)
 
         ts = create_housing_market_timeseries(
             data=property_data,
@@ -270,6 +272,10 @@ class HousingMarket:
             )
         else:
             states["retrofitted"] = states["retrofitted"].astype(bool)
+        if "retrofitted_at" not in states.columns:
+            states["retrofitted_at"] = np.where(states["retrofitted"], -1, np.iinfo(np.int32).max)
+        else:
+            states["retrofitted_at"] = states["retrofitted_at"].fillna(np.iinfo(np.int32).max).astype(int)
 
         # Create the corresponding time series object
         ts = create_housing_market_timeseries(
