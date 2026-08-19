@@ -496,6 +496,11 @@ class Simulation:
             pd.DataFrame: DataFrame containing detailed GDP breakdown for the country
         """
         return self.countries[country].gdp_components_df
+    
+    def get_country_debt_debug_output(self, country: str):
+        """Get detailed debt breakdown for a specific country.
+        """
+        return self.countries[country].debt_debug_output()
 
 
 def check_compatibility(
