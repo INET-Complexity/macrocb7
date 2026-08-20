@@ -15,32 +15,24 @@ import pandas as pd
 
 from macromodel.simulation import Simulation
 
-# Easy-to-edit defaults for retrofit energy consumption response.
-DEFAULT_ENERGY_MULTIPLIERS: dict[str, float] = {
-    "D": 1.5,
-    "B05": 0.1,
-}
-
-
 def create_hh_consumption_weights_prehook(
     country_code: str,
-    energy_multipliers: Mapping[str, float] | None = None,
+    energy_multipliers: Mapping[str, float],
 ) -> Callable[[Simulation, int, int, int], None]:
     """Create a prehook that updates energy consumption after retrofit.
 
     Args:
         country_code: Country in the simulation to apply the shock to.
         energy_multipliers: Fixed industry-code → multiplier map applied to
-            eligible households. Defaults to ``DEFAULT_ENERGY_MULTIPLIERS``
-            (``D=1.5``, ``B05=0.1``). Pass a new dict to override, e.g.
-            ``{"D": 1.2, "B05": 0.5}``.
+            eligible households. Values should be derived from CCC demand
+            ratios and represent multiplicative consumption factors.
     """
     applied = [False]
 
-    multipliers = dict(DEFAULT_ENERGY_MULTIPLIERS if energy_multipliers is None else energy_multipliers)
+    multipliers = dict(energy_multipliers)
 
     def _households_eligible_for_energy_change(properties: pd.DataFrame, t: int, n_households: int) -> np.ndarray:
-        """Households linked to houses retrofitted strictly before this timestep."""
+        """Households inhabiting houses retrofitted strictly before this timestep."""
         if "retrofitted" not in properties.columns or "retrofitted_at" not in properties.columns:
             return np.array([], dtype=int)
 
@@ -51,11 +43,9 @@ def create_hh_consumption_weights_prehook(
             return np.array([], dtype=int)
 
         selected = properties.loc[eligible_houses]
-        owners = selected["Corresponding Owner Household ID"].to_numpy(dtype=int)
         inhabitants = selected["Corresponding Inhabitant Household ID"].to_numpy(dtype=int)
-        household_ids = np.where(owners >= 0, owners, inhabitants)
-        valid = (household_ids >= 0) & (household_ids < n_households)
-        return np.unique(household_ids[valid])
+        valid_inhabitants = (inhabitants >= 0) & (inhabitants < n_households)
+        return np.unique(inhabitants[valid_inhabitants])
 
     def hh_consumption_weights_prehook(simulation: Simulation, t: int, year: int, month: int) -> None:
         if country_code not in simulation.countries:
