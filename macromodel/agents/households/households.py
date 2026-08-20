@@ -722,10 +722,11 @@ class Households(Agent):
             )
 
         if "extra_investment" in self.states:
-            return investment + self.states["extra_investment"]
-
+            extra_investment = self.states.get("extra_investment", np.zeros_like(investment))
         else:
-            return investment
+            extra_investment = np.zeros_like(investment)
+        self.ts.extra_investment.append(extra_investment)
+        return investment + extra_investment
 
     def prepare_housing_market_clearing(
         self,

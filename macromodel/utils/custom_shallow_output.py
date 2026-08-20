@@ -100,6 +100,9 @@ def _r_hh_target_investment(c):
 def _r_hh_realised_investment(c):
     return c.households.ts.get_aggregate("investment")
 
+def _r_hh_extra_investment(c):
+    return c.households.ts.get_aggregate("extra_investment")
+
 def _r_hh_industry_consumption(c, industry_code: str):
     historic = c.households.ts.historic("industry_consumption")
     industries = list(c.firms.industries)
@@ -137,6 +140,7 @@ REPORTING_VARIABLES = {
     "Household Realised Consumption": _r_hh_realised_consumption,
     "Household Target Investment": _r_hh_target_investment,
     "Household Realised Investment": _r_hh_realised_investment,
+    "Household Extra Investment": _r_hh_extra_investment,
     "Household Consumption D": _r_hh_consumption_d,
     "Household Consumption B05": _r_hh_consumption_b05,
     "Retrofitted Housing Proportion": _r_retrofitted_housing_proportion,
