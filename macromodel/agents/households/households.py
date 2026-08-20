@@ -968,6 +968,7 @@ class Households(Agent):
         self.ts.target_consumption_loans.append(
             self.functions["target_credit"].compute_target_consumption_loans(
                 target_consumption=self.ts.current("target_consumption"),
+                target_investment=self.ts.current("target_investment"),
                 income=self.ts.current("expected_income"),
                 rent=self.ts.current("rent"),
                 wealth_in_financial_assets=self.ts.current("wealth_financial_assets"),

@@ -46,6 +46,7 @@ class HouseholdTargetCredit(ABC):
     def compute_target_consumption_loans(
         self,
         target_consumption: np.ndarray,
+        target_investment: np.ndarray,
         income: np.ndarray,
         rent: np.ndarray,
         wealth_in_financial_assets: np.ndarray,
@@ -54,6 +55,7 @@ class HouseholdTargetCredit(ABC):
 
         Args:
             target_consumption (np.ndarray): Desired consumption
+            target_investment (np.ndarray): Desired investment
             income (np.ndarray): Household income
             rent (np.ndarray): Rental payments
             wealth_in_financial_assets (np.ndarray): Financial assets
@@ -100,6 +102,7 @@ class DefaultHouseholdTargetCredit(HouseholdTargetCredit):
     def compute_target_consumption_loans(
         self,
         target_consumption: np.ndarray,
+        target_investment: np.ndarray,
         income: np.ndarray,
         rent: np.ndarray,
         wealth_in_financial_assets: np.ndarray,
@@ -114,6 +117,7 @@ class DefaultHouseholdTargetCredit(HouseholdTargetCredit):
 
         Args:
             target_consumption (np.ndarray): Desired consumption
+            target_investment (np.ndarray): Desired investment
             income (np.ndarray): Household income
             rent (np.ndarray): Rental payments
             wealth_in_financial_assets (np.ndarray): Financial assets
@@ -123,7 +127,7 @@ class DefaultHouseholdTargetCredit(HouseholdTargetCredit):
         """
         return np.maximum(
             0.0,
-            target_consumption.sum(axis=1) - (income - rent) - wealth_in_financial_assets,
+            target_consumption.sum(axis=1) + target_investment.sum(axis=1) - (income - rent) - wealth_in_financial_assets,
         )
 
     def compute_target_mortgage(
