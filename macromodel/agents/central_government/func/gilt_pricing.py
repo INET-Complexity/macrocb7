@@ -1,10 +1,12 @@
 """Gilt auction price forecasting and issuance for UK central government debt management."""
 
+from abc import ABC, abstractmethod
+
 import numpy as np
 import pandas as pd
 
 DEFAULT_TERM_PREMIUM_PER_YEAR = 0.001
-DEFICIT_RISK_PREMIUM_SCALE = 0.01
+DEFICIT_RISK_PREMIUM_SCALE = 7.0
 
 
 def estimate_term_premium_per_year(gilts: pd.DataFrame, policy_rate: float) -> float:
@@ -41,8 +43,8 @@ def nearest_quarter_coupon_pct(rate_pct: float) -> float:
 def deficit_risk_premium_pct(deficit: float, debt: float) -> float:
     """Return the auction risk premium in percentage points from the fiscal position.
 
-    Scaled as ``50 * deficit / debt``, so a quarterly deficit of 1% of debt adds 0.5pp
-    to the realised yield and a 2% deficit-to-debt ratio adds 1.0pp.
+    Scaled as ``7 * deficit / debt``, so a quarterly deficit of 1% of debt adds 0.07pp
+    to the realised yield and a 2% deficit-to-debt ratio adds 0.14pp.
     """
     reference_stock = max(debt, 1.0)
     return DEFICIT_RISK_PREMIUM_SCALE * (deficit / reference_stock)
@@ -221,3 +223,77 @@ def issue_gilts_to_stock(
 
     updated_gilts = pd.concat([gilts, pd.DataFrame(new_rows)], ignore_index=True)
     return updated_gilts, realised_prices
+
+
+class GiltPricingModel(ABC):
+    """Abstract base class for UK gilt auction price forecasting and issuance."""
+
+    @abstractmethod
+    def forecast_prices_by_maturity(
+        self,
+        maturities: dict[int, float],
+        gilts: pd.DataFrame,
+        policy_rate: float,
+        year: int,
+        quarter: int,
+    ) -> dict[int, float]:
+        """Forecast clean auction prices for issuance at each requested maturity bucket."""
+        pass
+
+    @abstractmethod
+    def issue_gilts_to_stock(
+        self,
+        gilts: pd.DataFrame,
+        issuance_mix: dict[int, float],
+        policy_rate: float,
+        year: int,
+        quarter: int,
+        deficit: float,
+        debt: float,
+    ) -> tuple[pd.DataFrame, dict[int, float]]:
+        """Issue new gilts and return the updated stock plus realised prices by maturity."""
+        pass
+
+
+class ScalarPremia(GiltPricingModel):
+    """Gilt pricing from a single stock-implied term premium per year of maturity.
+
+    Forecast yields are ``policy_rate + term_premium_per_year * years``. Realised
+    auction yields add a deficit-based risk premium on top.
+    """
+
+    def forecast_prices_by_maturity(
+        self,
+        maturities: dict[int, float],
+        gilts: pd.DataFrame,
+        policy_rate: float,
+        year: int,
+        quarter: int,
+    ) -> dict[int, float]:
+        return forecast_prices_by_maturity(
+            maturities=maturities,
+            gilts=gilts,
+            policy_rate=policy_rate,
+            year=year,
+            quarter=quarter,
+        )
+
+    def issue_gilts_to_stock(
+        self,
+        gilts: pd.DataFrame,
+        issuance_mix: dict[int, float],
+        policy_rate: float,
+        year: int,
+        quarter: int,
+        deficit: float,
+        debt: float,
+    ) -> tuple[pd.DataFrame, dict[int, float]]:
+        return issue_gilts_to_stock(
+            gilts=gilts,
+            issuance_mix=issuance_mix,
+            policy_rate=policy_rate,
+            year=year,
+            quarter=quarter,
+            deficit=deficit,
+            debt=debt,
+        )

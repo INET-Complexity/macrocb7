@@ -25,9 +25,9 @@ class TestGiltPricing:
         assert nearest_quarter_coupon_pct(1.62) == pytest.approx(1.5)
 
     def test_deficit_risk_premium_scales_with_deficit_to_debt(self):
-        assert deficit_risk_premium_pct(deficit=10.0, debt=1000.0) == pytest.approx(0.0001)
-        assert deficit_risk_premium_pct(deficit=20.0, debt=1000.0) == pytest.approx(0.0002)
-        assert deficit_risk_premium_pct(deficit=-5.0, debt=1000.0) == pytest.approx(-0.00005)
+        assert deficit_risk_premium_pct(deficit=10.0, debt=1000.0) == pytest.approx(0.07)
+        assert deficit_risk_premium_pct(deficit=20.0, debt=1000.0) == pytest.approx(0.14)
+        assert deficit_risk_premium_pct(deficit=-5.0, debt=1000.0) == pytest.approx(-0.035)
 
     def test_forecast_prices_by_maturity(self):
         gilts = pd.DataFrame(
