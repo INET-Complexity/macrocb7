@@ -944,7 +944,7 @@ class Country:
             assume_zero_noise=self.assume_zero_noise,
         )
 
-    def update_realised_metrics(self) -> None:
+    def update_realised_metrics(self, year: int, month: int) -> None:
         """Update realized economic outcomes after market clearing.
 
         This method coordinates the comprehensive updating of all economic metrics after markets
@@ -1353,7 +1353,33 @@ class Country:
                 government_interest_rates=self.central_bank.ts.current("policy_rate")[0],
             )
         )
-        self.central_government.ts.debt.append(self.central_government.compute_debt())
+        quarter = (month - 1) // 3 + 1
+        self.central_government.revalue_ilg(
+            rpi_inflation=self.economy.ts.current("cpi_inflation")[0],
+        )
+        self.central_government.make_coupon_payments(quarter=quarter)
+        self.central_government.make_redemptions(year=year, quarter=quarter)
+        self.central_government.compute_net_cash_requirement()
+        issuance_mix = self.central_government.target_maturity_mix(
+            net_cash_requirement=self.central_government.ts.current("net_cash_requirement")[0],
+            year=year,
+            quarter=quarter,
+        )
+        self.central_government.forecast_gilt_prices(
+            maturities=issuance_mix,
+            policy_rate=self.central_bank.ts.current("policy_rate")[0],
+            year=year,
+            quarter=quarter,
+        )
+        self.central_government.issue_gilts(
+            issuance_mix=issuance_mix,
+            policy_rate=self.central_bank.ts.current("policy_rate")[0],
+            year=year,
+            quarter=quarter,
+            deficit=self.central_government.ts.current("deficit")[0],
+        )
+        if self.central_government.gilts_in_issue is None:
+            self.central_government.ts.debt.append(self.central_government.compute_debt())
 
         # Compute GDP
         self.economy.compute_gdp(

@@ -74,6 +74,9 @@ class SyntheticCentralGovernment(ABC):
         central_gov_data (pd.DataFrame): Preprocessed government data
         other_benefits_model (Optional[LinearRegression]): Model for estimating other benefits
         unemployment_benefits_model (Optional[LinearRegression]): Model for estimating unemployment benefits
+        gilts_in_issue (Optional[pd.DataFrame]): Processed UK gilt stocks in issue (GBR only)
+        gilt_holders (Optional[pd.DataFrame]): UK gilt holder distribution (GBR only)
+        maturity_weights (Optional[dict[int, float]]): Normalised gilt amounts by quarters to maturity (GBR only)
     """
 
     @abstractmethod
@@ -84,6 +87,9 @@ class SyntheticCentralGovernment(ABC):
         central_gov_data: pd.DataFrame,
         other_benefits_model: Optional[LinearRegression],
         unemployment_benefits_model: Optional[LinearRegression],
+        gilts_in_issue: Optional[pd.DataFrame] = None,
+        gilt_holders: Optional[pd.DataFrame] = None,
+        maturity_weights: Optional[dict[int, float]] = None,
     ):
         """Initialize the central government data container.
 
@@ -93,6 +99,9 @@ class SyntheticCentralGovernment(ABC):
             central_gov_data (pd.DataFrame): Initial data to preprocess
             other_benefits_model (Optional[LinearRegression]): Model for estimating other benefits
             unemployment_benefits_model (Optional[LinearRegression]): Model for estimating unemployment benefits
+            gilts_in_issue (Optional[pd.DataFrame]): Processed UK gilt stocks in issue
+            gilt_holders (Optional[pd.DataFrame]): UK gilt holder distribution
+            maturity_weights (Optional[dict[int, float]]): Normalised gilt amounts by quarters to maturity
         """
         self.country_name = country_name
         self.year = year
@@ -103,6 +112,9 @@ class SyntheticCentralGovernment(ABC):
         # regressive models
         self.unemployment_benefits_model = unemployment_benefits_model
         self.other_benefits_model = other_benefits_model
+        self.gilts_in_issue = gilts_in_issue
+        self.gilt_holders = gilt_holders
+        self.maturity_weights = maturity_weights
 
     def update_fields(
         self,

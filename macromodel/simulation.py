@@ -346,7 +346,7 @@ class Simulation:
         # After goods market clearing
         self.rest_of_the_world.record_bought_goods()
         for country in self.countries.values():
-            country.update_realised_metrics()
+            country.update_realised_metrics(year=self.timestep.year, month=self.timestep.month)
             country.update_population_structure()
 
         # Execute post-hooks after all metrics are updated

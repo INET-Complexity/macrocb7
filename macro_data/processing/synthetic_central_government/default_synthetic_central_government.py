@@ -34,6 +34,97 @@ from macro_data.processing.synthetic_central_government.synthetic_central_govern
     SyntheticCentralGovernment,
 )
 from macro_data.readers.default_readers import DataReaders
+from macro_data.readers.economic_data.dmo_reader import DMOReader
+
+_UNICODE_FRACTIONS = {
+    "¼": 0.25,
+    "½": 0.5,
+    "¾": 0.75,
+    "⅛": 0.125,
+    "⅜": 0.375,
+    "⅝": 0.625,
+    "⅞": 0.875,
+}
+_COUPON_Q1Q3_MONTHS = {"jan", "feb", "mar"}
+_COUPON_Q2Q4_MONTHS = {"apr", "may", "jun"}
+
+
+def _parse_gilt_interest_rate(name: str) -> float:
+    """Extract the coupon rate in percent from a DMO gilt name."""
+    rate_str = name.split("%", 1)[0].strip()
+    total = 0.0
+    remaining = rate_str
+    if remaining and remaining[0].isdigit():
+        digits = []
+        while remaining and (remaining[0].isdigit() or remaining[0] == "."):
+            digits.append(remaining[0])
+            remaining = remaining[1:]
+        total += float("".join(digits) or 0)
+    for symbol, value in _UNICODE_FRACTIONS.items():
+        if symbol in remaining:
+            total += value
+    return total
+
+
+def _coupon_month_token(coupon_part: str) -> str:
+    token = coupon_part.strip().split()[-1][:3].lower()
+    return token
+
+
+def _set_coupon_flags(coupon_dates: object) -> tuple[int, int]:
+    coupon_q1q3 = 0
+    coupon_q2q4 = 0
+    if pd.isna(coupon_dates):
+        return coupon_q1q3, coupon_q2q4
+    for part in str(coupon_dates).split("/"):
+        month = _coupon_month_token(part)
+        if month in _COUPON_Q1Q3_MONTHS:
+            coupon_q1q3 = 1
+        elif month in _COUPON_Q2Q4_MONTHS:
+            coupon_q2q4 = 1
+    return coupon_q1q3, coupon_q2q4
+
+
+def _maturity_year_from_name(name: str) -> int:
+    """Extract the maturity year from a DMO gilt name (final token)."""
+    return int(name.split()[-1])
+
+
+def process_gilts_in_issue(gilts_in_issue: pd.DataFrame, year: int, quarter: int) -> pd.DataFrame:
+    """Add processed gilt fields used for UK central-government initialisation."""
+    gilts = gilts_in_issue.copy()
+    gilts["interest_rate"] = gilts["name"].map(_parse_gilt_interest_rate)
+    gilts["coupon_q1q3"] = 0
+    gilts["coupon_q2q4"] = 0
+
+    coupon_flags = gilts["coupon_dates"].map(_set_coupon_flags)
+    gilts["coupon_q1q3"] = coupon_flags.map(lambda flags: flags[0])
+    gilts["coupon_q2q4"] = coupon_flags.map(lambda flags: flags[1])
+
+    maturity_dates = pd.to_datetime(gilts["maturity_date"], format="%d-%b-%y", errors="coerce")
+    gilts["maturity_year"] = gilts["name"].map(_maturity_year_from_name)
+    gilts["maturity_quarter"] = ((maturity_dates.dt.month - 1) // 3 + 1).astype("Int64")
+
+    gilts["quarters_til_maturity"] = (gilts["maturity_year"] - year) * 4 + (
+        gilts["maturity_quarter"] - quarter
+    )
+    gilts["coupon_due_mn"] = 0.5 * gilts["interest_rate"] * gilts["amount_in_issue_mn"]
+
+    index_linked = gilts["gilt_type"] == "index-linked"
+    missing_uplifted = gilts["uplifted_amount_mn"].isna()
+    gilts.loc[index_linked & missing_uplifted, "uplifted_amount_mn"] = (
+        gilts.loc[index_linked & missing_uplifted, "amount_in_issue_mn"]
+        * gilts.loc[index_linked & missing_uplifted, "index_ratio"]
+    )
+
+    return gilts.drop(columns=["coupon_dates", "maturity_date"])
+
+
+def compute_maturity_weights(gilts_in_issue: pd.DataFrame) -> dict[int, float]:
+    """Return normalised gilt stock weights by quarters until maturity."""
+    amounts_by_maturity = gilts_in_issue.groupby("quarters_til_maturity")["amount_in_issue_mn"].sum()
+    total_amount = gilts_in_issue["amount_in_issue_mn"].sum()
+    return {int(quarters): amount / total_amount for quarters, amount in amounts_by_maturity.items()}
 
 
 class DefaultSyntheticCGovernment(SyntheticCentralGovernment):
@@ -73,6 +164,9 @@ class DefaultSyntheticCGovernment(SyntheticCentralGovernment):
         central_gov_data: pd.DataFrame,
         other_benefits_model: Optional[LinearRegression],
         unemployment_benefits_model: Optional[LinearRegression],
+        gilts_in_issue: Optional[pd.DataFrame] = None,
+        gilt_holders: Optional[pd.DataFrame] = None,
+        maturity_weights: Optional[dict[int, float]] = None,
     ):
         """Initialize the central government data container.
 
@@ -82,6 +176,9 @@ class DefaultSyntheticCGovernment(SyntheticCentralGovernment):
             central_gov_data (pd.DataFrame): Initial data to preprocess
             other_benefits_model (Optional[LinearRegression]): Model for estimating other benefits
             unemployment_benefits_model (Optional[LinearRegression]): Model for estimating unemployment benefits
+            gilts_in_issue (Optional[pd.DataFrame]): Processed UK gilt stocks in issue
+            gilt_holders (Optional[pd.DataFrame]): UK gilt holder distribution
+            maturity_weights (Optional[dict[int, float]]): Normalised gilt amounts by quarters to maturity
         """
         super().__init__(
             country_name,
@@ -89,6 +186,9 @@ class DefaultSyntheticCGovernment(SyntheticCentralGovernment):
             central_gov_data,
             other_benefits_model,
             unemployment_benefits_model,
+            gilts_in_issue=gilts_in_issue,
+            gilt_holders=gilt_holders,
+            maturity_weights=maturity_weights,
         )
 
     @classmethod
@@ -97,6 +197,7 @@ class DefaultSyntheticCGovernment(SyntheticCentralGovernment):
         readers: DataReaders,
         country_name: Country,
         year: int,
+        quarter: int = 1,
         year_range: int = 10,
         regression_window: int = 48,
         equity_injection: float = 0.0,
@@ -118,6 +219,7 @@ class DefaultSyntheticCGovernment(SyntheticCentralGovernment):
             readers (DataReaders): Data source readers
             country_name (Country): Country to preprocess data for
             year (int): Reference year for preprocessing
+            quarter (int, optional): Initialisation quarter for DMO data. Defaults to 1.
             year_range (int, optional): Years of historical data to use. Defaults to 10.
             regression_window (int, optional): Months of data for model estimation. Defaults to 48.
             equity_injection (float, optional): Initial bank support level. Defaults to 0.0.
@@ -176,12 +278,24 @@ class DefaultSyntheticCGovernment(SyntheticCentralGovernment):
             }
         )
 
+        gilts_in_issue = None
+        gilt_holders = None
+        maturity_weights = None
+        if country_name == Country("GBR"):
+            dmo_reader = DMOReader(path=readers.dmo_path, year=year, quarter=quarter)
+            gilts_in_issue = process_gilts_in_issue(dmo_reader.gilts_in_issue, year=year, quarter=quarter)
+            maturity_weights = compute_maturity_weights(gilts_in_issue)
+            gilt_holders = dmo_reader.gilt_holders
+
         central_gov = DefaultSyntheticCGovernment(
             country_name=country_name,
             year=year,
             central_gov_data=central_gov_data,
             other_benefits_model=other_benefits_model,
             unemployment_benefits_model=unemployment_benefits_model,
+            gilts_in_issue=gilts_in_issue,
+            gilt_holders=gilt_holders,
+            maturity_weights=maturity_weights,
         )
         return central_gov
 

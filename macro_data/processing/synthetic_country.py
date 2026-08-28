@@ -215,7 +215,9 @@ class SyntheticCountry:
             This method should only be used for EU member countries. For non-EU
             countries, use proxied_synthetic_country instead.
         """
-        central_government = DefaultSyntheticCGovernment.from_readers(readers, country, year, year_range=year_range)
+        central_government = DefaultSyntheticCGovernment.from_readers(
+            readers, country, year, quarter=quarter, year_range=year_range
+        )
 
         total_unemployment_benefits = central_government.central_gov_data["Total Unemployment Benefits"].values[0]
 
@@ -394,7 +396,9 @@ class SyntheticCountry:
         Returns:
             SyntheticCountry: Initialized synthetic country instance
         """
-        central_government = DefaultSyntheticCGovernment.from_readers(readers, country, year, year_range=year_range)
+        central_government = DefaultSyntheticCGovernment.from_readers(
+            readers, country, year, quarter=quarter, year_range=year_range
+        )
 
         total_unemployment_benefits = central_government.central_gov_data["Total Unemployment Benefits"].values[0]
 
