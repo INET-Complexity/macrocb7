@@ -4,7 +4,7 @@ import numpy as np
 import pandas as pd
 
 DEFAULT_TERM_PREMIUM_PER_YEAR = 0.001
-DEFICIT_RISK_PREMIUM_SCALE = 50.0
+DEFICIT_RISK_PREMIUM_SCALE = 0.01
 
 
 def estimate_term_premium_per_year(gilts: pd.DataFrame, policy_rate: float) -> float:
@@ -18,7 +18,7 @@ def estimate_term_premium_per_year(gilts: pd.DataFrame, policy_rate: float) -> f
     return float(
         np.average(
             spread_per_year,
-            weights=gilts.loc[positive_maturity, "amount_in_issue_mn"],
+            weights=gilts.loc[positive_maturity, "amount_in_issue"],
         )
     )
 
@@ -154,7 +154,7 @@ def _coupon_flags_for_maturity_quarter(maturity_quarter: int) -> tuple[int, int]
 
 def build_new_gilt_row(
     coupon_pct: float,
-    amount_in_issue_mn: float,
+    amount_in_issue: float,
     maturity_year: int,
     maturity_quarter: int,
     quarters_til_maturity: int,
@@ -169,8 +169,8 @@ def build_new_gilt_row(
         "maturity_year": maturity_year,
         "maturity_quarter": maturity_quarter,
         "quarters_til_maturity": quarters_til_maturity,
-        "amount_in_issue_mn": amount_in_issue_mn,
-        "coupon_due_mn": 0.5 * coupon_pct * amount_in_issue_mn,
+        "amount_in_issue": amount_in_issue,
+        "coupon_due": 0.5 * (coupon_pct / 100) * amount_in_issue,
     }
 
 
@@ -209,7 +209,7 @@ def issue_gilts_to_stock(
         new_rows.append(
             build_new_gilt_row(
                 coupon_pct=coupon_pct,
-                amount_in_issue_mn=nominal_issued,
+                amount_in_issue=nominal_issued,
                 maturity_year=maturity_year,
                 maturity_quarter=maturity_quarter,
                 quarters_til_maturity=quarters_til_maturity,

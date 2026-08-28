@@ -23,6 +23,7 @@ from macro_data import SyntheticCentralGovernment
 from macro_data.processing import TaxData
 from macro_data.processing.synthetic_central_government.default_synthetic_central_government import (
     compute_maturity_weights,
+    total_gilts_in_issue,
 )
 from macromodel.agents.central_government.func.gilt_pricing import (
     deficit_risk_premium_pct,
@@ -46,7 +47,7 @@ def _index_linked_mask(gilts: pd.DataFrame) -> pd.Series:
 
 
 def _coupon_payments_due(gilts: pd.DataFrame, paying: pd.Series) -> float:
-    payments = gilts.loc[paying, "coupon_due_mn"].astype(float).copy()
+    payments = gilts.loc[paying, "coupon_due"].astype(float).copy()
     if "gilt_type" in gilts.columns and "index_ratio" in gilts.columns:
         index_linked = paying & _index_linked_mask(gilts)
         payments.loc[index_linked] *= gilts.loc[index_linked, "index_ratio"].astype(float)
@@ -54,22 +55,10 @@ def _coupon_payments_due(gilts: pd.DataFrame, paying: pd.Series) -> float:
 
 
 def _redemption_amount_due(gilts: pd.DataFrame, maturing: pd.Series) -> float:
-    amounts = gilts.loc[maturing, "amount_in_issue_mn"].astype(float).copy()
-    if "gilt_type" in gilts.columns and "uplifted_amount_mn" in gilts.columns:
+    amounts = gilts.loc[maturing, "amount_in_issue"].astype(float).copy()
+    if "gilt_type" in gilts.columns and "uplifted_amount" in gilts.columns:
         index_linked = maturing & _index_linked_mask(gilts)
-        amounts.loc[index_linked] = gilts.loc[index_linked, "uplifted_amount_mn"].astype(float)
-    return float(amounts.sum())
-
-
-def total_gilts_in_issue_mn(gilts: Optional[pd.DataFrame]) -> float:
-    """Return the total value of gilts in issue, using uplifted amounts for ILGs."""
-    if gilts is None or gilts.empty:
-        return 0.0
-
-    amounts = gilts["amount_in_issue_mn"].astype(float).copy()
-    if "gilt_type" in gilts.columns and "uplifted_amount_mn" in gilts.columns:
-        index_linked = _index_linked_mask(gilts)
-        amounts.loc[index_linked] = gilts.loc[index_linked, "uplifted_amount_mn"].astype(float)
+        amounts.loc[index_linked] = gilts.loc[index_linked, "uplifted_amount"].astype(float)
     return float(amounts.sum())
 
 
@@ -203,7 +192,7 @@ class CentralGovernment(Agent):
             else None
         )
         if gilts_in_issue is not None and not gilts_in_issue.empty:
-            ts.dicts["debt"] = [total_gilts_in_issue_mn(gilts_in_issue)]
+            ts.dicts["debt"] = [np.array([total_gilts_in_issue(gilts_in_issue)])]
 
         return cls(
             country_name,
@@ -445,6 +434,13 @@ class CentralGovernment(Agent):
             + household_rent_paid_to_government
         )
 
+    def _current_debt(self) -> float:
+        """Return the latest debt level as a scalar (£)."""
+        debt = self.ts.current("debt")
+        if isinstance(debt, (np.ndarray, list)):
+            return float(debt[0])
+        return float(debt)
+
     def compute_deficit(
         self,
         current_ind_activity: np.ndarray,
@@ -459,7 +455,8 @@ class CentralGovernment(Agent):
         - Unemployment benefits
         - Social transfers
         - Government spending
-        - Interest payments only included if not handled separately in gilts functions.
+        - Interest payments: policy rate on debt for non-GBR countries; gilt
+          coupons and redemptions for GBR (recorded before ``compute_deficit``).
         
         And:
         - Total revenue
@@ -480,9 +477,12 @@ class CentralGovernment(Agent):
         total_household_social_transfers = np.sum(current_household_social_transfers)
         all_benefits = total_unemployment_benefits + total_household_social_transfers
         if self.gilts_in_issue is None:
-            interest_payments = government_interest_rates * self.ts.current("debt")[0]
+            interest_payments = government_interest_rates * self._current_debt()
         else:
-            interest_payments = self.ts.current("total_gilts_redemptions")[0] + self.ts.current("total_gilts_coupons_paid")[0]
+            interest_payments = (
+                self.ts.current("total_gilts_redemptions")[0]
+                + self.ts.current("total_gilts_coupons_paid")[0]
+            )
             
         return np.array(
             [
@@ -502,17 +502,17 @@ class CentralGovernment(Agent):
         stock rather than the fiscal deficit directly.
 
         Returns:
-            np.ndarray: Government debt level (£mn)
+            np.ndarray: Government debt level (£)
         """
         if self.gilts_in_issue is not None:
-            return np.array([total_gilts_in_issue_mn(self.gilts_in_issue)])
+            return np.array([total_gilts_in_issue(self.gilts_in_issue)])
 
-        return np.array([self.ts.current("debt")[0] + self.ts.current("deficit")[0]])
+        return np.array([self._current_debt() + self.ts.current("deficit")[0]])
 
     def revalue_ilg(self, rpi_inflation: float) -> None:
         """Revalue index-linked gilts for the current period's RPI inflation.
 
-        Updates ``index_ratio`` and ``uplifted_amount_mn`` for index-linked
+        Updates ``index_ratio`` and ``uplifted_amount`` for index-linked
         gilts before coupon payments and redemptions are calculated.
 
         Args:
@@ -530,27 +530,27 @@ class CentralGovernment(Agent):
         inflation_factor = 1.0 + rpi_inflation
         self.gilts_in_issue.loc[index_linked, "index_ratio"] *= inflation_factor
 
-        if "uplifted_amount_mn" not in self.gilts_in_issue.columns:
-            self.gilts_in_issue["uplifted_amount_mn"] = np.nan
+        if "uplifted_amount" not in self.gilts_in_issue.columns:
+            self.gilts_in_issue["uplifted_amount"] = np.nan
 
-        missing_uplifted = index_linked & self.gilts_in_issue["uplifted_amount_mn"].isna()
-        self.gilts_in_issue.loc[missing_uplifted, "uplifted_amount_mn"] = (
-            self.gilts_in_issue.loc[missing_uplifted, "amount_in_issue_mn"]
+        missing_uplifted = index_linked & self.gilts_in_issue["uplifted_amount"].isna()
+        self.gilts_in_issue.loc[missing_uplifted, "uplifted_amount"] = (
+            self.gilts_in_issue.loc[missing_uplifted, "amount_in_issue"]
             * self.gilts_in_issue.loc[missing_uplifted, "index_ratio"]
         )
-        self.gilts_in_issue.loc[index_linked, "uplifted_amount_mn"] *= inflation_factor
+        self.gilts_in_issue.loc[index_linked, "uplifted_amount"] *= inflation_factor
 
     def make_coupon_payments(self, quarter: int) -> float:
         """Pay gilt coupons due in the current quarter.
 
-        In quarters 1 and 3, sums ``coupon_due_mn`` for gilts with ``coupon_q1q3 == 1``.
-        In quarters 2 and 4, sums ``coupon_due_mn`` for gilts with ``coupon_q2q4 == 1``.
+        In quarters 1 and 3, sums ``coupon_due`` for gilts with ``coupon_q1q3 == 1``.
+        In quarters 2 and 4, sums ``coupon_due`` for gilts with ``coupon_q2q4 == 1``.
 
         Args:
             quarter (int): Current calendar quarter (1-4)
 
         Returns:
-            float: Total coupon payments in £mn (zero for non-GBR countries)
+            float: Total coupon payments in £ (zero for non-GBR countries)
         """
         if self.gilts_in_issue is None or self.gilts_in_issue.empty:
             total_coupons_paid = 0.0
@@ -569,7 +569,7 @@ class CentralGovernment(Agent):
     def make_redemptions(self, year: int, quarter: int) -> float:
         """Redeem gilts maturing in the current quarter.
 
-        Sums ``amount_in_issue_mn`` for maturing gilts and removes them from
+        Sums ``amount_in_issue`` for maturing gilts and removes them from
         ``gilts_in_issue``.
 
         Args:
@@ -591,20 +591,7 @@ class CentralGovernment(Agent):
         self.ts.total_gilts_redemptions.append([total_gilts_redemptions])
         return total_gilts_redemptions
 
-    def compute_net_cash_requirement(self) -> float:
-        """Calculate net cash needed to cover the deficit and gilt cash flows.
-
-        Returns:
-            float: ``deficit + total_gilts_redemptions + total_gilts_coupons_paid``
-        """
-        net_cash_requirement = (
-            self.ts.current("deficit")[0]
-
-        )
-        self.ts.net_cash_requirement.append([net_cash_requirement])
-        return net_cash_requirement
-
-    def target_maturity_mix(self, net_cash_requirement: float, year: int, quarter: int) -> dict[int, float]:
+    def target_maturity_mix(self, deficit: float, year: int, quarter: int) -> dict[int, float]:
         """Split issuance across maturities to move the stock mix toward its target.
 
         Compares the target stock weights from initialisation with the current mix
@@ -613,17 +600,17 @@ class CentralGovernment(Agent):
         is underweight, issuance follows the target mix.
 
         Args:
-            net_cash_requirement (float): Cash to raise through new issuance (£mn)
+            deficit (float): Fiscal deficit to cover through new issuance (£)
             year (int): Current calendar year
             quarter (int): Current calendar quarter (1-4)
 
         Returns:
-            dict[int, float]: New issuance amount (£mn) by ``quarters_til_maturity``
+            dict[int, float]: New issuance amount (£) by ``quarters_til_maturity``
         """
         if (
             self.gilts_in_issue is None
             or self.target_maturity_weights is None
-            or net_cash_requirement <= 0
+            or deficit <= 0
         ):
             return {}
 
@@ -643,7 +630,7 @@ class CentralGovernment(Agent):
             total_issue_weight = sum(issue_weights.values())
 
         return {
-            maturity: net_cash_requirement * weight / total_issue_weight
+            maturity: deficit * weight / total_issue_weight
             for maturity, weight in issue_weights.items()
             if weight > 0
         }
@@ -696,24 +683,24 @@ class CentralGovernment(Agent):
         Nominal issued in each bucket is ``cash_target / (realised_price / 100)``.
 
         Args:
-            issuance_mix (dict[int, float]): Cash to raise (£mn) by ``quarters_til_maturity``
+            issuance_mix (dict[int, float]): Cash to raise (£) by ``quarters_til_maturity``
             policy_rate (float): Current central bank policy rate (decimal)
             year (int): Current calendar year
             quarter (int): Current calendar quarter (1-4)
-            deficit (float): Current fiscal deficit (£mn)
+            deficit (float): Current fiscal deficit (£)
 
         Returns:
             dict[int, float]: Realised clean price per £100 nominal by maturity bucket
         """
         if self.gilts_in_issue is None or self.gilts_in_issue.empty or not issuance_mix:
-            self.ts.gilt_risk_premium.append([0.0])
+            self.ts.deficit_risk_premium_pct.append([0.0])
             if self.gilts_in_issue is not None:
                 self.ts.debt.append(self.compute_debt())
             return {}
 
-        debt = float(self.ts.current("debt")[0])
-        gilt_risk_premium = deficit_risk_premium_pct(deficit, debt)
-        self.ts.gilt_risk_premium.append([gilt_risk_premium])
+        debt = self._current_debt()
+        deficit_risk_premium = deficit_risk_premium_pct(deficit, debt)
+        self.ts.deficit_risk_premium_pct.append([deficit_risk_premium])
         self.gilts_in_issue, realised_prices = issue_gilts_to_stock(
             gilts=self.gilts_in_issue,
             issuance_mix=issuance_mix,

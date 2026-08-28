@@ -28,8 +28,7 @@ class TestCentralGovernment:
             "total_other_benefits",
             "total_gilts_coupons_paid",
             "total_gilts_redemptions",
-            "net_cash_requirement",
-            "gilt_risk_premium",
+            "deficit_risk_premium_pct",
         ]:
             assert ts_key in test_central_government.ts.get_keys()
 
@@ -40,8 +39,8 @@ class TestCentralGovernment:
                 "name": ["Gilt A", "Gilt B", "Gilt C"],
                 "coupon_q1q3": [1, 0, 1],
                 "coupon_q2q4": [0, 1, 0],
-                "coupon_due_mn": [10.0, 20.0, 30.0],
-                "amount_in_issue_mn": [100.0, 200.0, 300.0],
+                "coupon_due": [10.0, 20.0, 30.0],
+                "amount_in_issue": [100.0, 200.0, 300.0],
                 "maturity_year": [2019, 2019, 2020],
                 "maturity_quarter": [1, 1, 2],
             }
@@ -67,42 +66,48 @@ class TestCentralGovernment:
         assert test_central_government.gilts_in_issue.iloc[0]["name"] == "Gilt C"
         assert test_central_government.ts.current("total_gilts_redemptions")[0] == pytest.approx(300.0)
 
-    def test__compute_net_cash_requirement(self, test_central_government, sample_gilts_in_issue):
+    def test__compute_deficit_includes_gilt_cash_flows(self, test_central_government, sample_gilts_in_issue):
         test_central_government.gilts_in_issue = sample_gilts_in_issue.copy()
-        test_central_government.ts.deficit.append([100.0])
+        deficit_kwargs = {
+            "current_ind_activity": np.array([]),
+            "current_household_social_transfers": np.array([]),
+            "current_government_nominal_amount_spent": np.array([]),
+            "government_interest_rates": 0.01,
+        }
+
+        deficit_before = test_central_government.compute_deficit(**deficit_kwargs)[0]
         test_central_government.make_coupon_payments(quarter=1)
         test_central_government.make_redemptions(year=2019, quarter=1)
+        deficit_after = test_central_government.compute_deficit(**deficit_kwargs)[0]
 
-        net_cash_requirement = test_central_government.compute_net_cash_requirement()
-        assert net_cash_requirement == pytest.approx(440.0)
-        assert test_central_government.ts.current("net_cash_requirement")[0] == pytest.approx(440.0)
+        assert deficit_after - deficit_before == pytest.approx(340.0)
 
     def test__target_maturity_mix_returns_empty_without_gilts(self, test_central_government):
-        assert test_central_government.target_maturity_mix(net_cash_requirement=100.0, year=2019, quarter=1) == {}
+        assert test_central_government.target_maturity_mix(deficit=100.0, year=2019, quarter=1) == {}
 
     def test__target_maturity_mix_returns_empty_for_non_positive_cash(self, test_central_government):
         test_central_government.target_maturity_weights = {5: 1.0}
         test_central_government.gilts_in_issue = pd.DataFrame(
             {
-                "amount_in_issue_mn": [100.0],
+                "amount_in_issue": [100.0],
                 "maturity_year": [2020],
                 "maturity_quarter": [2],
             }
         )
-        assert test_central_government.target_maturity_mix(net_cash_requirement=0.0, year=2019, quarter=1) == {}
+        assert test_central_government.target_maturity_mix(deficit=0.0, year=2019, quarter=1) == {}
 
     def test__target_maturity_mix_issuance_fills_underweight_bucket(self, test_central_government):
         test_central_government.target_maturity_weights = {0: 0.5, 5: 0.5}
         test_central_government.gilts_in_issue = pd.DataFrame(
             {
-                "amount_in_issue_mn": [300.0],
+                "amount_in_issue": [300.0],
                 "maturity_year": [2020],
                 "maturity_quarter": [2],
             }
         )
 
         issuance = test_central_government.target_maturity_mix(
-            net_cash_requirement=100.0,
+            deficit=100.0,
             year=2019,
             quarter=1,
         )
@@ -114,14 +119,14 @@ class TestCentralGovernment:
         test_central_government.target_maturity_weights = {5: 1.0}
         test_central_government.gilts_in_issue = pd.DataFrame(
             {
-                "amount_in_issue_mn": [300.0],
+                "amount_in_issue": [300.0],
                 "maturity_year": [2020],
                 "maturity_quarter": [2],
             }
         )
 
         issuance = test_central_government.target_maturity_mix(
-            net_cash_requirement=100.0,
+            deficit=100.0,
             year=2019,
             quarter=1,
         )
@@ -132,7 +137,7 @@ class TestCentralGovernment:
         test_central_government.gilts_in_issue = pd.DataFrame(
             {
                 "interest_rate": [1.0, 2.0],
-                "amount_in_issue_mn": [100.0, 100.0],
+                "amount_in_issue": [100.0, 100.0],
                 "maturity_year": [2024, 2029],
                 "maturity_quarter": [1, 1],
             }
@@ -166,11 +171,11 @@ class TestCentralGovernment:
                 "maturity_year": [2029],
                 "maturity_quarter": [1],
                 "quarters_til_maturity": [40],
-                "amount_in_issue_mn": [100.0],
-                "coupon_due_mn": [1.0],
+                "amount_in_issue": [100.0],
+                "coupon_due": [1.0],
             }
         )
-        test_central_government.ts["debt"] = [1000.0]
+        test_central_government.ts.dicts["debt"] = [np.array([1000.0])]
 
         realised_prices = test_central_government.issue_gilts(
             issuance_mix={20: 50.0},
@@ -182,10 +187,10 @@ class TestCentralGovernment:
 
         assert len(test_central_government.gilts_in_issue) == 2
         assert 20 in realised_prices
-        assert test_central_government.ts.current("gilt_risk_premium")[0] == pytest.approx(0.5)
+        assert test_central_government.ts.current("deficit_risk_premium_pct")[0] == pytest.approx(0.0001)
         new_gilt = test_central_government.gilts_in_issue.iloc[-1]
         assert new_gilt["interest_rate"] % 0.25 == pytest.approx(0.0)
-        assert new_gilt["amount_in_issue_mn"] * realised_prices[20] / 100 == pytest.approx(50.0)
+        assert new_gilt["amount_in_issue"] * realised_prices[20] / 100 == pytest.approx(50.0)
 
     @pytest.fixture
     def sample_index_linked_gilts(self):
@@ -195,10 +200,10 @@ class TestCentralGovernment:
                 "gilt_type": ["index-linked", "index-linked"],
                 "coupon_q1q3": [0, 1],
                 "coupon_q2q4": [1, 0],
-                "coupon_due_mn": [10.0, 20.0],
-                "amount_in_issue_mn": [100.0, 200.0],
+                "coupon_due": [10.0, 20.0],
+                "amount_in_issue": [100.0, 200.0],
                 "index_ratio": [1.1, 1.2],
-                "uplifted_amount_mn": [110.0, 240.0],
+                "uplifted_amount": [110.0, 240.0],
                 "maturity_year": [2019, 2020],
                 "maturity_quarter": [1, 1],
             }
@@ -210,9 +215,9 @@ class TestCentralGovernment:
 
         revalued = test_central_government.gilts_in_issue
         assert revalued.loc[0, "index_ratio"] == pytest.approx(1.1 * 1.02)
-        assert revalued.loc[0, "uplifted_amount_mn"] == pytest.approx(110.0 * 1.02)
+        assert revalued.loc[0, "uplifted_amount"] == pytest.approx(110.0 * 1.02)
         assert revalued.loc[1, "index_ratio"] == pytest.approx(1.2 * 1.02)
-        assert revalued.loc[1, "uplifted_amount_mn"] == pytest.approx(240.0 * 1.02)
+        assert revalued.loc[1, "uplifted_amount"] == pytest.approx(240.0 * 1.02)
 
     def test__make_coupon_payments_scales_index_linked_by_index_ratio(
         self, test_central_government, sample_index_linked_gilts
@@ -233,8 +238,8 @@ class TestCentralGovernment:
         test_central_government.gilts_in_issue = pd.DataFrame(
             {
                 "gilt_type": ["conventional", "index-linked"],
-                "amount_in_issue_mn": [100.0, 200.0],
-                "uplifted_amount_mn": [np.nan, 240.0],
+                "amount_in_issue": [100.0, 200.0],
+                "uplifted_amount": [np.nan, 240.0],
             }
         )
         test_central_government.ts.deficit.append([50.0])

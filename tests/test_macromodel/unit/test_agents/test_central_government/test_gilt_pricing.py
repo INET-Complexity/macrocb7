@@ -25,15 +25,15 @@ class TestGiltPricing:
         assert nearest_quarter_coupon_pct(1.62) == pytest.approx(1.5)
 
     def test_deficit_risk_premium_scales_with_deficit_to_debt(self):
-        assert deficit_risk_premium_pct(deficit=10.0, debt=1000.0) == pytest.approx(0.5)
-        assert deficit_risk_premium_pct(deficit=20.0, debt=1000.0) == pytest.approx(1.0)
-        assert deficit_risk_premium_pct(deficit=-5.0, debt=1000.0) == pytest.approx(-0.25)
+        assert deficit_risk_premium_pct(deficit=10.0, debt=1000.0) == pytest.approx(0.0001)
+        assert deficit_risk_premium_pct(deficit=20.0, debt=1000.0) == pytest.approx(0.0002)
+        assert deficit_risk_premium_pct(deficit=-5.0, debt=1000.0) == pytest.approx(-0.00005)
 
     def test_forecast_prices_by_maturity(self):
         gilts = pd.DataFrame(
             {
                 "interest_rate": [1.0, 2.0],
-                "amount_in_issue_mn": [100.0, 100.0],
+                "amount_in_issue": [100.0, 100.0],
                 "maturity_year": [2024, 2029],
                 "maturity_quarter": [1, 1],
             }
@@ -55,7 +55,7 @@ class TestGiltPricing:
         gilts = pd.DataFrame(
             {
                 "interest_rate": [1.0, 2.0],
-                "amount_in_issue_mn": [100.0, 100.0],
+                "amount_in_issue": [100.0, 100.0],
                 "maturity_year": [2024, 2029],
                 "maturity_quarter": [1, 1],
             }
@@ -91,8 +91,8 @@ class TestGiltPricing:
                 "maturity_year": [2024],
                 "maturity_quarter": [1],
                 "quarters_til_maturity": [20],
-                "amount_in_issue_mn": [100.0],
-                "coupon_due_mn": [1.0],
+                "amount_in_issue": [100.0],
+                "coupon_due": [1.0],
             }
         )
 
@@ -109,5 +109,5 @@ class TestGiltPricing:
         assert len(updated_gilts) == 2
         new_gilt = updated_gilts.iloc[-1]
         assert new_gilt["interest_rate"] % 0.25 == pytest.approx(0.0)
-        cash_raised = new_gilt["amount_in_issue_mn"] * realised_prices[20] / 100
+        cash_raised = new_gilt["amount_in_issue"] * realised_prices[20] / 100
         assert cash_raised == pytest.approx(50.0)

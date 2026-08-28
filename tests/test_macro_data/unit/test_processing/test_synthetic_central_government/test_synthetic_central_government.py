@@ -7,6 +7,7 @@ import pytest
 from macro_data.configuration.countries import Country
 from macro_data.processing.synthetic_central_government.default_synthetic_central_government import (
     DefaultSyntheticCGovernment,
+    GBP_PER_MN,
     compute_maturity_weights,
     process_gilts_in_issue,
 )
@@ -59,14 +60,17 @@ class TestSyntheticCentralGovernment:
         assert gilts.loc[gilts["name"] == "1¾% Treasury Gilt 2019", "maturity_year"].iloc[0] == 2019
         assert gilts.loc[gilts["name"] == "1¾% Treasury Gilt 2019", "maturity_quarter"].iloc[0] == 3
         assert gilts.loc[gilts["name"] == "1¾% Treasury Gilt 2019", "quarters_til_maturity"].iloc[0] == 2
-        assert gilts.loc[gilts["name"] == "1¾% Treasury Gilt 2019", "coupon_due_mn"].iloc[0] == pytest.approx(
-            0.5 * 1.75 * 36504.8
+        assert gilts.loc[gilts["name"] == "1¾% Treasury Gilt 2019", "coupon_due"].iloc[0] == pytest.approx(
+            0.5 * (1.75 / 100) * 36504.8 * GBP_PER_MN
         )
+        assert gilts.loc[gilts["name"] == "1¾% Treasury Gilt 2019", "coupon_due"].iloc[0] < gilts.loc[
+            gilts["name"] == "1¾% Treasury Gilt 2019", "amount_in_issue"
+        ].iloc[0]
         assert gilts.loc[gilts["name"] == "2% Treasury Gilt 2020", "quarters_til_maturity"].iloc[0] == 6
 
         ilg = gilts[gilts["gilt_type"] == "index-linked"].iloc[0]
         assert ilg["index_ratio"] == pytest.approx(1.13288, rel=1e-4)
-        assert ilg["uplifted_amount_mn"] == pytest.approx(8182.9 * 1.13288, rel=1e-4)
+        assert ilg["uplifted_amount"] == pytest.approx(8182.9 * 1.13288 * GBP_PER_MN, rel=1e-4)
 
         gilt_2071 = gilts[gilts["name"] == "1⅝% Treasury Gilt 2071"].iloc[0]
         assert gilt_2071["maturity_year"] == 2071
@@ -75,8 +79,8 @@ class TestSyntheticCentralGovernment:
         maturity_weights = compute_maturity_weights(gilts)
         assert min(maturity_weights) >= 0
         weight_at_2q = (
-            gilts.loc[gilts["quarters_til_maturity"] == 2, "amount_in_issue_mn"].sum()
-            / gilts["amount_in_issue_mn"].sum()
+            gilts.loc[gilts["quarters_til_maturity"] == 2, "amount_in_issue"].sum()
+            / gilts["amount_in_issue"].sum()
         )
         assert maturity_weights[2] == pytest.approx(weight_at_2q)
         assert sum(maturity_weights.values()) == pytest.approx(1.0)
@@ -90,8 +94,8 @@ class TestSyntheticCentralGovernment:
                 "maturity_year",
                 "maturity_quarter",
                 "quarters_til_maturity",
-                "coupon_due_mn",
-                "amount_in_issue_mn",
+                "coupon_due",
+                "amount_in_issue",
             ]
         ]
 

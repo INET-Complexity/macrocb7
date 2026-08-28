@@ -1343,6 +1343,12 @@ class Country:
                 )
             ]
         )
+        quarter = (month - 1) // 3 + 1
+        self.central_government.revalue_ilg(
+            rpi_inflation=self.economy.ts.current("cpi_inflation")[0],
+        )
+        self.central_government.make_coupon_payments(quarter=quarter)
+        self.central_government.make_redemptions(year=year, quarter=quarter)
         self.central_government.ts.deficit.append(
             self.central_government.compute_deficit(
                 current_ind_activity=self.individuals.states["Activity Status"],
@@ -1353,15 +1359,8 @@ class Country:
                 government_interest_rates=self.central_bank.ts.current("policy_rate")[0],
             )
         )
-        quarter = (month - 1) // 3 + 1
-        self.central_government.revalue_ilg(
-            rpi_inflation=self.economy.ts.current("cpi_inflation")[0],
-        )
-        self.central_government.make_coupon_payments(quarter=quarter)
-        self.central_government.make_redemptions(year=year, quarter=quarter)
-        self.central_government.compute_net_cash_requirement()
         issuance_mix = self.central_government.target_maturity_mix(
-            net_cash_requirement=self.central_government.ts.current("net_cash_requirement")[0],
+            deficit=self.central_government.ts.current("deficit")[0],
             year=year,
             quarter=quarter,
         )
@@ -1495,6 +1494,9 @@ class Country:
             "Consumption Expansion Loan Debt": self.households.consumption_loan_debt(),
             "Mortgage Debt": self.households.mortgage_debt(),
             "Central Bank Policy Rate": self.central_bank.ts.get_aggregate("policy_rate"),
+            "Government Debt": self.central_government.ts.get_aggregate("debt"),
+            "Government Deficit": self.central_government.ts.get_aggregate("deficit"),
+            "Deficit Risk Premium (pp)": self.central_government.ts.get_aggregate("deficit_risk_premium_pct"),
         }
 
         if self.add_emissions:

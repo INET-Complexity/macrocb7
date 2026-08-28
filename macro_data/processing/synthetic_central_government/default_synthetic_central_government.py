@@ -47,6 +47,54 @@ _UNICODE_FRACTIONS = {
 }
 _COUPON_Q1Q3_MONTHS = {"jan", "feb", "mar"}
 _COUPON_Q2Q4_MONTHS = {"apr", "may", "jun"}
+GBP_PER_MN = 1_000_000
+
+_GILT_MN_COLUMNS = {
+    "amount_in_issue_mn": "amount_in_issue",
+    "uplifted_amount_mn": "uplifted_amount",
+    "stripped_amount_mn": "stripped_amount",
+    "official_holdings_mn": "official_holdings",
+}
+
+
+def convert_gilt_mn_amounts_to_pounds(gilts: pd.DataFrame) -> pd.DataFrame:
+    """Convert DMO gilt amount columns from £mn to £."""
+    gilts = gilts.copy()
+    for mn_column, pound_column in _GILT_MN_COLUMNS.items():
+        if mn_column in gilts.columns:
+            gilts[pound_column] = gilts[mn_column].astype(float) * GBP_PER_MN
+            gilts = gilts.drop(columns=[mn_column])
+    return gilts
+
+
+def process_gilt_holders(gilt_holders: pd.DataFrame) -> pd.DataFrame:
+    """Convert DMO gilt-holder amount columns from £mn to £."""
+    holders = gilt_holders.copy()
+    if "amount_mn" in holders.columns:
+        holders["amount"] = holders["amount_mn"].astype(float) * GBP_PER_MN
+        holders = holders.drop(columns=["amount_mn"])
+    return holders
+
+
+def recompute_coupon_due(gilts: pd.DataFrame) -> pd.DataFrame:
+    """Set semi-annual ``coupon_due`` from coupon rate (percent) and amount in issue."""
+    gilts = gilts.copy()
+    gilts["coupon_due"] = (
+        0.5 * (gilts["interest_rate"].astype(float) / 100) * gilts["amount_in_issue"].astype(float)
+    )
+    return gilts
+
+
+def total_gilts_in_issue(gilts: pd.DataFrame) -> float:
+    """Return the total value of gilts in issue (£), using uplifted amounts for ILGs."""
+    if gilts.empty:
+        return 0.0
+
+    amounts = gilts["amount_in_issue"].astype(float).copy()
+    if "gilt_type" in gilts.columns and "uplifted_amount" in gilts.columns:
+        index_linked = gilts["gilt_type"] == "index-linked"
+        amounts.loc[index_linked] = gilts.loc[index_linked, "uplifted_amount"].astype(float)
+    return float(amounts.sum())
 
 
 def _parse_gilt_interest_rate(name: str) -> float:
@@ -91,8 +139,11 @@ def _maturity_year_from_name(name: str) -> int:
 
 
 def process_gilts_in_issue(gilts_in_issue: pd.DataFrame, year: int, quarter: int) -> pd.DataFrame:
-    """Add processed gilt fields used for UK central-government initialisation."""
-    gilts = gilts_in_issue.copy()
+    """Add processed gilt fields used for UK central-government initialisation.
+
+    DMO source amounts are converted from £mn to £ before derived fields are computed.
+    """
+    gilts = convert_gilt_mn_amounts_to_pounds(gilts_in_issue)
     gilts["interest_rate"] = gilts["name"].map(_parse_gilt_interest_rate)
     gilts["coupon_q1q3"] = 0
     gilts["coupon_q2q4"] = 0
@@ -108,22 +159,23 @@ def process_gilts_in_issue(gilts_in_issue: pd.DataFrame, year: int, quarter: int
     gilts["quarters_til_maturity"] = (gilts["maturity_year"] - year) * 4 + (
         gilts["maturity_quarter"] - quarter
     )
-    gilts["coupon_due_mn"] = 0.5 * gilts["interest_rate"] * gilts["amount_in_issue_mn"]
 
     index_linked = gilts["gilt_type"] == "index-linked"
-    missing_uplifted = gilts["uplifted_amount_mn"].isna()
-    gilts.loc[index_linked & missing_uplifted, "uplifted_amount_mn"] = (
-        gilts.loc[index_linked & missing_uplifted, "amount_in_issue_mn"]
+    missing_uplifted = gilts["uplifted_amount"].isna()
+    gilts.loc[index_linked & missing_uplifted, "uplifted_amount"] = (
+        gilts.loc[index_linked & missing_uplifted, "amount_in_issue"]
         * gilts.loc[index_linked & missing_uplifted, "index_ratio"]
     )
+
+    gilts = recompute_coupon_due(gilts)
 
     return gilts.drop(columns=["coupon_dates", "maturity_date"])
 
 
 def compute_maturity_weights(gilts_in_issue: pd.DataFrame) -> dict[int, float]:
     """Return normalised gilt stock weights by quarters until maturity."""
-    amounts_by_maturity = gilts_in_issue.groupby("quarters_til_maturity")["amount_in_issue_mn"].sum()
-    total_amount = gilts_in_issue["amount_in_issue_mn"].sum()
+    amounts_by_maturity = gilts_in_issue.groupby("quarters_til_maturity")["amount_in_issue"].sum()
+    total_amount = gilts_in_issue["amount_in_issue"].sum()
     return {int(quarters): amount / total_amount for quarters, amount in amounts_by_maturity.items()}
 
 
@@ -285,7 +337,8 @@ class DefaultSyntheticCGovernment(SyntheticCentralGovernment):
             dmo_reader = DMOReader(path=readers.dmo_path, year=year, quarter=quarter)
             gilts_in_issue = process_gilts_in_issue(dmo_reader.gilts_in_issue, year=year, quarter=quarter)
             maturity_weights = compute_maturity_weights(gilts_in_issue)
-            gilt_holders = dmo_reader.gilt_holders
+            gilt_holders = process_gilt_holders(dmo_reader.gilt_holders)
+            central_gov_data["Debt"] = [total_gilts_in_issue(gilts_in_issue)]
 
         central_gov = DefaultSyntheticCGovernment(
             country_name=country_name,
