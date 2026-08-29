@@ -147,18 +147,22 @@ def _labour_force(oecd: OECDEconData, country: Country) -> pd.Series:
     return df.sort_index()
 
 
-def extract_labour_market_data(
-    country: str,
-    raw_data_path: Optional[Path | str] = None,
-    start: str | pd.Timestamp = DEFAULT_START,
-    end: str | pd.Timestamp = DEFAULT_END,
-) -> pd.DataFrame:
+def extract_labour_market_data(country: str, raw_data_path: Path,
+                               start: str | pd.Timestamp = DEFAULT_START, end: str | pd.Timestamp = DEFAULT_END,
+                               store_in_path: Path | None = None) -> pd.DataFrame | None:
     """Assemble the empirical labour-market series for a country on a quarterly grid.
 
     Returns a DataFrame indexed by quarter start whose columns follow
     ``LABOUR_MARKET_OBSERVABLES`` (the entries listed in
     ``UNOBSERVED_OBSERVABLES`` are all-NaN), followed by the auxiliary level
     series in ``AUXILIARY_SERIES``.
+
+    Args:
+        country:
+        end:
+        start:
+        raw_data_path:
+        store_in_path:
     """
     COUNTRY = Country(country)
     path = resolve_raw_data_path(raw_data_path)
@@ -184,7 +188,13 @@ def extract_labour_market_data(
     frame["labour_force"] = labour_force
     frame["employment"] = labour_force * (1.0 - frame["unemployment_rate"])
 
-    return frame
+    payload = build_payload(frame, country, "quarterly", path)
+
+    if store_in_path:
+        save_observed_data(payload, store_in_path)
+        return None
+    else:
+        return frame
 
 
 def build_payload(frame: pd.DataFrame, country: str, frequency: str, raw_data_path: Path) -> dict:
@@ -211,27 +221,7 @@ def build_payload(frame: pd.DataFrame, country: str, frequency: str, raw_data_pa
     }
 
 
-def save_observed_data(country: str, start: str, end: str, payload: dict, output_dir: Path | str) -> Path:
-    output_path = Path(output_dir) / f"{country}_{start}-{end}.npy"
-    output_path.parent.mkdir(parents=True, exist_ok=True)
+def save_observed_data(payload: dict, output_path: Path | str) -> Path:
+    output_path = Path(output_path)
     np.save(output_path, payload, allow_pickle=True)
     return output_path
-
-
-if __name__ == "__main__":
-    country =  "FRA"
-    start = "1995-01-01"
-    end = "2019-10-01"
-    output_path = "/home/marves/code/oxford/data/cb7/output/"
-  
-    raw_data_path = resolve_raw_data_path( "/media/marves/MARCELA128/oxford_data/raw_data/")
-    frame = extract_labour_market_data(country, raw_data_path, start=start, end=end)
-
-    frequency = "Q"
-
-    payload = build_payload(frame, country=country, frequency=frequency, raw_data_path=raw_data_path)
-    output_path = save_observed_data(country, start, end,  payload, output_path)
-
-    print(f"Wrote {output_path} with {len(frame)} {frequency} observations for {country}.")
-    print("End of ground truth data extraction")
-
