@@ -127,7 +127,10 @@ class DefaultHouseholdTargetCredit(HouseholdTargetCredit):
         """
         return np.maximum(
             0.0,
-            target_consumption.sum(axis=1) + target_investment.sum(axis=1) - (income - rent) - wealth_in_financial_assets,
+            target_consumption.sum(axis=1)
+            + target_investment.sum(axis=1)
+            - (income - rent)
+            - wealth_in_financial_assets,
         )
 
     def compute_target_mortgage(

@@ -373,9 +373,7 @@ class CreditMarket:
                 getattr(self.ts, f"unmet_demand_borrower_restrictions_{suffix}").append(
                     [info["unmet_demand_borrower_restrictions"]]
                 )
-                getattr(self.ts, f"unmet_demand_lender_supply_{suffix}").append(
-                    [info["unmet_demand_lender_supply"]]
-                )
+                getattr(self.ts, f"unmet_demand_lender_supply_{suffix}").append([info["unmet_demand_lender_supply"]])
                 getattr(self.ts, f"supply_constrained_{suffix}").append([info["supply_constrained"]])
                 for restriction_name, unmet_value in info["unmet_by_restriction"].items():
                     getattr(self.ts, f"unmet_demand_{restriction_name}_{suffix}").append([unmet_value])
@@ -388,9 +386,7 @@ class CreditMarket:
                 [diagnostics["effective_supply_fraction_households_consumption"]]
             )
             self.ts.effective_supply_fraction_mortgages.append([diagnostics["effective_supply_fraction_mortgages"]])
-            self.ts.total_max_capital_adequacy_headroom.append(
-                [diagnostics["total_max_capital_adequacy_headroom"]]
-            )
+            self.ts.total_max_capital_adequacy_headroom.append([diagnostics["total_max_capital_adequacy_headroom"]])
 
     def pay_firm_installments(self) -> np.ndarray:
         """Process firm loan payments for the current period.

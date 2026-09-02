@@ -42,7 +42,9 @@ def create_targeted_hh_inv_prehook(
     yearly_capex = {
         year: grp.set_index("industry_code")["extra_capex_pounds"] for year, grp in yearly_CCC_data.groupby("year")
     }
-    total_residential_capex = float(pd.to_numeric(yearly_CCC_data["extra_capex_pounds"], errors="coerce").fillna(0.0).sum())
+    total_residential_capex = float(
+        pd.to_numeric(yearly_CCC_data["extra_capex_pounds"], errors="coerce").fillna(0.0).sum()
+    )
 
     def targeted_hh_inv_prehook(simulation: Simulation, t: int, year: int, month: int) -> None:
         # Check if the country exists in the simulation

@@ -91,17 +91,22 @@ def _r_retrofitted_housing_proportion(c):
 def _r_hh_target_consumption(c):
     return c.households.ts.get_aggregate("target_consumption")
 
+
 def _r_hh_realised_consumption(c):
     return c.households.ts.get_aggregate("consumption")
+
 
 def _r_hh_target_investment(c):
     return c.households.ts.get_aggregate("target_investment")
 
+
 def _r_hh_realised_investment(c):
     return c.households.ts.get_aggregate("investment")
 
+
 def _r_hh_extra_investment(c):
     return c.households.ts.get_aggregate("extra_investment")
+
 
 def _r_hh_industry_consumption(c, industry_code: str):
     historic = c.households.ts.historic("industry_consumption")

@@ -15,6 +15,7 @@ import pandas as pd
 
 from macromodel.simulation import Simulation
 
+
 def create_hh_consumption_weights_prehook(
     country_code: str,
     energy_multipliers: Mapping[str, float],

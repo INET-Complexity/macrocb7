@@ -1001,14 +1001,20 @@ class WaterBucketCreditMarketClearer(CreditMarketClearer):
 
         # Banks may update their preferences for different types of loans, impacting their supply
         if self.consider_loan_type_fractions:
-            max_supply_based_on_preferences_firms = max_car * banks.ts.initial("new_loans_fraction_firms") * np.exp(
-                -self.credit_supply_temperature * current_npl_firm_loans
+            max_supply_based_on_preferences_firms = (
+                max_car
+                * banks.ts.initial("new_loans_fraction_firms")
+                * np.exp(-self.credit_supply_temperature * current_npl_firm_loans)
             )
-            max_supply_based_on_preferences_hh_cons = max_car * banks.ts.initial("new_loans_fraction_hh_cons") * np.exp(
-                -self.credit_supply_temperature * current_npl_hh_cons_loans
+            max_supply_based_on_preferences_hh_cons = (
+                max_car
+                * banks.ts.initial("new_loans_fraction_hh_cons")
+                * np.exp(-self.credit_supply_temperature * current_npl_hh_cons_loans)
             )
-            max_supply_based_on_preferences_mortgages = max_car * banks.ts.initial("new_loans_fraction_mortgages") * np.exp(
-                -self.credit_supply_temperature * current_npl_mortgages
+            max_supply_based_on_preferences_mortgages = (
+                max_car
+                * banks.ts.initial("new_loans_fraction_mortgages")
+                * np.exp(-self.credit_supply_temperature * current_npl_mortgages)
             )
             current_sum = (
                 max_supply_based_on_preferences_firms

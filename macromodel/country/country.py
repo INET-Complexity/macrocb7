@@ -1613,16 +1613,15 @@ class Country:
         return pd.DataFrame(data_dict)
 
     def debt_debug_output(self) -> pd.DataFrame:
-        """Create detailed DataFrame of market clearing for debugging.
-        """
+        """Create detailed DataFrame of market clearing for debugging."""
         data_dict = {
-            #Bank time series
+            # Bank time series
             "Bank equity": self.banks.ts.get_aggregate("equity"),
             "Bank total outstanding loans": self.banks.ts.get_aggregate("total_outstanding_loans"),
             "Bank new loans fraction firms": self.banks.ts.get_aggregate("new_loans_fraction_firms"),
             "Bank new loans fraction households consumption": self.banks.ts.get_aggregate("new_loans_fraction_hh_cons"),
             "Bank new loans fraction mortgages": self.banks.ts.get_aggregate("new_loans_fraction_mortgages"),
-            #Households time series
+            # Households time series
             "Debt": self.households.ts.get_aggregate("debt"),
             "mortgage debt": self.households.ts.get_aggregate("mortgage_debt"),
             "consumption loan debt": self.households.ts.get_aggregate("consumption_loan_debt"),

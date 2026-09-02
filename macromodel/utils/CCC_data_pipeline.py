@@ -105,10 +105,7 @@ def household_energy_multipliers(
     required_columns = {"year", "scenario", "variable", "value"}
     missing_columns = required_columns - set(df.columns)
     if missing_columns:
-        raise ValueError(
-            "Household energy multipliers: missing required columns: "
-            f"{sorted(missing_columns)}"
-        )
+        raise ValueError("Household energy multipliers: missing required columns: " f"{sorted(missing_columns)}")
 
     energy = df.loc[
         (df["scenario"] == scenario) & df["variable"].str.startswith("Energy: final demand"),
@@ -158,13 +155,9 @@ def household_energy_multipliers(
         base_demand = float(demand_by_energy.loc[base_year, energy_type])
         target_demand = float(demand_by_energy.loc[target_year, energy_type])
         if not np.isfinite(base_demand) or not np.isfinite(target_demand):
-            raise ValueError(
-                f"Household energy multipliers: non-finite demand for '{energy_type}'."
-            )
+            raise ValueError(f"Household energy multipliers: non-finite demand for '{energy_type}'.")
         if base_demand == 0:
-            raise ValueError(
-                f"Household energy multipliers: 2025 demand for '{energy_type}' is zero."
-            )
+            raise ValueError(f"Household energy multipliers: 2025 demand for '{energy_type}' is zero.")
         multipliers[industry_code] = target_demand / base_demand
 
     return multipliers

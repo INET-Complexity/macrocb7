@@ -50,7 +50,7 @@ def run_simulation(
         "demand",
         "production",
         "nominal_amount_sold_in_lcu",
-        "price"
+        "price",
     ]:
         extract_from_simulation(
             model, target_country, i, local_save_path / f"{target_country}_{i}_{output_id}_{time_string}.csv"

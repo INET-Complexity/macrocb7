@@ -7,14 +7,29 @@ from macromodel.utils.CCC_data_pipeline import household_energy_multipliers
 def _energy_data() -> pd.DataFrame:
     return pd.DataFrame(
         [
-            {"year": 2025, "scenario": "Balanced Pathway", "variable": "Energy: final demand electricity", "value": 100},
+            {
+                "year": 2025,
+                "scenario": "Balanced Pathway",
+                "variable": "Energy: final demand electricity",
+                "value": 100,
+            },
             {"year": 2050, "scenario": "Balanced Pathway", "variable": "Energy: final demand electricity", "value": 60},
             {"year": 2025, "scenario": "Balanced Pathway", "variable": "Energy: final demand gas", "value": 50},
             {"year": 2050, "scenario": "Balanced Pathway", "variable": "Energy: final demand gas", "value": 20},
             {"year": 2025, "scenario": "Balanced Pathway", "variable": "Energy: final demand oil", "value": 50},
             {"year": 2050, "scenario": "Balanced Pathway", "variable": "Energy: final demand oil", "value": 10},
-            {"year": 2025, "scenario": "Balanced Pathway", "variable": "Energy: gross demand electricity", "value": 1000},
-            {"year": 2050, "scenario": "Balanced Pathway", "variable": "Energy: gross demand electricity", "value": 1000},
+            {
+                "year": 2025,
+                "scenario": "Balanced Pathway",
+                "variable": "Energy: gross demand electricity",
+                "value": 1000,
+            },
+            {
+                "year": 2050,
+                "scenario": "Balanced Pathway",
+                "variable": "Energy: gross demand electricity",
+                "value": 1000,
+            },
             {"year": 2025, "scenario": "Baseline", "variable": "Energy: final demand electricity", "value": 10},
             {"year": 2050, "scenario": "Baseline", "variable": "Energy: final demand electricity", "value": 10},
         ]

@@ -160,17 +160,17 @@ class HousingMarket:
         # property_data["Corresponding Inhabitant Household ID"].loc[
         #     :, np.isnan(property_data["Corresponding Inhabitant Household ID"])
         # ] = -1
-        property_data["Corresponding Inhabitant Household ID"] = property_data[
-            "Corresponding Inhabitant Household ID"
-        ].fillna(-1).astype(int)
+        property_data["Corresponding Inhabitant Household ID"] = (
+            property_data["Corresponding Inhabitant Household ID"].fillna(-1).astype(int)
+        )
         property_data["House ID"] = property_data["House ID"].fillna(-1).astype(int)
         property_data["Is Owner-Occupied"] = property_data["Is Owner-Occupied"].fillna(-1).astype(int)
         property_data["Corresponding Owner Household ID"] = property_data["Corresponding Owner Household ID"].astype(
             int
         )
-        property_data["Corresponding Inhabitant Household ID"] = property_data[
-            "Corresponding Inhabitant Household ID"
-        ].fillna(-1).astype(int)
+        property_data["Corresponding Inhabitant Household ID"] = (
+            property_data["Corresponding Inhabitant Household ID"].fillna(-1).astype(int)
+        )
         property_data["retrofitted"] = cls._initial_retrofitted_flags(
             n_houses=len(property_data),
             proportion=housing_market_configuration.initial_retrofitted_proportion,
@@ -261,9 +261,9 @@ class HousingMarket:
         states["House ID"] = states["House ID"].fillna(-1).astype(int)
         states["Is Owner-Occupied"] = states["Is Owner-Occupied"].fillna(-1).astype(int)
         states["Corresponding Owner Household ID"] = states["Corresponding Owner Household ID"].fillna(-1).astype(int)
-        states["Corresponding Inhabitant Household ID"] = states["Corresponding Inhabitant Household ID"].fillna(
-            -1
-        ).astype(int)
+        states["Corresponding Inhabitant Household ID"] = (
+            states["Corresponding Inhabitant Household ID"].fillna(-1).astype(int)
+        )
         if "retrofitted" not in states.columns:
             initial_proportion = float(config.get("initial_retrofitted_proportion", 0.0))
             states["retrofitted"] = cls._initial_retrofitted_flags(
