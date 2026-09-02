@@ -36,6 +36,8 @@ def create_targeted_hh_inv_prehook(
     applied = [False]
     # Locked on first quarter with CCC CAPEX and pending houses.
     per_house_cost: list[Optional[float]] = [None]
+    gov_target_adjustment_key = "_ccc_target_consumption_adjustment_lcu"
+    consumption_wrapper_installed = [False]
 
     yearly_capex = {
         year: grp.set_index("industry_code")["extra_capex_pounds"] for year, grp in yearly_CCC_data.groupby("year")
@@ -57,6 +59,24 @@ def create_targeted_hh_inv_prehook(
         industries = country.firms.industries
         n_industries = country.firms.n_industries
         properties = country.housing_market.states["properties"]
+
+        if not consumption_wrapper_installed[0]:
+            government_entities = country.government_entities
+            government_entities.states[gov_target_adjustment_key] = np.zeros(n_industries)
+            base_compute_target_consumption = government_entities.functions["consumption"].compute_target_consumption
+
+            def _compute_target_consumption_with_adjustment(*args, **kwargs):
+                target_consumption = base_compute_target_consumption(*args, **kwargs)
+                adjustment = government_entities.states.get(gov_target_adjustment_key)
+                if adjustment is not None and np.any(adjustment):
+                    target_consumption = target_consumption + adjustment
+                    government_entities.states[gov_target_adjustment_key] = np.zeros_like(adjustment)
+                return target_consumption
+
+            government_entities.functions["consumption"].compute_target_consumption = (
+                _compute_target_consumption_with_adjustment
+            )
+            consumption_wrapper_installed[0] = True
 
         missing = set(yearly_CCC_data["industry_code"].unique()) - set(industries)
         if missing:
@@ -124,21 +144,26 @@ def create_targeted_hh_inv_prehook(
         owners = selected["Corresponding Owner Household ID"].to_numpy(dtype=int)
         inhabitants = selected["Corresponding Inhabitant Household ID"].to_numpy(dtype=int)
 
-        # Prefer owner; fall back to inhabitant when owner is invalid.
-        household_ids = np.where(owners >= 0, owners, inhabitants)
+        # Owner -1 is treated as government-owned stock and charged to government target consumption.
+        owner_is_government = owners == -1
+        household_ids = np.where(owner_is_government, -1, np.where(owners >= 0, owners, inhabitants))
+
+        # Split the quarter's industry CAPEX equally across all selected houses.
+        capex_per_house = current_capex / n_to_target
+        government_target_consumption_addition = capex_per_house * owner_is_government.sum()
 
         valid = (household_ids >= 0) & (household_ids < n_households)
-        if not np.any(valid):
+        if not np.any(valid) and not np.any(owner_is_government):
             logging.warning(
                 "Household Targeted Investment Hook: selected houses have no valid linked households; "
                 "marking houses retrofitted without allocating CAPEX."
             )
         else:
-            # Split the quarter's industry CAPEX equally across selected houses with a valid household.
             valid_household_ids = household_ids[valid]
-            capex_per_house = current_capex / valid.sum()
             for household_id in valid_household_ids:
                 extra_investment[household_id, :] += capex_per_house
+            if np.any(owner_is_government):
+                country.government_entities.states[gov_target_adjustment_key] += government_target_consumption_addition
 
         properties.loc[selected_ids, "retrofitted"] = True
         properties.loc[selected_ids, "retrofitted_at"] = t
