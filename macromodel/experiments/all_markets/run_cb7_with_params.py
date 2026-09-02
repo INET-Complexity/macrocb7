@@ -35,7 +35,6 @@ DEFAULT_OUTPUT_DIR = Path("/home/marves/code/oxford/data/cb7/output")
 
 LabourMarketParams = Union[Mapping[str, float], Sequence[float], np.ndarray]
 
-
 def _as_param_dict(params: LabourMarketParams) -> dict[str, float]:
     """Normalise a dict or ordered vector into the named parameter mapping."""
     if isinstance(params, Mapping):
