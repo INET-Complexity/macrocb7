@@ -11,14 +11,13 @@ from pathlib import Path
 
 import numpy as np
 
-from examples.experiments.labour_market.data_extractor import (  # noqa: E402
-    extract_labour_market_data,
-)
+from examples.experiments.labour_market.data_extractor import extract_labour_market_data
 from macro_data import DataWrapper
+from macro_data.configuration_utils import default_data_configuration
 from macromodel.experiments.labour_market.run_cb7_labour_market_with_params import run_labour_market_with_params
 from macromodel.util.aux import count_quarters
 
-COUNTRY = "FRA"
+COUNTRY = "AUT"
 y_inference_start = "2014-01-01"
 y_inference_end = "2017-10-01"
 y_out_of_sample_start = "2018-01-01"
@@ -34,32 +33,33 @@ processed_data_path = base / "processed_data"
 simulation_output_path = base / "simulations"
 
 reference_abm_start = y_inference_start  # estimation pickle = start of y/x window
-abm_initialisation_path = output_path / f"{COUNTRY}_abm_initialisation_{y_inference_start}.pkl"
+abm_initialisation_path = processed_data_path / f"{COUNTRY}_abm_initialisation_{y_inference_start}.pkl"
 
-# 0. Create a pickle that initialises the ABM at the start of the estimation window
-# data_config = default_data_configuration(
-#     countries=[COUNTRY],
-#     year=int(y_inference_start.split("-")[0]),
-#     aggregate_industries=False,
-#     time_unit=3,
-# )
-# creator = DataWrapper.from_config(
-#     configuration=data_config,
-#     raw_data_path=raw_data_path,
-# )
-# creator.save(abm_initialisation_path)
+# # 0. Create a pickle that initialises the ABM at the start of the estimation window
+data_config = default_data_configuration(
+    countries=[COUNTRY],
+    year=int(y_inference_start.split("-")[0]),
+    aggregate_industries=False,
+    time_unit=3,
+)
+creator = DataWrapper.from_config(
+    configuration=data_config,
+    raw_data_path=raw_data_path,
+)
+creator.save(abm_initialisation_path)
 
 
 
-# # 1. Extract the real data to be the y for estimation
-y_filename = output_path / f"{COUNTRY}_real_labour_market_{y_inference_start}_{y_inference_end}.npy"
+# 1. Extract the real data to be the y for estimation
+y_filename = processed_data_path / f"{COUNTRY}_real_labour_market_{y_inference_start}_{y_inference_end}.npy"
 
-y = extract_labour_market_data(
+extract_labour_market_data(
     country=COUNTRY,
     raw_data_path=raw_data_path,
     start=y_inference_start,
     end=y_inference_end,
-    store_in_path = y_filename)
+    store_in_path=y_filename,
+)
 
 print(f"PASS 01 - Load empirical data for inference: Y from {y_inference_start} to {y_inference_end} extracted and stored in {y_filename}")
 
