@@ -14,6 +14,7 @@ import numpy as np
 from examples.experiments.labour_market.data_extractor import (  # noqa: E402
     extract_labour_market_data,
 )
+from macro_data import DataWrapper
 from macromodel.experiments.labour_market.run_cb7_labour_market_with_params import run_labour_market_with_params
 from macromodel.util.aux import count_quarters
 
@@ -76,16 +77,15 @@ example_params = np.array([
 inference_time_horizon = count_quarters(y_inference_start, y_inference_end)
 print(f"Simulation time horizon: {inference_time_horizon} quarters")
 
+datawrapper = DataWrapper.init_from_pickle(abm_initialisation_path)
+
 abm_x = run_labour_market_with_params(
     example_params,
+    datawrapper= datawrapper,
     country_code=COUNTRY,
     countries=(COUNTRY, "FRA"),
-    init_pickle_path=abm_initialisation_path,
-    t_max=inference_time_horizon,
-    output_path= simulation_output_path
+    t_max=inference_time_horizon
 )
-
-abm_x_path = simulation_output_path
 
 y_data = np.load(y_filename, allow_pickle=True).item()
 if y_data["data"].shape != abm_x["data"].shape:
