@@ -643,12 +643,12 @@ class Households(Agent):
 
         # Target consumption
         if assume_zero_growth:
-            return np.outer(
+            target_consumption = np.outer(
                 self.ts.initial("consumption"),
                 self.states["consumption_weights_data"],
             ).astype(float)
         else:
-            return self.functions["consumption"].compute_target_consumption(
+            target_consumption = self.functions["consumption"].compute_target_consumption(
                 expected_inflation=expected_inflation,
                 current_cpi=current_cpi,
                 initial_cpi=initial_cpi,
@@ -669,6 +669,13 @@ class Households(Agent):
                 initial_taxes=initial_taxes,
                 bundle_matrix=self.bundle_matrix,
             )
+
+        # Optional per-household energy scale from CCC retrofit consumption hook.
+        # Shape (n_households, n_industries); defaults to 1 for non-eligible households.
+        if "retrofit_energy_scale" in self.states:
+            target_consumption = target_consumption * self.states["retrofit_energy_scale"]
+
+        return target_consumption
 
     def compute_target_investment(
         self,
@@ -715,10 +722,11 @@ class Households(Agent):
             )
 
         if "extra_investment" in self.states:
-            return investment + self.states["extra_investment"]
-
+            extra_investment = self.states.get("extra_investment", np.zeros_like(investment))
         else:
-            return investment
+            extra_investment = np.zeros_like(investment)
+        self.ts.extra_investment.append(extra_investment)
+        return investment + extra_investment
 
     def prepare_housing_market_clearing(
         self,
@@ -961,6 +969,7 @@ class Households(Agent):
         self.ts.target_consumption_loans.append(
             self.functions["target_credit"].compute_target_consumption_loans(
                 target_consumption=self.ts.current("target_consumption"),
+                target_investment=self.ts.current("target_investment"),
                 income=self.ts.current("expected_income"),
                 rent=self.ts.current("rent"),
                 wealth_in_financial_assets=self.ts.current("wealth_financial_assets"),
