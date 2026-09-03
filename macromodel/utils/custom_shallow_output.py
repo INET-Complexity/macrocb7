@@ -1,6 +1,7 @@
 # Shallow output updater (Reviewed and Improved):
 from typing import Callable, Dict, Tuple, Union
 
+import numpy as np
 import pandas as pd
 
 from macromodel.simulation import Simulation
@@ -69,6 +70,61 @@ def _r_hh_wealth_savings(c):
     return c.households.ts.get_aggregate("wealth_deposits")
 
 
+def _r_retrofitted_housing_proportion(c):
+    """Share of houses marked retrofitted at each timestep.
+
+    Reconstructs history from ``retrofitted_at`` (timestep of retrofit; -1 if
+    already retrofitted at initialisation).
+    """
+    n_steps = len(c.households.ts.historic("consumption"))
+    properties = c.housing_market.states["properties"]
+    if "retrofitted_at" in properties.columns:
+        retrofitted_at = properties["retrofitted_at"].to_numpy(dtype=int)
+        if len(retrofitted_at) == 0:
+            return np.zeros(n_steps)
+        return np.array([(retrofitted_at < t).mean() for t in range(n_steps)])
+    if "retrofitted" in properties.columns:
+        return np.full(n_steps, float(properties["retrofitted"].astype(bool).mean()))
+    return np.zeros(n_steps)
+
+
+def _r_hh_target_consumption(c):
+    return c.households.ts.get_aggregate("target_consumption")
+
+
+def _r_hh_realised_consumption(c):
+    return c.households.ts.get_aggregate("consumption")
+
+
+def _r_hh_target_investment(c):
+    return c.households.ts.get_aggregate("target_investment")
+
+
+def _r_hh_realised_investment(c):
+    return c.households.ts.get_aggregate("investment")
+
+
+def _r_hh_extra_investment(c):
+    return c.households.ts.get_aggregate("extra_investment")
+
+
+def _r_hh_industry_consumption(c, industry_code: str):
+    historic = c.households.ts.historic("industry_consumption")
+    industries = list(c.firms.industries)
+    if industry_code not in industries:
+        return np.full(len(historic), np.nan)
+    idx = industries.index(industry_code)
+    return np.array([np.asarray(vals)[idx] for vals in historic])
+
+
+def _r_hh_consumption_d(c):
+    return _r_hh_industry_consumption(c, "D")
+
+
+def _r_hh_consumption_b05(c):
+    return _r_hh_industry_consumption(c, "B05")
+
+
 REPORTING_VARIABLES = {
     # "GDP": _r_gdp,
     # "Unemployment Rate": _r_unemployment_rate,
@@ -85,6 +141,14 @@ REPORTING_VARIABLES = {
     "Household Income": _r_hh_income,
     "Household Investment": _r_hh_investment,
     "Household Consumption": _r_hh_consumption,
+    "Household Target Consumption": _r_hh_target_consumption,
+    "Household Realised Consumption": _r_hh_realised_consumption,
+    "Household Target Investment": _r_hh_target_investment,
+    "Household Realised Investment": _r_hh_realised_investment,
+    "Household Extra Investment": _r_hh_extra_investment,
+    "Household Consumption D": _r_hh_consumption_d,
+    "Household Consumption B05": _r_hh_consumption_b05,
+    "Retrofitted Housing Proportion": _r_retrofitted_housing_proportion,
     "Household Debt Total": _r_hh_debt_total,
     "Household Wealth Total": _r_hh_wealth_total,
     "Household Property Wealth": _r_hh_wealth_property,
@@ -138,6 +202,8 @@ def custom_shallow_output(
 
     if include_defaults:
         shallow_df = simulation.get_country_shallow_output(country_code)
+        debt_df = simulation.get_country_debt_debug_output(country_code)
+        shallow_df = pd.concat([shallow_df, debt_df], axis=1)
     else:
         shallow_df = pd.DataFrame()
 

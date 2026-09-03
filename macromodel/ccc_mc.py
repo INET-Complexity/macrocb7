@@ -97,7 +97,12 @@ def ccc_hooks(
         hooks.append(create_targeted_hh_inv_prehook(country_code, hh_subsidy, data["households_CAPEX"]))
 
     if hh_energy:
-        hooks.append(create_hh_consumption_weights_prehook(country_code, data["households_energy"]))
+        hooks.append(
+            create_hh_consumption_weights_prehook(
+                country_code,
+                data["households_energy_multipliers"],
+            )
+        )
 
     return hooks
 

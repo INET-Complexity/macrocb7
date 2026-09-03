@@ -42,6 +42,11 @@ def configuration2():
     return PARENT / "default_data_config.yaml"
 
 
+@pytest.fixture(scope="module", name="gbr_data_config_path")
+def gbr_data_config_path():
+    return PARENT / "gbr_data_config.yaml"
+
+
 @pytest.fixture(scope="module", name="gen_data_config_path")
 def configuration3():
     return PARENT / "data_config_gen.yaml"
@@ -52,10 +57,26 @@ def readers(data_path):
     france = Country("FRA")
     readers = DataReaders.from_raw_data(
         raw_data_path=data_path,
-        country_names=[Country("FRA")],
+        country_list=[Country("FRA")],
         simulation_year=2014,
         # need to put in Afghanistan because that is used in tests...
         scale_dict={france: 100000, "AFG": 100000},
+        industries=AGGREGATED_INDUSTRIES,
+        force_single_hfcs_survey=True,
+        single_icio_survey=True,
+    )
+    return readers
+
+
+@pytest.fixture(scope="module", name="readers_with_was")
+def readers_with_was(data_path):
+    france = Country("FRA")
+    gbr = Country("GBR")
+    readers = DataReaders.from_raw_data(
+        raw_data_path=data_path,
+        country_list=[Country("FRA"), Country("GBR")],
+        simulation_year=2014,
+        scale_dict={france: 100000, gbr: 100000, "AFG": 100000},
         industries=AGGREGATED_INDUSTRIES,
         force_single_hfcs_survey=True,
         single_icio_survey=True,
@@ -69,7 +90,7 @@ def readers_disagg_can(data_path):
     france = Country("FRA")
     reader = DataReaders.from_raw_data(
         raw_data_path=data_path,
-        country_names=[Country("CAN")],
+        country_list=[Country("CAN")],
         simulation_year=2014,
         scale_dict={canada: 100000},
         industries=ALL_INDUSTRIES,
@@ -107,7 +128,7 @@ def readers_provincial_can(data_path):
 
     reader = DataReaders.from_raw_data(
         raw_data_path=data_path,
-        country_names=[Country("CAN")],
+        country_list=[Country("CAN")],
         simulation_year=2014,
         scale_dict={canada: 100000},
         industries=ALL_INDUSTRIES,
@@ -127,7 +148,7 @@ def all_readers(data_path):
     france = Country("FRA")
     all_readers = DataReaders.from_raw_data(
         raw_data_path=data_path,
-        country_names=[Country("FRA")],
+        country_list=[Country("FRA")],
         simulation_year=2014,
         scale_dict={france: 100000},
         industries=ALL_INDUSTRIES,
@@ -143,7 +164,7 @@ def all_industries_readers(data_path):
     france = Country("FRA")
     all_industries_readers = DataReaders.from_raw_data(
         raw_data_path=data_path,
-        country_names=[Country("FRA")],
+        country_list=[Country("FRA")],
         simulation_year=2014,
         scale_dict={france: 100000},
         industries=ALL_INDUSTRIES,
@@ -159,10 +180,46 @@ def gen_multic_readers(data_path):
     france = Country("FRA")
     multic_readers = DataReaders.from_raw_data(
         raw_data_path=data_path,
-        country_names=[Country("FRA"), Country("USA"), Country("CAN")],
+        country_list=[Country("FRA"), Country("USA"), Country("CAN")],
         simulation_year=2014,
         # need to put in Afghanistan because that is used in tests...
         scale_dict={france: 100000, "AFG": 100000},
+        industries=[
+            "A",
+            "B",
+            "C",
+            "D",
+            "E",
+            "F",
+            "G",
+            "H",
+            "I",
+            "J",
+            "K",
+            "L",
+            "M",
+            "N",
+            "O",
+            "P",
+            "Q",
+            "R_S",
+        ],
+        force_single_hfcs_survey=True,
+        single_icio_survey=True,
+        proxy_country_dict={Country("CAN"): Country("FRA"), Country("USA"): Country("FRA")},
+    )
+    return multic_readers
+
+
+@pytest.fixture(scope="module", name="multic_readers_with_was")
+def gen_multic_readers_with_was(data_path):
+    france = Country("FRA")
+    gbr = Country("GBR")
+    multic_readers = DataReaders.from_raw_data(
+        raw_data_path=data_path,
+        country_list=[Country("FRA"), Country("USA"), Country("CAN"), Country("GBR")],
+        simulation_year=2014,
+        scale_dict={france: 100000, gbr: 100000, "AFG": 100000},
         industries=[
             "A",
             "B",
@@ -197,6 +254,16 @@ def industry_data(readers):
     )
 
 
+@pytest.fixture(scope="module", name="industry_data_with_was")
+def industry_data_with_was(readers_with_was):
+    return compile_industry_data(
+        year=2014,
+        readers=readers_with_was,
+        country_names=[Country("FRA"), Country("GBR")],
+        single_firm_per_industry={"FRA": True, "GBR": True},
+    )
+
+
 @pytest.fixture(scope="module", name="exogenous_data")
 def exogenous_data(readers, industry_data):
     return ExogenousCountryData.from_data_readers(
@@ -208,6 +275,17 @@ def exogenous_data(readers, industry_data):
     )
 
 
+@pytest.fixture(scope="module", name="exogenous_data_with_was")
+def exogenous_data_with_was(readers_with_was, industry_data_with_was):
+    return ExogenousCountryData.from_data_readers(
+        country_name=Country("FRA"),
+        readers=readers_with_was,
+        year=2014,
+        quarter=1,
+        industry_vectors=industry_data_with_was["FRA"]["industry_vectors"],
+    )
+
+
 @pytest.fixture(scope="module", name="multic_industry_data")
 def multic_industry_data(multic_readers):
     return compile_industry_data(
@@ -215,6 +293,16 @@ def multic_industry_data(multic_readers):
         readers=multic_readers,
         country_names=[Country("FRA"), Country("USA"), Country("CAN")],
         single_firm_per_industry={"FRA": True, "USA": True, "CAN": True},
+    )
+
+
+@pytest.fixture(scope="module", name="multic_industry_data_with_was")
+def multic_industry_data_with_was(multic_readers_with_was):
+    return compile_industry_data(
+        year=2014,
+        readers=multic_readers_with_was,
+        country_names=[Country("FRA"), Country("USA"), Country("CAN"), Country("GBR")],
+        single_firm_per_industry={"FRA": True, "USA": True, "CAN": True, "GBR": True},
     )
 
 

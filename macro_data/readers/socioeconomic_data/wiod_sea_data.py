@@ -179,7 +179,7 @@ class WIODSEAReader:
         Returns:
             np.ndarray: An array of values in USD.
         """
-        return self.df.loc[country].loc[self.industries, field].values
+        return self.df.loc[(country, self.industries), field].values
 
     def set_values_in_usd(self, country: str, field: str, values: np.ndarray) -> None:
         """
@@ -190,7 +190,7 @@ class WIODSEAReader:
             field (str): The name of the field.
             values (np.ndarray): An array of values in USD.
         """
-        self.df.loc[country].loc[self.industries, field] = values
+        self.df.loc[(country, self.industries), field] = values
 
     #
     # def get_values_in_lcu(self, country: str, field: str) -> np.ndarray:

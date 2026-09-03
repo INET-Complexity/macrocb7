@@ -475,6 +475,13 @@ class Simulation:
         """
         return self.countries[country].shallow_output()
 
+    def get_country_inequality_output(self, country: str):
+        """Get inequality measures for a specific country.
+        Returns:
+            pd.DataFrame: DataFrame containing inequality measures for the country
+        """
+        return self.countries[country].inequality_output()
+
     def get_country_gdp_debug_output(self, country: str):
         """Get detailed GDP breakdown for a specific country.
 
@@ -496,6 +503,10 @@ class Simulation:
             pd.DataFrame: DataFrame containing detailed GDP breakdown for the country
         """
         return self.countries[country].gdp_components_df
+
+    def get_country_debt_debug_output(self, country: str):
+        """Get detailed debt breakdown for a specific country."""
+        return self.countries[country].debt_debug_output()
 
 
 def check_compatibility(
