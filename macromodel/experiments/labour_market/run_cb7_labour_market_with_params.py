@@ -21,6 +21,7 @@ import time
 from typing import Mapping, Optional, Sequence, Union
 
 import numpy as np
+import torch
 
 from macro_data import DataWrapper
 from macro_data.configuration.parameters.labour_market import LABOUR_MARKET_PARAMETERS
@@ -33,7 +34,7 @@ logger = logging.getLogger(__name__)
 DEFAULT_DATAWRAPPER_PATH = Path("processed_data/processed_data.pkl")
 DEFAULT_OUTPUT_DIR = Path("output")
 
-LabourMarketParams = Union[Mapping[str, float], Sequence[float], np.ndarray]
+LabourMarketParams = Union[Mapping[str, float], Sequence[float], np.ndarray, "torch.Tensor"]
 
 VECTOR_LABOUR_MARKET_PARAMETERS = (
     "hiring_speed",
@@ -147,6 +148,8 @@ def run_labour_market_with_params(
         ``data`` ``(t_max, 13)``, ``names``, ``observed_mask``, ``dates``,
         ``auxiliary_names`` and ``auxiliary_data`` ``(t_max, 2)``.
     """
+    if isinstance(params, torch.Tensor):
+        params = params.detach().cpu().numpy()
     values = _as_param_dict(params)
     if countries is None:
         countries = (country_code,)
