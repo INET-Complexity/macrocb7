@@ -178,6 +178,7 @@ class HousingMarket:
         # -1 = retrofitted before the simulation; large sentinel = not yet retrofitted.
         property_data["retrofitted_at"] = np.where(property_data["retrofitted"], -1, np.iinfo(np.int32).max)
 
+
         ts = create_housing_market_timeseries(
             data=property_data,
             initial_observed_fraction_value_price=cls._perform_linear_regression(

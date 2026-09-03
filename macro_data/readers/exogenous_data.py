@@ -222,44 +222,66 @@ def compile_national_accounts_data(
     base_quarter: int,
 ):
     inflation = inflation.reindex(national_accounts_growth.index).fillna(0.0)
+    # GDP definitions mirror synthetic_country.SyntheticCountry (gdp_output / gdp_expenditure / gdp_income).
+    # ICIO industry vectors do not split paid vs imputed rent; those terms are zero here (embedded in output).
+    total_sales = industry_vectors["Output in LCU"].sum()
+    used_intermediate_inputs_costs = industry_vectors["Intermediate Inputs Use in LCU"].sum()
+    taxes_on_production = industry_vectors["Taxes Less Subsidies in LCU"].sum()
     initial_taxes_on_products = (
-        industry_vectors["Taxes Less Subsidies in LCU"].sum()
+        taxes_on_production
         + initial_vat * industry_vectors["Household Consumption in LCU"].sum()
         + initial_cf_tax * industry_vectors["Household Capital Inputs in LCU"].sum()
         + initial_exports_tax_paid
+    )
+    rent_paid = 0.0
+    imputed_rent = 0.0
+
+    gdp_output = (
+        total_sales
+        - used_intermediate_inputs_costs
+        + initial_taxes_on_products
+        - taxes_on_production
+        + rent_paid
+        + imputed_rent
     )
 
     gross_fixed_capital_formation = (1 + initial_cf_tax) * industry_vectors[
         "Household Capital Inputs in LCU"
     ].sum() + industry_vectors["Firm Capital Inputs in LCU"].sum()
-
-    gross_operating_surplus = (
-        industry_vectors["Output in LCU"].sum()
-        - industry_vectors["Labour Compensation in LCU"].sum()
-        - industry_vectors["Intermediate Inputs Use in LCU"].sum()
-        - industry_vectors["Taxes Less Subsidies in LCU"].sum()
-    )
-
-    # An initial sanity check
-    gdp_output = (
-        industry_vectors["Output in LCU"].sum()
-        - industry_vectors["Taxes Less Subsidies in LCU"].sum()
-        - industry_vectors["Intermediate Inputs Use in LCU"].sum()
-        + initial_taxes_on_products
-    )
+    household_consumption_incl_vat = (1 + initial_vat) * industry_vectors["Household Consumption in LCU"].sum()
+    government_consumption = industry_vectors["Government Consumption in LCU"].sum()
+    exports_incl_tax = industry_vectors["Exports in LCU"].sum() + initial_exports_tax_paid
+    imports = industry_vectors["Imports in LCU"].sum()
 
     gdp_expenditure = (
-        (1 + initial_vat) * industry_vectors["Household Consumption in LCU"].sum()
-        + industry_vectors["Government Consumption in LCU"].sum()
-        + (1 + initial_cf_tax) * industry_vectors["Household Capital Inputs in LCU"].sum()
-        + industry_vectors["Firm Capital Inputs in LCU"].sum()
-        + initial_exports_tax_paid
-        + industry_vectors["Exports in LCU"].sum()
-        - industry_vectors["Imports in LCU"].sum()
+        gross_fixed_capital_formation
+        + household_consumption_incl_vat
+        + government_consumption
+        + exports_incl_tax
+        - imports
+        + rent_paid
+        + imputed_rent
     )
 
+    gross_operating_surplus = (
+        total_sales
+        - industry_vectors["Labour Compensation in LCU"].sum()
+        - used_intermediate_inputs_costs
+        - taxes_on_production
+    )
+    taxes_on_rental_income = 0.0
+    social_housing_rent = 0.0
+    rent_imputed = 0.0
+    hh_rental_income = 0.0
+
     gdp_income = (
-        initial_taxes_on_products + gross_operating_surplus + industry_vectors["Labour Compensation in LCU"].sum()
+        gross_operating_surplus
+        + industry_vectors["Labour Compensation in LCU"].sum()
+        + initial_taxes_on_products
+        + taxes_on_rental_income
+        + social_housing_rent
+        + rent_imputed
+        + hh_rental_income
     )
 
     def get_growth(column: str):
@@ -278,13 +300,7 @@ def compile_national_accounts_data(
         "CPI (Value)": get_growth("CPI Inflation"),
         #
         "GDP (Growth)": national_accounts_growth["GDP"].values,
-        "GDP (Value)": get_growth("GDP")
-        * (
-            industry_vectors["Output in LCU"].sum()
-            - industry_vectors["Taxes Less Subsidies in LCU"].sum()
-            - industry_vectors["Intermediate Inputs Use in LCU"].sum()
-            + initial_taxes_on_products
-        ),
+        "GDP (Value)": get_growth("GDP") * gdp_output,
         "Real GDP (Growth)": (1 + national_accounts_growth["GDP"].values) / (1 + inflation["PPI Inflation"].values)
         - 1.0,
         "Real GDP (Value)": get_growth("GDP")
