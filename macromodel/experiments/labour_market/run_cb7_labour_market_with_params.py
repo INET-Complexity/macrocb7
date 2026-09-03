@@ -121,7 +121,7 @@ def run_labour_market_with_params(
         datawrapper: DataWrapper,
         *,
         country_code: str = "FRA",
-        countries: Optional[Sequence[str]] = None,
+        countries: Optional[list[str]] = None,
         t_max: int = 10,
         seed: Optional[int] = None,
         output_path: Optional[Path | str] = None,
