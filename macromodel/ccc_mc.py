@@ -75,7 +75,7 @@ def ccc_hooks(
 
     data = process_ccc(
         firms_CAPEX=firms_CAPEX,
-        firms_energy=False,  # Use firms_energy_linear_transition_v1.csv directly
+        firms_energy=False,  # Use firms_energy_transition_updated.csv directly
         hh_CAPEX=hh_CAPEX,
         hh_energy=hh_energy,
         sector_path=f"{ccc_data_path}/CCC_sector.csv",
@@ -89,7 +89,7 @@ def ccc_hooks(
         hooks.append(
             create_firms_energy_transition_hook(
                 country_code,
-                csv_path=f"{ccc_data_path}/firms_energy_linear_transition_v1.csv",
+                csv_path=f"{ccc_data_path}/firms_energy_transition_updated.csv",
             )
         )
 
