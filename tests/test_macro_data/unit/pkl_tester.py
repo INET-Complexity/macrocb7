@@ -19,7 +19,7 @@ import seaborn as sns
 
 from macro_data import DataWrapper
 
-DATA_PATH = Path(__file__).resolve().parents[3] / "inet-macro-dev" / "data" / "processed_data" / "data.pkl"
+DATA_PATH = Path(__file__).resolve().parents[3] / "inet-macro-dev" / "data" / "processed_data" / "data_GBR_2019.pkl"
 PLOT_DIR = Path(__file__).resolve().parent / "output" / "household_distributions"
 
 AGENT_TABLES = {
@@ -93,6 +93,20 @@ class TestProcessedDataSummary:
 
                 fully_na = summary.index[summary["n_na"] == len(df)]
                 assert fully_na.empty, f"{country_name} {agent_name} has fully-NaN columns: {list(fully_na)}"
+
+    def test_employed_with_zero_income(self, data_wrapper):
+        """(d) Report how many individuals are employed (Activity Status == 1) but have zero Employee Income."""
+        for country_name, country in data_wrapper.synthetic_countries.items():
+            individuals = country.population.individual_data
+            employed = individuals[individuals["Activity Status"] == 1]
+            zero_income = employed[employed["Employee Income"].fillna(0.0) == 0.0]
+            n_employed = len(employed)
+            n_zero = len(zero_income)
+            pct = 100 * n_zero / n_employed if n_employed else 0.0
+            print(f"{country_name}: {n_zero}/{n_employed} employed individuals have zero income ({pct:.1f}%)")
+            assert (
+                n_zero == 0
+            ), f"{country_name}: {n_zero} employed individuals ({pct:.1f}%) have a job but zero Employee Income"
 
     def test_household_income_wealth_distribution(self, data_wrapper):
         """(c) Plot the income and wealth distribution of households, saved as PNGs."""
