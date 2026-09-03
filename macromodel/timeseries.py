@@ -9,11 +9,11 @@ temporal data for various economic variables. It supports:
 """
 
 import logging
+from typing import Any, Optional
 
 import h5py
 import numpy as np
 import pandas as pd
-from typing import Any, Optional
 
 
 class TimeSeries:
