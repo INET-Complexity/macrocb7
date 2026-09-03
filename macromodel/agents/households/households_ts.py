@@ -98,7 +98,7 @@ def create_households_timeseries(
         #
         target_investment=initial_hh_investment,
         investment=initial_hh_investment,
-        extra_investment=[0.0],
+        extra_investment=np.zeros_like(initial_hh_investment),
         total_investment=[(1 + tau_cf) * initial_hh_investment.sum()],
         total_investment_before_vat=[initial_hh_investment.sum()],
         industry_investment=initial_investment_by_industry,
