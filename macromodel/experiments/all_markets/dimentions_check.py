@@ -107,7 +107,7 @@ abm_x = run_labour_market_with_params(
     output_path= simulation_output_path
 )
 
-abm_x_path = abm_x["saved_path"]
+abm_x_path = simulation_output_path
 #
 # print(f"PASS 03 - Run ABM for inference: ABM run with default parameters from {y_inference_start} to {y_inference_end} saved in {abm_x_path}")
 # # 4. Load real data and ABM data and check dimensions

@@ -27,11 +27,12 @@ reordered or removed, only masked.
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Optional
+from typing import Optional, Sequence
 
 import numpy as np
 import pandas as pd
 
+from macromodel.agents.individuals.individual_properties import ActivityStatus
 from macromodel.simulation import Simulation
 
 LABOUR_MARKET_OBSERVABLES = (
@@ -48,6 +49,33 @@ LABOUR_MARKET_OBSERVABLES = (
     "job_reallocation_rate",
     "total_compensation",
     "participation_rate",
+)
+
+# Same layout as the empirical target built by the labour-market data extractor.
+UNOBSERVED_OBSERVABLES = (
+    "vacancy_rate",
+    "hiring_rate",
+    "separation_rate",
+    "quit_rate",
+    "random_firing_rate",
+    "targeted_firing_rate",
+    "quit_fire_ratio",
+    "job_reallocation_rate",
+)
+
+AUXILIARY_SERIES = ("labour_force", "employment")
+
+TRANSFORMS = {
+    "unemployment_rate": "level",
+    "total_growth": "growth",
+    "cpi_inflation": "growth",
+    "total_compensation": "growth",
+    "participation_rate": "level",
+}
+
+OBSERVED_MASK = np.array(
+    [name not in UNOBSERVED_OBSERVABLES for name in LABOUR_MARKET_OBSERVABLES],
+    dtype=bool,
 )
 
 # Positions of the aggregate stocks, which have an empirical counterpart, and of
@@ -126,6 +154,46 @@ def observe_labour_market(simulation: Simulation, country_code: Optional[str] = 
     return np.array([values[name] for name in LABOUR_MARKET_OBSERVABLES], dtype=float)
 
 
+def observe_labour_market_auxiliary(
+    simulation: Simulation,
+    country_code: Optional[str] = None,
+) -> np.ndarray:
+    """Return auxiliary level series aligned with the empirical target file.
+
+    ``labour_force`` counts economically active individuals using the same
+    denominator as the model unemployment rate. ``employment`` follows the
+    empirical identity ``labour_force * (1 - unemployment_rate)``.
+    """
+    if country_code is None:
+        country = next(iter(simulation.countries.values()))
+    else:
+        country = simulation.countries[country_code]
+
+    activity = country.individuals.states["Activity Status"]
+    labour_force = float(
+        np.sum(
+            (activity == ActivityStatus.EMPLOYED)
+            | (activity == ActivityStatus.UNEMPLOYED)
+            | (activity == ActivityStatus.FIRM_INVESTOR)
+            | (activity == ActivityStatus.BANK_INVESTOR)
+        )
+    )
+    unemployment_rate = _scalar(country.economy.ts, "unemployment_rate")
+    employment = labour_force * (1.0 - unemployment_rate)
+    return np.array([labour_force, employment], dtype=float)
+
+
+def _timesteps_to_dates(timesteps: Sequence[str]) -> np.ndarray:
+    """Convert recorder labels such as ``2014-01`` into quarter-start dates."""
+    dates = []
+    for label in timesteps:
+        if len(label) == 7:
+            dates.append(pd.Timestamp(f"{label}-01"))
+        else:
+            dates.append(pd.Timestamp(label))
+    return np.array(dates, dtype="datetime64[D]")
+
+
 class LabourMarketRecorder:
     """Accumulate the labour-market observer vector over a simulation run.
 
@@ -163,13 +231,16 @@ class LabourMarketRecorder:
         self.country_code = country_code
         self.output_path = Path(output_path) if output_path is not None else None
         self.rows: list[np.ndarray] = []
+        self.auxiliary_rows: list[np.ndarray] = []
         self.timesteps: list[str] = []
         self.saved_path: Optional[Path] = None
 
     def record(self, simulation: Simulation, label: Optional[str] = None) -> np.ndarray:
         """Observe the current step and append it to the stored path."""
         row = observe_labour_market(simulation, self.country_code)
+        auxiliary = observe_labour_market_auxiliary(simulation, self.country_code)
         self.rows.append(row)
+        self.auxiliary_rows.append(auxiliary)
         self.timesteps.append(label if label is not None else str(simulation.timestep))
         return row
 
@@ -184,10 +255,31 @@ class LabourMarketRecorder:
             self.saved_path = self.save(self.output_path)
 
     def to_array(self) -> np.ndarray:
-        """Return the recorded path as a ``(n_steps, 13)`` array."""
+        """Return the recorded observer path as a ``(n_steps, 13)`` array."""
         if not self.rows:
             return np.empty((0, len(LABOUR_MARKET_OBSERVABLES)), dtype=float)
         return np.vstack(self.rows)
+
+    def auxiliary_to_array(self) -> np.ndarray:
+        """Return the recorded auxiliary series as a ``(n_steps, 2)`` array."""
+        if not self.auxiliary_rows:
+            return np.empty((0, len(AUXILIARY_SERIES)), dtype=float)
+        return np.vstack(self.auxiliary_rows)
+
+    def to_payload(self) -> dict:
+        """Return the recorded path in the same layout as the empirical ``y`` file."""
+        return {
+            "country": self.country_code,
+            "frequency": "quarterly",
+            "dates": _timesteps_to_dates(self.timesteps),
+            "names": LABOUR_MARKET_OBSERVABLES,
+            "data": self.to_array(),
+            "observed_mask": OBSERVED_MASK.copy(),
+            "transforms": TRANSFORMS,
+            "auxiliary_names": AUXILIARY_SERIES,
+            "auxiliary_data": self.auxiliary_to_array(),
+            "timesteps": np.array(self.timesteps),
+        }
 
     def to_dataframe(self) -> pd.DataFrame:
         """Return the recorded path indexed by the simulation timestep."""
@@ -219,12 +311,7 @@ class LabourMarketRecorder:
         if suffix == ".csv":
             self.to_dataframe().to_csv(path)
         elif suffix == ".npy":
-            payload = {
-                "country": self.country_code,
-                "names": LABOUR_MARKET_OBSERVABLES,
-                "data": self.to_array(),
-                "timesteps": np.array(self.timesteps),
-            }
+            payload = self.to_payload()
             np.save(path, payload, allow_pickle=True)
         elif suffix in (".h5", ".hdf5"):
             self.to_dataframe().to_hdf(path, key=key or self.country_code or "labour_market", mode="a")
@@ -236,4 +323,5 @@ class LabourMarketRecorder:
     def reset(self) -> None:
         """Discard the recorded path so the recorder can be reused."""
         self.rows.clear()
+        self.auxiliary_rows.clear()
         self.timesteps.clear()

@@ -4,7 +4,7 @@ The continuous scalars in ``LABOUR_MARKET_PARAMETERS`` are written onto the
 country configuration before the simulation is built, so a single call:
 
     result = run_labour_market_with_params(
-        {"hiring_speed": 0.9, "firing_speed": 0.7, ...},
+        [1.0, 1.0, 0.0, 0.0],  # γ^H, γ^F, h^E, h^U
         country_code="FRA",
     )
 
@@ -35,6 +35,13 @@ DEFAULT_OUTPUT_DIR = Path("output")
 
 LabourMarketParams = Union[Mapping[str, float], Sequence[float], np.ndarray]
 
+VECTOR_LABOUR_MARKET_PARAMETERS = (
+    "hiring_speed",
+    "firing_speed",
+    "labour_inputs_increase_employed",
+    "labour_inputs_decrease_unemployed",
+)
+
 
 def _as_param_dict(params: LabourMarketParams) -> dict[str, float]:
     """Normalise a dict or ordered vector into the named parameter mapping."""
@@ -45,12 +52,17 @@ def _as_param_dict(params: LabourMarketParams) -> dict[str, float]:
         return {name: float(params[name]) for name in LABOUR_MARKET_PARAMETERS if name in params}
 
     values = np.asarray(params, dtype=float).ravel()
-    if values.shape[0] != len(LABOUR_MARKET_PARAMETERS):
+    if values.shape[0] == len(VECTOR_LABOUR_MARKET_PARAMETERS):
+        names = VECTOR_LABOUR_MARKET_PARAMETERS
+    elif values.shape[0] == len(LABOUR_MARKET_PARAMETERS):
+        names = LABOUR_MARKET_PARAMETERS
+    else:
         raise ValueError(
-            f"Expected {len(LABOUR_MARKET_PARAMETERS)} labour-market parameters "
+            f"Expected {len(VECTOR_LABOUR_MARKET_PARAMETERS)} parameters in order "
+            f"{VECTOR_LABOUR_MARKET_PARAMETERS}, or {len(LABOUR_MARKET_PARAMETERS)} "
             f"in order {LABOUR_MARKET_PARAMETERS}, got {values.shape[0]}"
         )
-    return {name: float(value) for name, value in zip(LABOUR_MARKET_PARAMETERS, values)}
+    return {name: float(value) for name, value in zip(names, values)}
 
 
 def apply_labour_market_parameters(
@@ -106,7 +118,8 @@ def run_labour_market_with_params(
 
     Args:
         params: Mapping keyed by ``LABOUR_MARKET_PARAMETERS``, or a vector in
-            that order.
+            ``VECTOR_LABOUR_MARKET_PARAMETERS`` order (4 values) or full
+            ``LABOUR_MARKET_PARAMETERS`` order (6 values).
         country_code: Country whose labour parameters are overwritten and whose
             shallow labour-market path is recorded.
         countries: Countries present in the simulation. Defaults to
@@ -121,8 +134,9 @@ def run_labour_market_with_params(
             ``DEFAULT_OUTPUT_DIR / "{country}_ABM_labour_market_with_params.npy"``.
 
     Returns:
-        dict with keys ``simulation``, ``recorder``, ``params``, ``path``
-        (the ``(t_max, 13)`` array) and ``saved_path``.
+        dict matching the empirical labour-market target layout with keys
+        ``data`` ``(t_max, 13)``, ``names``, ``observed_mask``, ``dates``,
+        ``auxiliary_names`` and ``auxiliary_data`` ``(t_max, 2)``.
     """
     values = _as_param_dict(params)
     if countries is None:
@@ -157,46 +171,28 @@ def run_labour_market_with_params(
     model.posthooks.append(recorder)
     model.run()
 
-    result = {
-        "simulation": model,
-        "recorder": recorder,
-        "params": values,
-        "path": recorder.to_array(),
-        "saved_path": recorder.saved_path,
-        "timesteps": list(recorder.timesteps),
-        "initial_year": data.configuration.year,
-        "initial_quarter": data.configuration.quarter,
-        "time_unit": data.time_unit,
-    }
+    payload = recorder.to_payload()
     logger.info(
         "Labour-market run finished for %s with params %s. Saved to %s",
         country_code,
         values,
         recorder.saved_path,
     )
-    return result
+    return payload
 
 
-if __name__ == "__main__":
-    logging.basicConfig(level=logging.INFO)
+# example_params = np.array([
+#     1.0,  # hiring_speed, γ^H
+#     1.0,  # firing_speed, γ^F
+#     0.0,  # labour_inputs_increase_employed, h^E
+#     0.0,  # labour_inputs_decrease_unemployed, h^U (over T^RW)
+# ])
 
-    # Example: pass either a dict of named parameters...
-    example_params = {
-        "hiring_speed": 1.0,
-        "firing_speed": 1.0,
-        "labour_market_tightness_markup_scale": 0.5,
-        "labour_inputs_increase_employed": 0.0,
-        "labour_inputs_decrease_unemployed": 0.0,
-        "unemployed_reservation_wage_timespan": 0.0,
-    }
-    # ...or an ordered vector aligned with LABOUR_MARKET_PARAMETERS:
-    # example_params = [1.0, 1.0, 0.5, 0.0, 0.0, 0.0]
-
-    out = run_labour_market_with_params(
-        example_params,
-        country_code="FRA",
-        countries=("FRA", "GBR"),
-        init_pickle_path=Path("processed_data/processed_data.pkl"),
-        output_path=Path("/output/"),
-    )
-    print(out["path"].shape, out["saved_path"])
+# abm_output = run_labour_market_with_params(
+#     example_params,
+#     country_code="FRA",
+#     countries=("FRA", "GBR"),
+#     init_pickle_path=Path("processed_data/processed_data.pkl"),
+#     output_path=Path("/output/"),
+# )
+# print(abm_output.shape)
