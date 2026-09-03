@@ -1,7 +1,8 @@
 """Firms energy transition pre-hook.
 
 This pre-hook applies an adjustment to intermediate input coefficients
-for selected energy inputs for selected target industries.
+for selected energy inputs. Buyer industries are those present in the
+schedule CSV; industries not in the file are left unchanged (multiplier 1.0).
 
 """
 
@@ -18,9 +19,6 @@ from macromodel.simulation import Simulation
 def create_firms_energy_transition_hook(
     country_code: str,
     csv_path: Union[str, Path],
-    target_industries_electricity: list[str],
-    target_industries_oil: list[str] | None = None,
-    target_industries_gas: list[str] | None = None,
     electricity_sector_code: str = "D",
     oil_sector_codes: tuple[str, ...] = ("C19",),
     gas_sector_code: str = "B05",
@@ -31,10 +29,8 @@ def create_firms_energy_transition_hook(
         country_code: Country code (e.g. "GBR").
         csv_path: Path to a CSV with per-industry multipliers (applied by buyer industry_code):
             ["industry_code", "year", "electricity_multiplier", "oil_multiplier", "gas_multiplier"]
-        target_industries_electricity: List of industry codes to apply the electricity multiplier to
-            (e.g. ["C25", "C26", "C27"]).
-        target_industries_oil: List of industry codes to apply the oil multiplier to.
-        target_industries_gas: List of industry codes to apply the gas multiplier to.
+            Every industry_code in the file is treated as a buyer; missing model industries
+            keep a multiplier of 1.0.
         electricity_sector_code: Industry codes representing electricity inputs. Defaults to "D".
         oil_sector_codes: Industry codes representing oil-related inputs. Defaults to ("C19",).
         gas_sector_code: Industry codes representing gas inputs. Defaults to "B05".
@@ -56,6 +52,10 @@ def create_firms_energy_transition_hook(
     df = df.copy()
     df["industry_code"] = df["industry_code"].astype(str)
     df["year"] = df["year"].astype(int)
+
+    csv_industries: set[str] = set(df["industry_code"].unique().tolist())
+    if not csv_industries:
+        raise ValueError("Firms energy transition hook: CSV file contains no industry_code rows.")
 
     # IMPORTANT: In this model, "intermediate_inputs_productivity_matrix" is used as a productivity term:
     # - required inputs are computed as production / productivity
@@ -94,6 +94,8 @@ def create_firms_energy_transition_hook(
         # If the CSV does not provide a multiplier for some industry, default to 1.0
         return row.reindex(industries_list).fillna(1.0).to_numpy(dtype=float)
 
+    warned_unknown_industries = [False]
+
     def firms_energy_transition_hook(simulation: Simulation, t: int, year: int, month: int) -> None:
         country = simulation.countries[country_code]
         firms = country.firms
@@ -104,9 +106,14 @@ def create_firms_energy_transition_hook(
         if month_int not in (1, 4, 7, 10):
             return
 
-        resolved_elec_targets = target_industries_electricity
-        resolved_oil_targets = target_industries_oil if target_industries_oil is not None else []
-        resolved_gas_targets = target_industries_gas if target_industries_gas is not None else []
+        if not warned_unknown_industries[0]:
+            unknown = sorted(csv_industries.difference(industries))
+            if unknown:
+                logging.warning(
+                    "Firms energy transition hook: CSV industry_code values not in "
+                    f"country '{country_code}' industry list will be ignored: {unknown}"
+                )
+            warned_unknown_industries[0] = True
 
         year_int = int(year)
         planning_year_int = year_int + 1 if month_int == 10 else year_int
@@ -124,13 +131,6 @@ def create_firms_energy_transition_hook(
             touched_input_indices.extend(oil_input_indices)
         if gas_input_idx is not None:
             touched_input_indices.append(gas_input_idx)
-
-        # Define the electricity, oil, and gas buyers
-        elec_target_indices = [industries.index(c) for c in resolved_elec_targets if c in industries]
-        oil_target_indices = [industries.index(c) for c in resolved_oil_targets if c in industries]
-        gas_target_indices = [industries.index(c) for c in resolved_gas_targets if c in industries]
-        if not elec_target_indices and not oil_target_indices and not gas_target_indices:
-            return
 
         n_firms = len(firms.states["Industry"])
         n_industries = len(industries)
@@ -156,56 +156,17 @@ def create_firms_energy_transition_hook(
             if apply_year not in years_in_csv:
                 return
 
-            # Create masks to define which firms are in target buyer industries
-            elec_target_firms_mask = (
-                np.isin(firm_industry_idx, np.array(elec_target_indices, dtype=firm_industry_idx.dtype))
-                if elec_target_indices
-                else np.zeros_like(firm_industry_idx, dtype=bool)
-            )
-            oil_target_firms_mask = (
-                np.isin(firm_industry_idx, np.array(oil_target_indices, dtype=firm_industry_idx.dtype))
-                if oil_target_indices
-                else np.zeros_like(firm_industry_idx, dtype=bool)
-            )
-            gas_target_firms_mask = (
-                np.isin(firm_industry_idx, np.array(gas_target_indices, dtype=firm_industry_idx.dtype))
-                if gas_target_indices
-                else np.zeros_like(firm_industry_idx, dtype=bool)
-            )
-
-            if (
-                not np.any(elec_target_firms_mask)
-                and not np.any(oil_target_firms_mask)
-                and not np.any(gas_target_firms_mask)
-            ):
-                return
-
-            if electricity_idx is not None and np.any(elec_target_firms_mask):
+            if electricity_idx is not None:
                 vec = _vector_for_year(elec_yearly, year_int=apply_year, industries_list=industries)
-                if resolved_elec_targets:
-                    target_mask = np.isin(
-                        np.array(industries, dtype=object), np.array(resolved_elec_targets, dtype=object)
-                    )
-                    vec = np.where(target_mask, vec, 1.0)
                 mat[:, electricity_idx] = vec[firm_industry_idx]
 
-            if oil_input_indices and np.any(oil_target_firms_mask):
+            if oil_input_indices:
                 vec = _vector_for_year(oil_yearly, year_int=apply_year, industries_list=industries)
-                if resolved_oil_targets:
-                    target_mask = np.isin(
-                        np.array(industries, dtype=object), np.array(resolved_oil_targets, dtype=object)
-                    )
-                    vec = np.where(target_mask, vec, 1.0)
                 for idx in oil_input_indices:
                     mat[:, idx] = vec[firm_industry_idx]
 
-            if gas_input_idx is not None and np.any(gas_target_firms_mask):
+            if gas_input_idx is not None:
                 vec = _vector_for_year(gas_yearly, year_int=apply_year, industries_list=industries)
-                if resolved_gas_targets:
-                    target_mask = np.isin(
-                        np.array(industries, dtype=object), np.array(resolved_gas_targets, dtype=object)
-                    )
-                    vec = np.where(target_mask, vec, 1.0)
                 mat[:, gas_input_idx] = vec[firm_industry_idx]
 
         # Modify coefficients used for current production.

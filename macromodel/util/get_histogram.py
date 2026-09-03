@@ -49,6 +49,8 @@ def get_histogram(values: np.ndarray, scale: Optional[int], bins: int = 40, norm
     """
 
     values = fillna(values)
+    values = np.asarray(values, dtype=float)
+    values = values[np.isfinite(values)]
     if len(values) == 0:
         return np.full((2, bins + 1), np.nan)
     if normalise:

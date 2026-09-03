@@ -181,6 +181,7 @@ class GovernmentEntities(Agent):
         forecasting_window: int,
         assume_zero_growth: bool,
         assume_zero_noise: bool,
+        historic_government_revenue: Optional[np.ndarray] = None,
     ) -> None:
         """Prepare government entities for goods market participation.
 
@@ -205,6 +206,8 @@ class GovernmentEntities(Agent):
             assume_zero_growth (bool): Whether to assume no growth
             assume_zero_noise (bool): Whether to assume deterministic
                 consumption paths
+            historic_government_revenue (np.ndarray, optional): Historical
+                total government revenue, most recent entry last
         """
         if exogenous_gov_consumption_before is None:
             historic_total_consumption = np.array(self.ts.historic("total_consumption")).flatten() / historic_ppi
@@ -231,6 +234,7 @@ class GovernmentEntities(Agent):
                         current_time=len(self.ts.historic("consumption_in_usd")),
                         exogenous_total_consumption=exogenous_gov_consumption_during,
                         forecasting_window=forecasting_window,
+                        historic_government_revenue=historic_government_revenue,
                         assume_zero_noise=assume_zero_noise,
                     )
                 )
@@ -272,6 +276,7 @@ class GovernmentEntities(Agent):
         forecasting_window: int,
         assume_zero_growth: bool,
         assume_zero_noise: bool,
+        historic_government_revenue: Optional[np.ndarray] = None,
     ) -> None:
         """Prepare for goods market clearing.
 
@@ -297,6 +302,7 @@ class GovernmentEntities(Agent):
             forecasting_window=forecasting_window,
             assume_zero_growth=assume_zero_growth,
             assume_zero_noise=assume_zero_noise,
+            historic_government_revenue=historic_government_revenue,
         )
         self.prepare_selling_goods(n_industries)
 
