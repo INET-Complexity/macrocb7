@@ -66,7 +66,7 @@ class TestCreditMarketClearingIndexingIntegration:
         max_supply = np.full(n_banks, np.inf)
 
         # This should NOT raise ValueError with the fix
-        result = credit_market_clearer.clear_loans(
+        new_loans, _info = credit_market_clearer.clear_loans(
             banks=test_banks,
             firms=test_firms,
             households=None,
@@ -78,12 +78,12 @@ class TestCreditMarketClearingIndexingIntegration:
         )
 
         # Verify result is valid
-        assert result is not None, "Result should not be None"
-        assert result.shape[0] == 3, "Result should have 3 components (principal, rate, payment)"
-        assert result.shape[1] == n_banks, "Result should have correct number of banks"
+        assert new_loans is not None, "Result should not be None"
+        assert new_loans.shape[0] == 3, "Result should have 3 components (principal, rate, payment)"
+        assert new_loans.shape[1] == n_banks, "Result should have correct number of banks"
 
         # Verify no NaN or unexpected values in loan amounts
-        loan_amounts = result[0]
+        loan_amounts = new_loans[0]
         assert np.all(np.isfinite(loan_amounts) | (loan_amounts == 0)), "Loan amounts should be finite or zero"
         assert np.all(loan_amounts >= 0), "Loan amounts should be non-negative"
 

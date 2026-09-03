@@ -91,6 +91,78 @@ def wide_energy(df):
     return ratio.reset_index()
 
 
+def household_energy_multipliers(
+    df: pd.DataFrame,
+    base_year: int = 2025,
+    target_year: int = 2050,
+    scenario: str = "Balanced Pathway",
+) -> dict[str, float]:
+    """Calculate household retrofit energy multipliers from CCC final demand.
+
+    The returned industry codes match the household retrofit energy hook:
+    ``D`` represents electricity and ``B05`` represents fossil fuel plus gas.
+    """
+    required_columns = {"year", "scenario", "variable", "value"}
+    missing_columns = required_columns - set(df.columns)
+    if missing_columns:
+        raise ValueError("Household energy multipliers: missing required columns: " f"{sorted(missing_columns)}")
+
+    energy = df.loc[
+        (df["scenario"] == scenario) & df["variable"].str.startswith("Energy: final demand"),
+        ["year", "variable", "value"],
+    ].copy()
+    energy["year"] = pd.to_numeric(energy["year"], errors="coerce")
+    energy["value"] = pd.to_numeric(energy["value"], errors="coerce")
+    energy = energy.dropna(subset=["year", "value"])
+    if (energy["value"] < 0).any():
+        raise ValueError("Household energy multipliers: demand values must be non-negative.")
+
+    energy["Energy"] = energy["variable"].replace(
+        {
+            r"^Energy: final demand electricity": "electricity",
+            r"^Energy: final demand gas abated": "gas",
+            r"^Energy: final demand gas unabated": "gas",
+            r"^Energy: final demand gas": "gas",
+            r"^Energy: final demand oil": "fossil fuel",
+            r"^Energy: final demand solid fuel": "fossil fuel",
+        },
+        regex=True,
+    )
+    energy = energy.loc[energy["Energy"].isin(["electricity", "gas", "fossil fuel"])]
+    demand = energy.groupby(["year", "Energy"], as_index=False)["value"].sum()
+    demand["Energy"] = demand["Energy"].replace({"gas": "fossil fuel + gas"})
+    demand = demand.groupby(["year", "Energy"], as_index=False)["value"].sum()
+
+    available_years = set(demand["year"].astype(int))
+    missing_years = {base_year, target_year} - available_years
+    if missing_years:
+        raise ValueError(
+            "Household energy multipliers: missing CCC final-demand year(s): "
+            f"{sorted(missing_years)} for scenario '{scenario}'."
+        )
+
+    demand_by_energy = demand.pivot(index="year", columns="Energy", values="value")
+    required_energies = {"electricity", "fossil fuel + gas"}
+    missing_energies = required_energies - set(demand_by_energy.columns)
+    if missing_energies:
+        raise ValueError(
+            "Household energy multipliers: missing CCC final-demand energy type(s): "
+            f"{sorted(missing_energies)} for scenario '{scenario}'."
+        )
+
+    multipliers = {}
+    for industry_code, energy_type in (("D", "electricity"), ("B05", "fossil fuel + gas")):
+        base_demand = float(demand_by_energy.loc[base_year, energy_type])
+        target_demand = float(demand_by_energy.loc[target_year, energy_type])
+        if not np.isfinite(base_demand) or not np.isfinite(target_demand):
+            raise ValueError(f"Household energy multipliers: non-finite demand for '{energy_type}'.")
+        if base_demand == 0:
+            raise ValueError(f"Household energy multipliers: 2025 demand for '{energy_type}' is zero.")
+        multipliers[industry_code] = target_demand / base_demand
+
+    return multipliers
+
+
 def wide_costs(df, cost_col="Cost: additional capital expenditure annualised (adjusted)"):
     costs = df.loc[
         (df["variable"] == cost_col) & (df["industry_code"] != "Other") & (df["scenario"] == "Balanced Pathway")
@@ -239,6 +311,7 @@ def process_ccc(
 
     if hh_energy:
         data["households_energy"] = wide_energy(households).drop("industry_code", axis=1)
+        data["households_energy_multipliers"] = household_energy_multipliers(households)
 
     if hh_CAPEX:
         households_split = (

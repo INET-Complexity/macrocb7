@@ -1,6 +1,6 @@
 from typing import Any, Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 
 class ClearingFunction(BaseModel):
@@ -24,3 +24,9 @@ class HousingMarketFunctions(BaseModel):
 
 class HousingMarketConfiguration(BaseModel):
     functions: HousingMarketFunctions = HousingMarketFunctions()
+    initial_retrofitted_proportion: float = Field(
+        0.0,
+        ge=0.0,
+        le=1.0,
+        description="Fraction of houses designated as already retrofitted at initialisation",
+    )

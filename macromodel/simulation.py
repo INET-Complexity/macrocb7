@@ -504,6 +504,10 @@ class Simulation:
         """
         return self.countries[country].gdp_components_df
 
+    def get_country_debt_debug_output(self, country: str):
+        """Get detailed debt breakdown for a specific country."""
+        return self.countries[country].debt_debug_output()
+
 
 def check_compatibility(
     country_data_configuration: CountryDataConfiguration, country_sim_configuration: CountryConfiguration
