@@ -152,7 +152,7 @@ def run_labour_market_with_params(
         params = params.detach().cpu().numpy()
     values = _as_param_dict(params)
     if countries is None:
-        countries = (country_code,)
+        countries = (country_code)
     if country_code not in countries:
         raise ValueError(f"country_code={country_code!r} is not in countries={list(countries)!r}")
 
