@@ -51,7 +51,7 @@ from pathlib import Path
 # Initialize the central data reader
 readers = DataReaders.from_raw_data(
     raw_data_path=Path("path/to/raw/data"),
-    country_names=["FRA", "DEU", "USA"],
+    country_list=["FRA", "DEU", "USA"],
     simulation_year=2018,
     scale_dict={"FRA": 1.0, "DEU": 1.0, "USA": 1.0},
     industries=["C10T12", "C13T15"],

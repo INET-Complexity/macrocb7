@@ -9,6 +9,7 @@ temporal data for various economic variables. It supports:
 """
 
 import logging
+from typing import Any, Optional
 
 import h5py
 import numpy as np
@@ -148,9 +149,9 @@ class TimeSeries:
                 ts_data = np.array(self.historic(field))
                 self.write_field_to_h5(ts_data, field, agent_group)
             except ValueError:
-                logging.error("inhomogeneous shape", agent_name, field)
-                for i in range(len(self.historic(field))):
-                    logging.error(self.historic(field)[i].shape)
+                logging.error("inhomogeneous shape for %s.%s", agent_name, field)
+                for i, value in enumerate(self.historic(field)):
+                    logging.error("t=%s shape=%s type=%s", i, getattr(value, "shape", None), type(value).__name__)
 
     def write_field_to_h5(self, ts_data: np.ndarray, field: str, agent_group: h5py.Group) -> None:
         """Write a single time series field to an HDF5 file.
@@ -273,3 +274,56 @@ class TimeSeries:
                 for values in self.historic(name)
             ]
         )
+
+    def gini_coefficient(
+        self,
+        income_values: np.ndarray,
+        income_weights: Optional[np.ndarray] = None,
+        shift_nonpositive: bool = False,
+    ) -> float:
+        """Get Gini coefficient time series.
+
+        Returns:
+            float: Gini coefficient value
+        """
+
+        x = np.asarray(income_values, dtype=float)
+        w = np.ones_like(x) if income_weights is None else np.asarray(income_weights, dtype=float)
+
+        # Drop NaNs and negative weights
+        mask = ~(np.isnan(x) | np.isnan(w) | (w < 0))
+        x = x[mask]
+        w = w[mask]
+
+        if x.size == 0 or np.all(w == 0):
+            return np.nan
+
+        if shift_nonpositive and np.min(x) < 0:
+            x = x - np.min(x)
+
+        total = np.sum(x * w)
+        if total == 0:
+            return 0.0
+
+        order = np.argsort(x)
+        x = x[order]
+        w = w[order]
+
+        cum_w = np.cumsum(w)
+        cum_w /= cum_w[-1]  # P: cumulative population share
+
+        cum_xw = np.cumsum(x * w)
+        cum_xw /= total  # L: cumulative income/wealth share
+
+        # Prepend origin for Lorenz curve
+        P = np.concatenate(([0.0], cum_w))
+        L = np.concatenate(([0.0], cum_xw))
+
+        # Area under Lorenz curve via trapezoidal rule
+        area = np.trapz(L, P)
+        g = 1.0 - 2.0 * area
+        return float(np.clip(g, 0.0, 1.0))
+
+    def get_gini(self, name: str) -> np.ndarray:
+        """Get Gini coefficient at each recorded time step."""
+        return np.array([self.gini_coefficient(values) for values in self.historic(name)])
