@@ -10,24 +10,22 @@ import numpy as np
 import pandas as pd
 
 from macro_data import DataWrapper
-from macro_data.util.timeseries_generation import _period_index, _find_country_columns
+from macro_data.util.timeseries_generation import _find_country_columns, _period_index
 
 if TYPE_CHECKING:
     from macromodel.configurations import SimulationConfiguration
 
-CONTINUOUS_PARAMETERS = [
- "phi_st_y", "chi_h", "chi_m", "chi_k"
-]
+CONTINUOUS_PARAMETERS = ["phi_st_y", "chi_h", "chi_m", "chi_k"]
 
 BINARY_PARAMETERS = [
-   "phi_f_q", "phi_dp", "phi_cp",
+    "phi_f_q",
+    "phi_dp",
+    "phi_cp",
 ]
 
+
 def extract_calibration_data_from_init_file(
-        abm_init_pkl_file,
-        country: str,
-        start_year: int,
-        n_quarters: int
+    abm_init_pkl_file, country: str, start_year: int, n_quarters: int
 ) -> np.ndarray:
     """Read the OBSERVED_DATA_COLUMNS rows from an ABM initialisation pickle.
 
@@ -65,6 +63,7 @@ def extract_calibration_data_from_init_file(
 
     return values
 
+
 def configuration_updater(
     base_configuration: SimulationConfiguration,
     params: np.ndarray,
@@ -82,8 +81,7 @@ def configuration_updater(
     expected_size = len(CONTINUOUS_PARAMETERS)
     if parameter_vector.ndim != 1 or parameter_vector.size != expected_size:
         raise ValueError(
-            f"Expected {expected_size} parameters; "
-            f"received an array with shape {parameter_vector.shape}."
+            f"Expected {expected_size} parameters; " f"received an array with shape {parameter_vector.shape}."
         )
 
     new_configuration = deepcopy(base_configuration)

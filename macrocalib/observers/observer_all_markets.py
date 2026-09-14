@@ -50,9 +50,7 @@ def _observe_country(country: object) -> np.ndarray:
         "government_consumption": "total_government_fce",
         "investment": "total_gross_fixed_capital_formation",
     }
-    growth_by_observable = [
-        _log_growth(time_series.historic(series), name) for name, series in levels.items()
-    ]
+    growth_by_observable = [_log_growth(time_series.historic(series), name) for name, series in levels.items()]
     if len({growth.size for growth in growth_by_observable}) != 1:
         raise ValueError("The observable time series do not have matching timestamps.")
     return np.column_stack(growth_by_observable)
@@ -71,7 +69,9 @@ def observe(simulation: Simulation) -> np.ndarray:
         raise ValueError("The simulation contains no countries to observe.")
 
     if len(countries) > 1:
-        raise ValueError("The simulation contains more than one country. This observer only supports single-country simulations.")
+        raise ValueError(
+            "The simulation contains more than one country. This observer only supports single-country simulations."
+        )
     # return the np array of the first country
     country_code, country = countries[0]
-    return  _observe_country(country)
+    return _observe_country(country)

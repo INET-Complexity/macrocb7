@@ -15,9 +15,9 @@ against the empirical French target.
 from __future__ import annotations
 
 import logging
+import time
 from copy import deepcopy
 from pathlib import Path
-import time
 from typing import Mapping, Optional, Sequence, Union
 
 import numpy as np
@@ -34,6 +34,7 @@ DEFAULT_DATAWRAPPER_PATH = Path("/media/marves/MARCELA128/oxford_data/processed_
 DEFAULT_OUTPUT_DIR = Path("/home/marves/code/oxford/data/cb7/output")
 
 LabourMarketParams = Union[Mapping[str, float], Sequence[float], np.ndarray]
+
 
 def _as_param_dict(params: LabourMarketParams) -> dict[str, float]:
     """Normalise a dict or ordered vector into the named parameter mapping."""
@@ -53,8 +54,8 @@ def _as_param_dict(params: LabourMarketParams) -> dict[str, float]:
 
 
 def apply_labour_market_parameters(
-        country_configuration: CountryConfiguration,
-        params: LabourMarketParams,
+    country_configuration: CountryConfiguration,
+    params: LabourMarketParams,
 ) -> CountryConfiguration:
     """Return a deep copy of ``country_configuration`` with labour parameters set.
 
@@ -91,15 +92,14 @@ def apply_labour_market_parameters(
 
 
 def run_with_params(
-        params: LabourMarketParams,
-        *,
-        country_code: str = "FRA",
-        init_pickle_path: Optional[Path | str] = None,
-        countries: Optional[Sequence[str]] = None,
-        t_max: int = 10,
-        seed: Optional[int] = None,
-        output_path: Optional[Path | str] = None,
-
+    params: LabourMarketParams,
+    *,
+    country_code: str = "FRA",
+    init_pickle_path: Optional[Path | str] = None,
+    countries: Optional[Sequence[str]] = None,
+    t_max: int = 10,
+    seed: Optional[int] = None,
+    output_path: Optional[Path | str] = None,
 ) -> dict:
     """Build and run the ABM with the given labour-market parameters.
 
@@ -148,7 +148,9 @@ def run_with_params(
     else:
         output_path = Path(output_path)
         if output_path.suffix == "":
-            output_path = output_path / f"{country_code}_ABM_labour_market_with_params_{time.strftime("%Y%m%d_%H%M%S")}.npy"
+            output_path = (
+                output_path / f"{country_code}_ABM_labour_market_with_params_{time.strftime("%Y%m%d_%H%M%S")}.npy"
+            )
             print(f"Saving output to {output_path}")
             output_path.parent.mkdir(parents=True, exist_ok=True)
 
