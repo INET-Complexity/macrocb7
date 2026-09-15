@@ -7,10 +7,14 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 import numpy as np
-import pandas as pd
 
 from macro_data import DataWrapper
-from macro_data.util.timeseries_generation import _find_country_columns, _period_index
+from macro_data.configuration.countries import Country
+from macro_data.configuration_utils import default_data_configuration
+from macro_data.readers import DataReaders
+from macro_data.util.auxi import add_n_quarters_to_year, add_n_quarters_to_quarter
+from macro_data.util.timeseries_generation import OBSERVED_DATA_COLUMNS, CALIBRATION_GROWTH_SUFFIX, \
+    _find_country_columns
 
 if TYPE_CHECKING:
     from macromodel.configurations import SimulationConfiguration
@@ -24,44 +28,37 @@ BINARY_PARAMETERS = [
 ]
 
 
-def extract_calibration_data_from_init_file(
-    abm_init_pkl_file, country: str, start_year: int, n_quarters: int
-) -> np.ndarray:
-    """Read the OBSERVED_DATA_COLUMNS rows from an ABM initialisation pickle.
+def extract_calibration_data_for_inference(
+        raw_data_path: Path,
+        country_names: list[Country],
+        year: int,
+        n_quarters: int,
+):
+    start_year = year
+    start_quarter = 0
 
-    ``DataWrapper.save`` pickles the wrapper's attribute dictionary, so the
-    calibration frame inside carries ``(country, observable)`` column levels and
-    a ``"YYYY-QN"`` index. Only the requested country's five observables over the
-    inference window are returned.
+    end_year = add_n_quarters_to_year(year, n_quarters) # Set the year after adding n_quarters to the start year
+    end_quarter = add_n_quarters_to_quarter(n_quarters) # Set the quarter after adding n_quarters to the start quarter (always Q1)
 
-    Args:
-        abm_init_pkl_file: Initialisation pickle written by ``run_preprocessing``.
-        country: Country code to extract.
-        start_year: First year of the window. Its first quarter is the start.
-        n_quarters: Number of consecutive quarters to return.
+    data_config = default_data_configuration(
+        countries=country_names,
+        year=end_year,  # Initial year for the simulation (defaults to 2014 if not specified)
+        aggregate_industries=False
+    )
 
-    Returns:
-        Array of shape ``(n_quarters, len(OBSERVED_DATA_COLUMNS))``, with columns
-        in ``OBSERVED_DATA_COLUMNS`` order and rows in chronological order.
+    # Create DataWrapper instance
+    data = DataWrapper.from_config(
+        configuration=data_config,
+        raw_data_path=raw_data_path
+    )
 
-    Raises:
-        ValueError: If the window, the country, or any observable is absent, or
-            if the window holds non-finite values.
-    """
-    calibration_data = DataWrapper.init_from_pickle(abm_init_pkl_file).calibration_data
+    columns = _find_country_columns(
+        data.calibration_data,
+        country_names[0]
+    )
 
-    window = pd.period_range(start=pd.Period(f"{start_year}-Q1", freq="Q"), periods=n_quarters, freq="Q")
-    positions = {period: position for position, period in enumerate(_period_index(calibration_data.index))}
-    missing_periods = [period for period in window if period not in positions]
-    if missing_periods:
-        raise ValueError(f"{Path(abm_init_pkl_file).name} is missing quarters {missing_periods}.")
+    return columns.loc[f"{start_year}-Q{start_quarter + 1}": f"{end_year}-Q{end_quarter + 1}"]
 
-    columns = _find_country_columns(calibration_data, country)
-    values = calibration_data.iloc[[positions[period] for period in window]].loc[:, columns].to_numpy(dtype=float)
-    if not np.isfinite(values).all():
-        raise ValueError(f"{Path(abm_init_pkl_file).name} holds non-finite observables for {country!r}.")
-
-    return values
 
 
 def configuration_updater(

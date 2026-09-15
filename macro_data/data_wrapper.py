@@ -64,6 +64,7 @@ from macro_data.readers.emissions.emissions_reader import (
 )
 from macro_data.readers.exogenous_data import ExogenousCountryData
 from macro_data.readers.io_tables.icio_reader import ICIOReader
+from macro_data.util.timeseries_generation import extract_calibration_data_for_initialisation
 
 
 @dataclass
@@ -278,15 +279,12 @@ class DataWrapper:
             else:
                 proxy_inflation[country] = None
 
-        calibration_data = pd.concat(
-            [exogenous_data[country].get_calibration_data(year, quarter) for country in country_names], axis=1
-        )
-
-        calibration_data = add_row_to_calibration(
-            calibration_data=calibration_data,
+        calibration_data = extract_calibration_data_for_initialisation(
+            exogenous_data=exogenous_data,
             industry_data=industry_data,
+            country_names=country_names,
             year=year,
-            quarter=quarter,
+            quarter=quarter
         )
 
         synthetic_countries = {}
@@ -439,138 +437,6 @@ class DataWrapper:
         return self.calibration_data.loc[calibration_during_index]
 
 
-def add_row_to_calibration(
-    calibration_data: pd.DataFrame,
-    industry_data: dict[str | Country, dict[str, pd.DataFrame]],
-    year: int,
-    quarter: int,
-) -> pd.DataFrame:
-    """
-    Add Rest of World (ROW) data to the calibration dataset.
-
-    This function computes and adds ROW exports, imports, and PPI data to the calibration dataset
-    based on the data from other countries.
-
-    Args:
-        calibration_data (pd.DataFrame): Existing calibration data for all countries
-        industry_data (dict[str | Country, dict[str, pd.DataFrame]]): Industry-level data by country
-        year (int): The year for calibration
-        quarter (int): The quarter for calibration
-
-    Returns:
-        pd.DataFrame: Calibration data with ROW information added
-    """
-    countries = list(calibration_data.columns.get_level_values(0).unique())
-
-    total_country_imports_base = sum(
-        [industry_data[country]["industry_vectors"]["Imports in USD"] for country in countries]
-    )
-    total_country_exports_base = sum(
-        [industry_data[country]["industry_vectors"]["Exports in USD"] for country in countries]
-    )  # type: ignore
-
-    all_exports = calibration_data.xs("Exports (Value)", axis=1, level=1)
-    all_imports = calibration_data.xs("Imports (Value)", axis=1, level=1)
-
-    scaled_exports = all_exports / all_exports.loc[f"{year}-Q{quarter}"].iloc[0]
-    scaled_imports = all_imports / all_imports.loc[f"{year}-Q{quarter}"].iloc[0]
-
-    total_country_exports = sum(
-        [country_scaled_exports(country, industry_data, scaled_exports) for country in countries]
-    )
-
-    row_scale_exports = total_country_exports / total_country_exports_base.values  # type: ignore
-    row_exports_base = industry_data["ROW"]["industry_vectors"]["Exports in USD"]
-
-    # TODO is this OK ? I'd fill with the mean
-    row_scale_exports.fillna(1, inplace=True)
-
-    row_exports = row_scale_exports * row_exports_base.values
-    total_row_exports = row_exports.sum(axis=1)
-
-    total_country_imports = sum(
-        [country_scaled_imports(country, industry_data, scaled_imports) for country in countries]
-    )
-
-    row_imports = total_country_exports + row_exports - total_country_imports
-    # clip to be positive imports
-    total_row_imports = row_imports.sum(axis=1)
-
-    total_nominal_output = calibration_data.xs("Gross Output (Value)", axis=1, level=1).sum(axis=1)
-    total_real_output = calibration_data.xs("Real Gross Output (Value)", axis=1, level=1).sum(axis=1)
-
-    row_ppi = total_nominal_output / total_real_output
-
-    calibration_data[("ROW", "Exports (Value)")] = total_row_exports
-    calibration_data[("ROW", "Imports (Value)")] = total_row_imports
-    calibration_data[("ROW", "Exports (Growth)")] = calibration_data[("ROW", "Exports (Value)")].pct_change(
-        fill_method=None
-    )
-    calibration_data[("ROW", "Imports (Growth)")] = calibration_data[("ROW", "Imports (Value)")].pct_change(
-        fill_method=None
-    )
-
-    calibration_data[("ROW", "PPI (Value)")] = row_ppi
-    calibration_data[("ROW", "PPI (Growth)")] = calibration_data[("ROW", "PPI (Value)")].pct_change(fill_method=None)
-
-    # real imports are imports over ppi
-    calibration_data[("ROW", "Real Imports (Value)")] = (
-        calibration_data[("ROW", "Imports (Value)")] / calibration_data[("ROW", "PPI (Value)")]
-    )
-
-    # same for exports
-    calibration_data[("ROW", "Real Exports (Value)")] = (
-        calibration_data[("ROW", "Exports (Value)")] / calibration_data[("ROW", "PPI (Value)")]
-    )
-    return calibration_data
-
-
-def country_scaled_exports(
-    country: str | Country,
-    industry_data: dict[str | Country, dict[str, pd.DataFrame]],
-    scaled_exports: pd.DataFrame,
-) -> pd.DataFrame:
-    """
-    Scale country exports based on a time series of relative export values.
-
-    Takes a time series indicating the relative scaling of exports (normalized to 1 at base period)
-    and multiplies by the base period exports to get scaled exports by industry over time.
-
-    Args:
-        country (str | Country): The country code or Country object
-        industry_data (dict[str | Country, dict[str, pd.DataFrame]]): Industry data by country
-        scaled_exports (pd.DataFrame): Time series of relative export scales
-
-    Returns:
-        pd.DataFrame: Scaled exports by industry over time
-    """
-    exports = industry_data[country]["industry_vectors"]["Exports in USD"]
-    scaled = scaled_exports[country]
-    return pd.DataFrame(exports.values * scaled.values[:, np.newaxis], index=scaled.index).fillna(0)
-
-
-def country_scaled_imports(
-    country: str | Country,
-    industry_data: dict[str | Country, dict[str, pd.DataFrame]],
-    scaled_imports: pd.DataFrame,
-) -> pd.DataFrame:
-    """
-    Scale country imports based on a time series of relative import values.
-
-    Takes a time series indicating the relative scaling of imports (normalized to 1 at base period)
-    and multiplies by the base period imports to get scaled imports by industry over time.
-
-    Args:
-        country (str | Country): The country code or Country object
-        industry_data (dict[str | Country, dict[str, pd.DataFrame]]): Industry data by country
-        scaled_imports (pd.DataFrame): Time series of relative import scales
-
-    Returns:
-        pd.DataFrame: Scaled imports by industry over time
-    """
-    imports = industry_data[country]["industry_vectors"]["Imports in USD"]
-    scaled = scaled_imports[country]
-    return pd.DataFrame(imports.values * scaled.values[:, np.newaxis], index=scaled.index).fillna(0)
 
 
 def get_country_coke_refining_emissions(

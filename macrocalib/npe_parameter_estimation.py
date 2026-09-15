@@ -24,8 +24,7 @@ from macro_data.data_wrapper import DataWrapper
 from macro_data.pre_processing import run_preprocessing
 from macrocalib.configuration_updater import (
     CONTINUOUS_PARAMETERS,
-    configuration_updater,
-    extract_calibration_data_from_init_file,
+    configuration_updater, extract_calibration_data_for_inference
 )
 from macrocalib.observers import observer_all_markets
 from macrocalib.sampler import Sampler
@@ -42,7 +41,7 @@ inference_end = 2017
 out_of_sample_start = 2018
 out_of_sample_end = 2026
 
-extract_observed_data = False  # Flag to create observed data from raw data
+extract_observed_data = True  # Flag to create observed data from raw data
 create_abm_initialisation = False  # Flag to create ABM initialisation file from raw data
 
 # NPE configuration
@@ -74,22 +73,14 @@ abm_initialisation_file = processed_data_path / f"{countries[0]}_abm_initialisat
 t_max = count_quarters(inference_start, inference_end)
 
 if extract_observed_data:
-    # Read raw_data and extract the calibration data
-    observed_data = run_preprocessing(
-        reference_year=inference_end,
+    calibration_data = extract_calibration_data_for_inference(
         raw_data_path=raw_data_path,
-        output_path=observed_data_file,
-        countries=countries,
-        proxy=None,
+        country_names=countries,
+        year=inference_start,
+        n_quarters=t_max
     )
-    print(f"Observed data extracted and saved at: {observed_data_file}")
-
-    abm_calibration_data = extract_calibration_data_from_init_file(
-        abm_init_pkl_file=observed_data_file, start_year=inference_start, n_quarters=t_max, country=countries[0]
-    )
-    np.save(abm_calibration_data_file, abm_calibration_data)
+    np.save(abm_calibration_data_file, calibration_data)
     print(f"ABM calibration data saved at: {abm_calibration_data_file}")
-
 
 if create_abm_initialisation:
     # Create the ABM initialisation file from the raw_data folder
