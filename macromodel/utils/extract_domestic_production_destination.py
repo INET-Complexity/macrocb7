@@ -197,7 +197,12 @@ def extract_domestic_production_destination(
 
     df = pd.DataFrame(frames, index=pd.Index(range(n_timesteps), name="Time"))
     df.columns = pd.MultiIndex.from_tuples(df.columns, names=["industry", "channel"])
-    df = df.reindex(columns=pd.MultiIndex.from_product([list(industries), list(_CHANNELS)]))
+    df = df.reindex(
+        columns=pd.MultiIndex.from_product(
+            [list(industries), list(_CHANNELS)],
+            names=["industry", "channel"],
+        )
+    )
 
     if output_path is not None:
         output_path = Path(output_path)

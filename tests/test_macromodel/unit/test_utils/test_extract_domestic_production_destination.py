@@ -20,7 +20,7 @@ class _FakeTS:
         return self.dicts[item]
 
 
-class _FakeTS:
+def test_extract_domestic_production_destination(tmp_path):
     n_t = 2
     n_firms = 2
     n_ind = 2

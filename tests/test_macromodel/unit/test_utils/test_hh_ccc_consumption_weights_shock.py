@@ -6,9 +6,10 @@ import numpy as np
 import pandas as pd
 
 from macromodel.utils.prehooks.CCC_hooks.hh_ccc_consumption_weights_shock import (
-    DEFAULT_ENERGY_MULTIPLIERS,
     create_hh_consumption_weights_prehook,
 )
+
+ENERGY_MULTIPLIERS = {"D": 1.5, "B05": 0.1}
 
 
 class _FakeTS:
@@ -67,7 +68,7 @@ def _build(n_houses=6, n_households=6):
 
 def test_energy_change_lags_one_step_and_uses_fixed_multipliers():
     simulation, properties, industries = _build()
-    hook = create_hh_consumption_weights_prehook("GBR")  # defaults D=1.5, B05=0.1
+    hook = create_hh_consumption_weights_prehook("GBR", energy_multipliers=ENERGY_MULTIPLIERS)
 
     properties.loc[[0, 1], "retrofitted"] = True
     properties.loc[[0, 1], "retrofitted_at"] = 5
@@ -82,10 +83,10 @@ def test_energy_change_lags_one_step_and_uses_fixed_multipliers():
     b_idx = industries.index("B05")
     f_idx = industries.index("F")
 
-    assert np.isclose(scale[0, d_idx], DEFAULT_ENERGY_MULTIPLIERS["D"])
-    assert np.isclose(scale[1, d_idx], DEFAULT_ENERGY_MULTIPLIERS["D"])
-    assert np.isclose(scale[0, b_idx], DEFAULT_ENERGY_MULTIPLIERS["B05"])
-    assert np.isclose(scale[1, b_idx], DEFAULT_ENERGY_MULTIPLIERS["B05"])
+    assert np.isclose(scale[0, d_idx], ENERGY_MULTIPLIERS["D"])
+    assert np.isclose(scale[1, d_idx], ENERGY_MULTIPLIERS["D"])
+    assert np.isclose(scale[0, b_idx], ENERGY_MULTIPLIERS["B05"])
+    assert np.isclose(scale[1, b_idx], ENERGY_MULTIPLIERS["B05"])
     assert np.isclose(scale[0, f_idx], 1.0)
     assert np.allclose(scale[0], scale[1])
     assert np.allclose(scale[2:], 1.0)
