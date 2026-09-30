@@ -1,12 +1,13 @@
-"""Streamlit dashboard for MC destination of domestic B05/C19 production.
+"""
 
-Accepts either dedicated destination CSVs or ``ccc_mc`` combined files
-(``exp000_combined_data.csv``), which store destination series as
-``(industry, dest_<channel>)``.
+Streamlit dashboard to visualise where domestic B05/C19 production is sold to:
+firms, households, the government, or abroad?
 
-Run from the repo root:
+Both the output files from ccc_runs.py and mc_runs.py can be used.
 
-    streamlit run macrocb7/dashboards/domestic_production_destination_mc.py
+Run from the terminal:
+    streamlit run dashboards/domestic_production_destination_mc.py
+
 """
 
 from __future__ import annotations
