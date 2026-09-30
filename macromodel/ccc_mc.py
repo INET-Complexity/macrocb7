@@ -17,6 +17,9 @@ from macromodel.utils import (
     custom_shallow_output,
     process_ccc,
 )
+from macromodel.utils.extract_domestic_production_destination import (
+    extract_domestic_production_destination,
+)
 from macromodel.utils.extract_industry_to_industry_sales import extract_industry_sales
 from macromodel.utils.prehooks import (
     create_firm_capex_shock_hook,
@@ -223,6 +226,16 @@ def model_run_worker(seed):
 
         except Exception as e:
             print(f"Warning: Could not extract C27 to D sales: {e}")
+
+        try:
+            df_dest = extract_domestic_production_destination(sim, "GBR")
+            df_dest.columns = pd.MultiIndex.from_tuples(
+                [(ind, f"dest_{channel}") for ind, channel in df_dest.columns],
+                names=["var_level", "var_name"],
+            )
+            data.append(df_dest)
+        except Exception as e:
+            print(f"Warning: Could not extract domestic B05/C19 production destination: {e}")
 
         # Combine all datasources into one df
         df = pd.concat(data, axis=1)
