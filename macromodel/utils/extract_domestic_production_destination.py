@@ -1,8 +1,8 @@
-"""Extract where domestic production of selected industries is sold.
+"""
 
-Buyer-side quantities use purchases *from the producing country only*, so imports
-of the same good are excluded. Firm intermediate vs capital is the domestic
-purchase split in proportion to each firm's intermediate/capital allocation.
+Track where the domestic production of selected industries is sold to:
+firms (capital or intermediate inputs), households, the government, or abroad (exports)?
+
 """
 
 from pathlib import Path
@@ -11,7 +11,7 @@ from typing import Optional, Sequence
 import numpy as np
 import pandas as pd
 
-
+# Use the fossil fuel industries B05 and C19 as default industries
 DEFAULT_INDUSTRIES = ("B05", "C19")
 
 _CHANNELS = (
@@ -33,6 +33,7 @@ def _as_float_array(historic) -> np.ndarray:
     return np.asarray(historic, dtype=float)
 
 
+# Sum across individual agents
 def _sum_buyers_from_source(agent, source_country: str, industry_idx: int, n_timesteps: int) -> np.ndarray:
     key = f"real_amount_bought_from_{source_country}"
     if key not in agent.ts.get_keys():
@@ -51,7 +52,9 @@ def _align_length(series: np.ndarray, n_timesteps: int) -> np.ndarray:
     return out
 
 
-def _sum_firms_in_industry(arr: np.ndarray, firm_industry: np.ndarray, industry_idx: int, n_timesteps: int) -> np.ndarray:
+# Sum across firms in an industry
+def _sum_firms_in_industry(arr: np.ndarray, firm_industry: np.ndarray, industry_idx: int, n_timesteps: int) \
+        -> np.ndarray:
     if arr.ndim != 2:
         return np.full(n_timesteps, np.nan)
     mask = firm_industry == industry_idx
@@ -59,6 +62,7 @@ def _sum_firms_in_industry(arr: np.ndarray, firm_industry: np.ndarray, industry_
     return _align_length(series, n_timesteps)
 
 
+# Distinguish between intermediate inputs and capital goods bought domestically
 def _firm_domestic_ii_and_k(
     firms,
     source_country: str,
@@ -92,13 +96,14 @@ def _firm_domestic_ii_and_k(
     return _align_length(ii_dom, n_timesteps), _align_length(cap_dom, n_timesteps)
 
 
+# Define the tracking function
 def extract_domestic_production_destination(
     simulation,
     country_name: str,
     industries: Sequence[str] = DEFAULT_INDUSTRIES,
     output_path: Optional[Path | str] = None,
 ) -> pd.DataFrame:
-    """Where domestic production of selected industries is bought.
+    """Track where domestic production of selected industries is sold to.
 
     Args:
         simulation: Completed (or initialised) Simulation.
