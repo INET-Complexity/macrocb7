@@ -47,7 +47,7 @@ def ccc_hooks(
     hh_subsidy: bool,
     country_code: str = "GBR",
 ):
-    (firms_CAPEX, firms_energy, households_CAPEX, households_energy) = process_ccc(
+    firms_CAPEX, firms_energy, households_CAPEX, households_energy = process_ccc(
         sector_path=f"{ccc_data_path}/CCC_sector.csv",
         subsector_path=f"{ccc_data_path}/CCC_subsector.csv",
     )

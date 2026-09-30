@@ -194,7 +194,9 @@ def _x_axis(stats: pd.DataFrame):
 def add_median_ci_trace(fig: go.Figure, stats: pd.DataFrame, *, name: str, color: str, width: int = 2) -> None:
     x = _x_axis(stats)
     fig.add_trace(
-        go.Scatter(x=x, y=stats["high"], mode="lines", line=dict(color=color, width=0), showlegend=False, hoverinfo="skip")
+        go.Scatter(
+            x=x, y=stats["high"], mode="lines", line=dict(color=color, width=0), showlegend=False, hoverinfo="skip"
+        )
     )
     fig.add_trace(
         go.Scatter(

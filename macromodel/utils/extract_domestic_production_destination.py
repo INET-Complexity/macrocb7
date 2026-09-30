@@ -53,8 +53,9 @@ def _align_length(series: np.ndarray, n_timesteps: int) -> np.ndarray:
 
 
 # Sum across firms in an industry
-def _sum_firms_in_industry(arr: np.ndarray, firm_industry: np.ndarray, industry_idx: int, n_timesteps: int) \
-        -> np.ndarray:
+def _sum_firms_in_industry(
+    arr: np.ndarray, firm_industry: np.ndarray, industry_idx: int, n_timesteps: int
+) -> np.ndarray:
     if arr.ndim != 2:
         return np.full(n_timesteps, np.nan)
     mask = firm_industry == industry_idx
@@ -135,8 +136,7 @@ def extract_domestic_production_destination(
     missing = [code for code in industries if code not in industry_names]
     if missing:
         raise ValueError(
-            f"Requested industries {missing} are not in country '{country_name}'. "
-            f"Available: {industry_names}"
+            f"Requested industries {missing} are not in country '{country_name}'. Available: {industry_names}"
         )
 
     for code in industries:
@@ -175,9 +175,7 @@ def extract_domestic_production_destination(
         government = _sum_buyers_from_source(country.government_entities, country_name, idx, n_timesteps)
         firms_ii, firms_k = _firm_domestic_ii_and_k(firms, country_name, idx, n_timesteps)
 
-        exports_bought = _sum_buyers_from_source(
-            simulation.rest_of_the_world, country_name, idx, n_timesteps
-        )
+        exports_bought = _sum_buyers_from_source(simulation.rest_of_the_world, country_name, idx, n_timesteps)
         exports = np.where(np.isnan(exports_bought), exports_sold, exports_bought)
 
         accounted = households + government + firms_ii + firms_k + exports
