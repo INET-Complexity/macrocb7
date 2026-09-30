@@ -51,6 +51,17 @@ class _FakeCentralGovernment:
         self.ts.debt = [0.0]
 
 
+class _FakeConsumptionFunctions:
+    def compute_target_consumption(self, *args, **kwargs):
+        return np.zeros(1)
+
+
+class _FakeGovernmentEntities:
+    def __init__(self):
+        self.states = {}
+        self.functions = {"consumption": _FakeConsumptionFunctions()}
+
+
 class _FakeHousingMarket:
     def __init__(self, properties: pd.DataFrame):
         self.states = {"properties": properties}
@@ -63,6 +74,7 @@ class _FakeCountry:
         self.economy = economy
         self.housing_market = housing_market
         self.central_government = central_government
+        self.government_entities = _FakeGovernmentEntities()
 
 
 class _FakeSimulation:
