@@ -1,7 +1,7 @@
 """
 
 Streamlit dashboard to visualise where domestic B05/C19 production is sold to:
-firms, households, the government, or abroad?
+firms (capital or intermediate inputs), households, the government, or abroad (exports)?
 
 Both the output files from ccc_runs.py and mc_runs.py can be used.
 
