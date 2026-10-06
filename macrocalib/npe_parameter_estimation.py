@@ -24,7 +24,7 @@ from macro_data.data_wrapper import DataWrapper
 from macro_data.pre_processing import run_preprocessing
 from macrocalib.configuration_updater import (
     CONTINUOUS_PARAMETERS,
-    configuration_updater, extract_calibration_data_for_inference
+    configuration_updater_all_markets, extract_calibration_data_for_inference
 )
 from macrocalib.observers import observer_all_markets
 from macrocalib.sampler import Sampler
@@ -116,7 +116,7 @@ model = Simulation.from_datawrapper(
 
 
 # Method to update the simulation configuration with sampled parameters. It receives a base configuration and a parameter vector, and returns a new configuration with the parameters applied.
-configuration_updater = configuration_updater
+configuration_updater = configuration_updater_all_markets
 # Summary observer
 observer = observer_all_markets.observe
 

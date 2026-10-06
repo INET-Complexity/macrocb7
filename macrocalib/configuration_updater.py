@@ -27,6 +27,14 @@ BINARY_PARAMETERS = [
     "phi_cp",
 ]
 
+LABOUR_MARKET_PARAMETERS = [
+    "gamma_H",
+    "gamma_F",
+    "h_E",
+    "phi_WE",
+    "p_F"
+]
+
 
 def extract_calibration_data_for_inference(
         raw_data_path: Path,
@@ -37,8 +45,9 @@ def extract_calibration_data_for_inference(
     start_year = year
     start_quarter = 0
 
-    end_year = add_n_quarters_to_year(year, n_quarters) # Set the year after adding n_quarters to the start year
-    end_quarter = add_n_quarters_to_quarter(n_quarters) # Set the quarter after adding n_quarters to the start quarter (always Q1)
+    end_year = add_n_quarters_to_year(year, n_quarters)  # Set the year after adding n_quarters to the start year
+    end_quarter = add_n_quarters_to_quarter(
+        n_quarters)  # Set the quarter after adding n_quarters to the start quarter (always Q1)
 
     data_config = default_data_configuration(
         countries=country_names,
@@ -60,10 +69,47 @@ def extract_calibration_data_for_inference(
     return columns.loc[f"{start_year}-Q{start_quarter + 1}": f"{end_year}-Q{end_quarter + 1}"]
 
 
+def configuration_updater_labour_market(base_configuration: SimulationConfiguration,
+                                        params: np.ndarray) -> SimulationConfiguration:
+    r"""
+    Update configuration for the following parameters of the labour market model
+        \gamma^{H}  -> labour_market.clearing: hiring_speed
+        \gamma^{F}  -> labour_market.clearing: firing_speed
+        h^{E}       -> individuals.labour_inputs: increase_employed
+        \phi^{WE}   -> firms.labour_productivity: work_effort_increase_speed
+        p^{F}       -> labour_market.clearing: random_firing_probability
 
-def configuration_updater(
-    base_configuration: SimulationConfiguration,
-    params: np.ndarray,
+    The parameters live on three different function configurations rather than a
+    single labour-market block, so each is written to its own owner.
+
+    The input configuration is not modified.
+    """
+    parameter_vector = np.asarray(params, dtype=float)
+    expected_size = len(LABOUR_MARKET_PARAMETERS)
+    if parameter_vector.ndim != 1 or parameter_vector.size != expected_size:
+        raise ValueError(
+            f"Expected {expected_size} parameters; " f"received an array with shape {parameter_vector.shape}."
+        )
+
+    new_configuration = deepcopy(base_configuration)
+    gamma_H, gamma_F, h_E, phi_WE, p_F = parameter_vector
+    for country_configuration in new_configuration.country_configurations.values():
+        clearing = country_configuration.labour_market.functions.clearing.parameters
+        labour_inputs = country_configuration.individuals.functions.labour_inputs.parameters
+        wage_setter = country_configuration.firms.functions.wage_setter.parameters
+
+        clearing["hiring_speed"] = gamma_H
+        clearing["firing_speed"] = gamma_F
+        labour_inputs["increase_employed"] = h_E
+        wage_setter["max_increase_in_work_effort"] = phi_WE
+        clearing["random_firing_probability"] = p_F
+
+    return new_configuration
+
+
+def configuration_updater_all_markets(
+        base_configuration: SimulationConfiguration,
+        params: np.ndarray,
 ) -> SimulationConfiguration:
     """Apply the continuous parameters to every configured country.
 
