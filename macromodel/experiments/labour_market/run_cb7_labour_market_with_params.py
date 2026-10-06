@@ -23,11 +23,11 @@ from typing import Mapping, Optional, Sequence, Union
 import numpy as np
 import torch
 
-from macro_data import DataWrapper
-from macro_data.configuration.parameters.labour_market import LABOUR_MARKET_PARAMETERS
-from macromodel.configurations import CountryConfiguration, SimulationConfiguration
-from macromodel.simulation import Simulation
-from macromodel.util.shallow_output import LabourMarketRecorder
+from sbi4abm.models.macrocb7.macro_data import DataWrapper
+from sbi4abm.models.macrocb7.macro_data.configuration.parameters.labour_market import LABOUR_MARKET_PARAMETERS
+from sbi4abm.models.macrocb7.macromodel.configurations import CountryConfiguration, SimulationConfiguration
+from sbi4abm.models.macrocb7.macromodel.simulation import Simulation
+from sbi4abm.models.macrocb7.macromodel.util.shallow_output.labour_market import LabourMarketRecorder
 
 logger = logging.getLogger(__name__)
 

@@ -32,8 +32,8 @@ from typing import Optional, Sequence
 import numpy as np
 import pandas as pd
 
-from macromodel.agents.individuals.individual_properties import ActivityStatus
-from macromodel.simulation import Simulation
+from sbi4abm.models.macrocb7.macromodel.agents.individuals.individual_properties import ActivityStatus
+from sbi4abm.models.macrocb7.macromodel.simulation import Simulation
 
 LABOUR_MARKET_OBSERVABLES = (
     "unemployment_rate",
