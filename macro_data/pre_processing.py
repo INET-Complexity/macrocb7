@@ -27,3 +27,17 @@ def run_preprocessing(reference_year: int, raw_data_path: Path, output_path: Pat
 
     creator.save(output_path)
     return output_path
+
+
+
+base_path = #ADD YOUR PATH
+reference_year = 2017
+raw_data_path = base_path / "raw_data"
+#Store the preprocessed data in the current working directory
+output_path = Path.cwd() / "GBR2017Eurostat.pkl" 
+print(f"Preprocessed data will be stored in: {output_path}")
+proxy = {"GBR": "FRA"}  # Use France as proxy for non-EU countries
+
+
+if __name__ == "__main__":
+    run_preprocessing(reference_year, raw_data_path, output_path,  countries=["FRA", "GBR"], proxy=proxy)
