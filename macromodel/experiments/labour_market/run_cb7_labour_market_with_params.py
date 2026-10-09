@@ -152,7 +152,7 @@ def run_labour_market_with_params(
         params = params.detach().cpu().numpy()
     values = _as_param_dict(params)
     if countries is None:
-        countries = (country_code)
+        countries = (country_code,)
     if country_code not in countries:
         raise ValueError(f"country_code={country_code!r} is not in countries={list(countries)!r}")
 
@@ -180,17 +180,6 @@ def run_labour_market_with_params(
             print(f"Saving output to {output_path}")
             output_path.parent.mkdir(parents=True, exist_ok=True)
 
-    # The recorder captures the shallow labour-market time series and optionally
-    # persists it to disk when ``output_path`` is provided.
-    recorder = LabourMarketRecorder(country_code=country_code, output_path=output_path)
-    model.posthooks.append(recorder)
     model.run()
 
-    payload = recorder.to_payload()
-    logger.info(
-        "Labour-market run finished for %s with params %s. Saved to %s",
-        country_code,
-        values,
-        recorder.saved_path,
-    )
-    return payload
+    return model.shallow_df_dict()
