@@ -2,12 +2,10 @@ from typing import Optional
 
 from pydantic import BaseModel
 
-from macromodel.configurations import (
-    CountryConfiguration,
-    ExchangeRatesConfiguration,
-    GoodsMarketConfiguration,
-    RestOfTheWorldConfiguration,
-)
+from .country_configuration import CountryConfiguration
+from .exchange_rates_configuration import ExchangeRatesConfiguration
+from .goods_market_configuration import GoodsMarketConfiguration
+from .row_configuration import RestOfTheWorldConfiguration
 
 
 class SimulationConfiguration(BaseModel):

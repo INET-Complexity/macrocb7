@@ -164,8 +164,13 @@ def run_labour_market_with_params(
         name: (apply_labour_market_parameters(base, values) if name == country_code else deepcopy(base))
         for name in countries
     }
+
+    # Pass dicts, not model instances: avoids pydantic rejecting CountryConfiguration
+    # objects from a different import path (site-packages macromodel vs vendored).
     configuration = SimulationConfiguration(
-        country_configurations=country_configurations,
+        country_configurations={
+            name: cfg.model_dump() for name, cfg in country_configurations.items()
+        },
         t_max=t_max,
         seed=seed,
     )
@@ -181,5 +186,4 @@ def run_labour_market_with_params(
             output_path.parent.mkdir(parents=True, exist_ok=True)
 
     model.run()
-
     return model.shallow_df_dict()
