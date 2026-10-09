@@ -52,52 +52,6 @@ def ccc_hooks(
     firms_CAPEX_hook = create_firm_capex_shock_hook(country_code, firms_CAPEX, firms_subsidy)
 
 
-target_industries = [
-    "A01",
-    "H51",
-    "D",
-    "C19",
-    "C23",
-    "C20",
-    "C10T12",
-    "C24",
-    "C13T15",
-    "C25",
-    "C26",
-    "C27",
-    "F",
-    "C28",
-    "C17",
-    "C29",
-    "C30",
-    "C16",
-    "A03",
-    "B05",
-    "B07",
-    "B09",
-    "C21",
-    "C22",
-    "C31T33",
-    "G",
-    "H50",
-    "H52",
-    "H53",
-    "I",
-    "J58T60",
-    "J61",
-    "J62",
-    "K",
-    "L",
-    "M",
-    "N",
-    "R_S",
-    "O",
-    "P",
-    "Q",
-    "H49",
-    "E",
-]
-
 _WORKER_DATA = None
 _WORKER_HOOKS = None
 _WORKER_RESULTS_FOLDER = None
@@ -121,7 +75,7 @@ def ccc_hooks(
 
     data = process_ccc(
         firms_CAPEX=firms_CAPEX,
-        firms_energy=False,  # Use firms_energy_linear_transition_v1.csv directly
+        firms_energy=False,  # Use firms_energy_transition_updated.csv directly
         hh_CAPEX=hh_CAPEX,
         hh_energy=hh_energy,
         sector_path=f"{ccc_data_path}/CCC_sector.csv",
@@ -135,10 +89,7 @@ def ccc_hooks(
         hooks.append(
             create_firms_energy_transition_hook(
                 country_code,
-                csv_path=f"{ccc_data_path}/firms_energy_linear_transition_v1.csv",
-                target_industries_electricity=target_industries,
-                target_industries_oil=target_industries,
-                target_industries_gas=target_industries,
+                csv_path=f"{ccc_data_path}/firms_energy_transition_updated.csv",
             )
         )
 
@@ -146,7 +97,12 @@ def ccc_hooks(
         hooks.append(create_targeted_hh_inv_prehook(country_code, hh_subsidy, data["households_CAPEX"]))
 
     if hh_energy:
-        hooks.append(create_hh_consumption_weights_prehook(country_code, data["households_energy"]))
+        hooks.append(
+            create_hh_consumption_weights_prehook(
+                country_code,
+                data["households_energy_multipliers"],
+            )
+        )
 
     return hooks
 

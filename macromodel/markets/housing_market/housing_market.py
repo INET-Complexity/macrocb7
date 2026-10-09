@@ -15,7 +15,6 @@ import h5py
 import numpy as np
 import pandas as pd
 
-import macromodel.util.get_histogram
 from macro_data import SyntheticHousingMarket
 from macromodel.configurations import HousingMarketConfiguration
 from macromodel.markets.housing_market.housing_market_ts import (
@@ -161,13 +160,23 @@ class HousingMarket:
         # property_data["Corresponding Inhabitant Household ID"].loc[
         #     :, np.isnan(property_data["Corresponding Inhabitant Household ID"])
         # ] = -1
-        property_data["Corresponding Inhabitant Household ID"] = macromodel.util.get_histogram.fillna(-1).astype(int)
-        property_data["House ID"] = macromodel.util.get_histogram.fillna(-1).astype(int)
-        property_data["Is Owner-Occupied"] = macromodel.util.get_histogram.fillna(-1).astype(int)
+        property_data["Corresponding Inhabitant Household ID"] = (
+            property_data["Corresponding Inhabitant Household ID"].fillna(-1).astype(int)
+        )
+        property_data["House ID"] = property_data["House ID"].fillna(-1).astype(int)
+        property_data["Is Owner-Occupied"] = property_data["Is Owner-Occupied"].fillna(-1).astype(int)
         property_data["Corresponding Owner Household ID"] = property_data["Corresponding Owner Household ID"].astype(
             int
         )
-        property_data["Corresponding Inhabitant Household ID"] = macromodel.util.get_histogram.fillna(-1).astype(int)
+        property_data["Corresponding Inhabitant Household ID"] = (
+            property_data["Corresponding Inhabitant Household ID"].fillna(-1).astype(int)
+        )
+        property_data["retrofitted"] = cls._initial_retrofitted_flags(
+            n_houses=len(property_data),
+            proportion=housing_market_configuration.initial_retrofitted_proportion,
+        )
+        # -1 = retrofitted before the simulation; large sentinel = not yet retrofitted.
+        property_data["retrofitted_at"] = np.where(property_data["retrofitted"], -1, np.iinfo(np.int32).max)
 
         ts = create_housing_market_timeseries(
             data=property_data,
@@ -249,10 +258,24 @@ class HousingMarket:
         # Recording the states of all homes
         states = data.copy()
         states["Corresponding Inhabitant Household ID"][np.isnan(states["Corresponding Inhabitant Household ID"])] = -1
-        states["House ID"] = macromodel.util.get_histogram.fillna(-1).astype(int)
-        states["Is Owner-Occupied"] = macromodel.util.get_histogram.fillna(-1).astype(int)
-        states["Corresponding Owner Household ID"] = macromodel.util.get_histogram.fillna(-1).astype(int)
-        states["Corresponding Inhabitant Household ID"] = macromodel.util.get_histogram.fillna(-1).astype(int)
+        states["House ID"] = states["House ID"].fillna(-1).astype(int)
+        states["Is Owner-Occupied"] = states["Is Owner-Occupied"].fillna(-1).astype(int)
+        states["Corresponding Owner Household ID"] = states["Corresponding Owner Household ID"].fillna(-1).astype(int)
+        states["Corresponding Inhabitant Household ID"] = (
+            states["Corresponding Inhabitant Household ID"].fillna(-1).astype(int)
+        )
+        if "retrofitted" not in states.columns:
+            initial_proportion = float(config.get("initial_retrofitted_proportion", 0.0))
+            states["retrofitted"] = cls._initial_retrofitted_flags(
+                n_houses=len(states),
+                proportion=initial_proportion,
+            )
+        else:
+            states["retrofitted"] = states["retrofitted"].astype(bool)
+        if "retrofitted_at" not in states.columns:
+            states["retrofitted_at"] = np.where(states["retrofitted"], -1, np.iinfo(np.int32).max)
+        else:
+            states["retrofitted_at"] = states["retrofitted_at"].fillna(np.iinfo(np.int32).max).astype(int)
 
         # Create the corresponding time series object
         ts = create_housing_market_timeseries(
@@ -271,8 +294,27 @@ class HousingMarket:
             scale,
             functions,
             ts,
-            states,
+            {"properties": states, "current_sales": pd.DataFrame()},
         )
+
+    @staticmethod
+    def _initial_retrofitted_flags(n_houses: int, proportion: float) -> np.ndarray:
+        """Draw a boolean retrofit flag for each house at initialisation."""
+        if n_houses <= 0:
+            return np.zeros(0, dtype=bool)
+
+        proportion = float(np.clip(proportion, 0.0, 1.0))
+        n_retrofitted = int(round(proportion * n_houses))
+        flags = np.zeros(n_houses, dtype=bool)
+        if n_retrofitted <= 0:
+            return flags
+        if n_retrofitted >= n_houses:
+            flags[:] = True
+            return flags
+
+        selected = np.random.choice(n_houses, size=n_retrofitted, replace=False)
+        flags[selected] = True
+        return flags
 
     def update_property_value(self) -> None:
         """Update the values of all properties in the market.

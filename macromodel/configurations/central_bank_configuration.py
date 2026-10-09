@@ -22,7 +22,7 @@ class CentralBankPolicy(BaseModel):
     """
 
     path_name: str = "policy_rate"
-    name: Literal["ConstantPolicyRate", "PolednaPolicyRate"] = "ConstantPolicyRate"
+    name: Literal["ConstantPolicyRate", "PolednaPolicyRate"] = "PolednaPolicyRate"
     parameters: dict = {}
 
 
