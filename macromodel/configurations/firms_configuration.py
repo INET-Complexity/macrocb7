@@ -429,6 +429,13 @@ class FirmsParameters(BaseModel):
     )
     arbitrage_intensity: float = Field(2.0, ge=0.0, le=5.0, description="Intensity of bundle arbitrage effects")
 
+    # Share of workers and real assets scrapped when a firm is restructured.
+    # 0 leaves operations unchanged once the debt is written off; 1 scraps the
+    # current workforce and stocks, after which the firm can hire and invest again.
+    restructuring_severity: float = Field(
+        0.5, ge=0.0, le=1.0, description="Fraction of workers and real assets lost when a firm is restructured"
+    )
+
     @classmethod
     def disaggregated_industries_default(
         cls,

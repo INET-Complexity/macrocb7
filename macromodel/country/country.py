@@ -519,6 +519,7 @@ class Country:
         and wages through the labor market mechanism.
         """
         logging.info("Clearing labour market for %s", self.country_name)
+        # Cap labour demand of firms restructured last period, then match.
         self.firms.lay_off_employees_of_bankrupt_firms(self.individuals)
         labour_costs = self.labour_market.clear(
             firms=self.firms,

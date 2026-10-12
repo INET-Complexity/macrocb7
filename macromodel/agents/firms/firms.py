@@ -8,7 +8,7 @@ import pandas as pd
 from macro_data import SyntheticFirms
 from macromodel.agents.agent import Agent
 from macromodel.agents.firms.firm_ts import FirmTimeSeries
-from macromodel.agents.firms.func.liquidation import creditor_losses, sell_firm_assets
+from macromodel.agents.firms.func.liquidation import creditor_losses, haircut_real_assets
 from macromodel.agents.firms.utils.create_bundle_matrix import create_bundle_matrix
 from macromodel.agents.individuals.individual_properties import ActivityStatus
 from macromodel.configurations import FirmsConfiguration
@@ -28,8 +28,8 @@ class Firms(Agent):
     - Manages inventory and input stocks
     - Makes investment decisions
     - Handles financial decisions (borrowing, etc.)
-    - Is liquidated if it becomes insolvent: operations stop, assets are sold,
-      and the proceeds pay creditors
+    - Is restructured if it becomes insolvent: debt is written off, and a
+      fraction of its workers and real assets is scrapped. It keeps operating
 
     The firms operate in discrete time steps, with each period involving:
     1. Planning (production targets, input needs, hiring)
@@ -295,6 +295,7 @@ class Firms(Agent):
         states["Employments"] = corr_employees
         states["is_insolvent"] = np.full(data.shape[0], False)
         states["is_bankrupt"] = np.full(data.shape[0], False)
+        states["pending_layoff_fraction"] = np.zeros(data.shape[0])
         states["liquidation_losses_by_bank"] = np.zeros(0)
         states["Excess Demand"] = np.zeros(data.shape[0])
 
@@ -415,6 +416,7 @@ class Firms(Agent):
         n_firms = len(self.states["Industry"])
         self.states["is_insolvent"] = np.full(n_firms, False)
         self.states["is_bankrupt"] = np.full(n_firms, False)
+        self.states["pending_layoff_fraction"] = np.zeros(n_firms)
         self.states["liquidation_losses_by_bank"] = np.zeros(0)
 
         # Reset productivity multipliers to 1
@@ -449,33 +451,29 @@ class Firms(Agent):
         values[mask] = 0.0
         return values
 
-    def lay_off_employees_of_bankrupt_firms(self, individuals) -> None:
-        """Release every worker still attached to a firm that has been liquidated.
+    def lay_off_employees_of_bankrupt_firms(self, _individuals) -> None:
+        """Cut labour demand of firms restructured last period.
 
-        Runs before labour-market matching so those workers can be hired by
-        firms that are still operating. Wages for the period in which the firm
-        failed have already been paid.
+        Runs before labour-market matching, after this period's wage bill has
+        already been recorded. Desired labour is capped at ``(1 - s)`` times
+        current labour, and the market then sheds the excess. At least one
+        employee is kept. The firm can hire again in later periods.
         """
-        bankrupt = self._bankrupt_mask()
-        if not np.any(bankrupt):
+        fractions = self.states.get("pending_layoff_fraction")
+        if fractions is None or not np.any(fractions > 0.0):
             return
 
-        firm_ids = individuals.states["Corresponding Firm ID"]
-        activity = individuals.states["Activity Status"]
-        linked = firm_ids >= 0
-        employed_by_failed = np.zeros(firm_ids.shape, dtype=bool)
-        employed_by_failed[linked] = bankrupt[firm_ids[linked]]
-
-        still_employed = employed_by_failed & (activity == ActivityStatus.EMPLOYED)
-        activity[still_employed] = ActivityStatus.UNEMPLOYED
-        firm_ids[employed_by_failed] = -1
-
-        for firm_id in np.where(bankrupt)[0]:
-            employments = self.states["Employments"][firm_id]
-            if isinstance(employments, list):
-                employments.clear()
-            else:
-                self.states["Employments"][firm_id] = []
+        if "normalised_labour_inputs" in self.ts.dicts:
+            previous = self.ts.current("normalised_labour_inputs")
+        else:
+            previous = self.ts.current("labour_inputs")
+        restructuring = fractions > 0.0
+        desired = self.ts.current("desired_labour_inputs")
+        desired[restructuring] = np.minimum(
+            desired[restructuring],
+            previous[restructuring] * (1.0 - fractions[restructuring]),
+        )
+        fractions[restructuring] = 0.0
 
     def set_estimates(
         self,
@@ -1887,19 +1885,19 @@ class Firms(Agent):
         )
 
     def handle_insolvency(self, credit_market: CreditMarket, current_good_prices: np.ndarray) -> float:
-        """Liquidate firms that fail the insolvency test.
+        """Restructure firms that fail the insolvency test.
 
-        A firm that has both negative equity and negative deposits is shut down
-        for good. Its real assets are sold to other firms with cash, at the
-        prices used to value the balance sheet. Buyers pay with deposits and
-        receive the goods. The cash repays the house-bank overdraft first and
-        then loan creditors pro rata. Unpaid claims are the creditors' losses,
-        recorded in ``liquidation_losses_by_bank`` so bank equity can absorb
-        them. Outstanding loans are removed. The non-performing loan ratio uses
-        only the unpaid loan principal.
+        A firm with both negative equity and negative deposits has its loans
+        and overdraft written off. There is no asset sale, so the unpaid claims
+        are losses to the banks, recorded in ``liquidation_losses_by_bank``.
+        Deposits are reset to zero. A fraction ``restructuring_severity`` of
+        inventory, intermediate stocks, and capital is scrapped, and the same
+        fraction of the workforce is laid off at the next labour-market
+        clearing. The firm is not marked bankrupt and can keep producing.
 
-        Workers are released at the next labour-market clearing, after this
-        period's wages have been recorded.
+        Severity 0 only writes off the debt. Severity 1 scraps the current
+        stocks and, at the next clearing, cuts labour demand to zero. The
+        labour market still keeps one employee.
 
         Args:
             credit_market (CreditMarket): Credit market for loan processing
@@ -1917,39 +1915,31 @@ class Firms(Agent):
             current_firm_equity=self.ts.current("equity"),
             current_firm_deposits=self.ts.current("deposits"),
         )
-        already_bankrupt = self._bankrupt_mask()
-        newly_bankrupt = np.logical_and(flagged, ~already_bankrupt)
-        self.states["is_insolvent"] = newly_bankrupt
-        self.states["is_bankrupt"] = np.logical_or(already_bankrupt, newly_bankrupt)
+        self.states["is_insolvent"] = flagged
+        severity = float(self.configuration.parameters.restructuring_severity)
+        if severity > 0.0:
+            self.states["pending_layoff_fraction"][flagged] = severity
 
         deposits = self.ts.current("deposits")
-        inventory = self.ts.current("inventory")
-        intermediate_stock = self.ts.current("intermediate_inputs_stock")
-        capital_stock = self.ts.current("capital_inputs_stock")
-        firm_prices = self.ts.current("price")
         bad_firm_loans = 0.0
 
-        for firm_id in np.where(newly_bankrupt)[0]:
+        haircut_real_assets(
+            firm_ids=np.where(flagged)[0],
+            severity=severity,
+            inventory=self.ts.current("inventory"),
+            intermediate_stock=self.ts.current("intermediate_inputs_stock"),
+            capital_stock=self.ts.current("capital_inputs_stock"),
+        )
+
+        for firm_id in np.where(flagged)[0]:
             loan_principal = (
                 credit_market.states["st_loans"][0][:, firm_id] + credit_market.states["lt_loans"][0][:, firm_id]
             ).astype(float)
             overdraft = max(-float(deposits[firm_id]), 0.0)
-            cash = sell_firm_assets(
-                firm_id=int(firm_id),
-                firm_industry=int(self.states["Industry"][firm_id]),
-                industries=self.states["Industry"],
-                deposits=deposits,
-                inventory=inventory,
-                firm_prices=firm_prices,
-                good_prices=current_good_prices,
-                intermediate_stock=intermediate_stock,
-                capital_stock=capital_stock,
-                can_buy=~newly_bankrupt,
-            )
             deposits[firm_id] = 0.0
 
             unpaid_overdraft, unpaid_loans = creditor_losses(
-                cash=cash,
+                cash=0.0,
                 overdraft=overdraft,
                 loan_principal_by_bank=loan_principal,
             )
@@ -1959,10 +1949,9 @@ class Firms(Agent):
             losses_by_bank += unpaid_loans
             bad_firm_loans += float(unpaid_loans.sum())
             credit_market.remove_loans_to_firm(int(firm_id))
-            self._cancel_pending_capital_deliveries(int(firm_id))
 
         for debt_name in ("short_term_loan_debt", "long_term_loan_debt", "debt"):
-            self.ts.current(debt_name)[newly_bankrupt] = 0.0
+            self.ts.current(debt_name)[flagged] = 0.0
 
         self._refresh_stock_valuations(current_good_prices)
         self.ts.override_current("equity", self.compute_equity(current_good_prices))
@@ -1975,13 +1964,8 @@ class Firms(Agent):
             return 0.0
         return bad_firm_loans / total_loans_granted
 
-    def _cancel_pending_capital_deliveries(self, firm_id: int) -> None:
-        """Drop capital goods still in the delivery lag so they do not reappear later."""
-        for purchased in self.ts.historic("real_amount_bought_as_capital_goods"):
-            purchased[firm_id] = 0.0
-
     def _refresh_stock_valuations(self, current_good_prices: np.ndarray) -> None:
-        """Rewrite recorded stock values after a liquidation moves goods between firms."""
+        """Rewrite recorded stock values after a restructuring scraps real assets."""
         self.ts.override_current(
             "inventory_nominal",
             self.compute_nominal_inventory(current_good_prices),
