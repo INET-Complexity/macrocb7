@@ -60,6 +60,7 @@ class FirmTimeSeries(TimeSeries):
     - profits: Operating profits
     - expected_profits: Projected future profits
     - equity: Net worth (assets - liabilities)
+    - is_insolvent: 1 if the firm was liquidated this period, otherwise 0
     - deposits: Bank deposit balances
     - debt: Total outstanding debt
     - short_term_loan_debt: Short-term borrowing
@@ -219,6 +220,7 @@ class FirmTimeSeries(TimeSeries):
             taxes_paid_on_production=data["Taxes paid on Production"].values,
             corporate_taxes_paid=data["Corporate Taxes Paid"].values,
             equity=data["Equity"].values,
+            is_insolvent=np.zeros(data.shape[0]),
             #
             estimated_demand=data["Demand"].values,
             demand=data["Demand"].values.copy(),
@@ -426,6 +428,7 @@ def create_firms_timeseries(
         taxes_paid_on_production=data["Taxes paid on Production"].values,
         corporate_taxes_paid=data["Corporate Taxes Paid"].values,
         equity=data["Equity"].values,
+        is_insolvent=np.zeros(data.shape[0]),
         #
         estimated_demand=data["Demand"].values,
         demand=data["Demand"].values.copy(),
