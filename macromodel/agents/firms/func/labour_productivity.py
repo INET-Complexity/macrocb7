@@ -143,10 +143,14 @@ class WorkEffortLabourProductivitySetter(LabourProductivitySetter):
             current_target_production
             + self.consider_capital_inputs * (current_limiting_capital_inputs - current_target_production),
         )
+        labour_capacity = labour_inputs_from_employees * industry_labour_productivity_by_firm
+        # A firm with no employees has no work effort to adjust. Leave the factor at 1.
+        required_effort = np.divide(
+            current_target_production,
+            labour_capacity,
+            out=np.ones(current_target_production.shape, dtype=float),
+            where=labour_capacity != 0.0,
+        )
         return 1.0 + self.work_effort_increase_speed * (
-            np.minimum(
-                self.max_increase_in_work_effort,
-                current_target_production / (labour_inputs_from_employees * industry_labour_productivity_by_firm),
-            )
-            - 1.0
+            np.minimum(self.max_increase_in_work_effort, required_effort) - 1.0
         )
