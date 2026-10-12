@@ -9,6 +9,7 @@ class TestFirms:
             "Corresponding Bank ID",
             "Employments",
             "is_insolvent",
+            "is_bankrupt",
             "Excess Demand",
         ]:
             assert state in test_firms.states.keys()
