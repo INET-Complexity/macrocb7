@@ -70,6 +70,10 @@ def _r_hh_wealth_savings(c):
     return c.households.ts.get_aggregate("wealth_deposits")
 
 
+def _r_hh_insolvency_rate(c):
+    return c.economy.ts.get_aggregate("household_insolvency_rate")
+
+
 def _r_retrofitted_housing_proportion(c):
     """Share of houses marked retrofitted at each timestep.
 
@@ -154,6 +158,7 @@ REPORTING_VARIABLES = {
     "Household Property Wealth": _r_hh_wealth_property,
     "Household Real Assets": _r_hh_wealth_investment,
     "Household Savings": _r_hh_wealth_savings,
+    "Household Insolvency Rate": _r_hh_insolvency_rate,
 }
 
 
