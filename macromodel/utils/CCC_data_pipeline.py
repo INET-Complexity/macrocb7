@@ -186,7 +186,7 @@ def process_ccc(
     sector_path="dev/data/raw_data/CCC/CCC_sector.csv",
     subsector_path="dev/data/raw_data/CCC/CCC_subsector.csv",
     residential_buildings_split=simple_hh_split,
-    engineered_removals_capex_split={"F": 0.42, "C28": 0.58},
+    engineered_removals_capex_split={"F": 0.42, "C28": 0.58},  # Default sectors matched with "Engineered removals"
 ):
     data = {}
 
@@ -200,7 +200,7 @@ def process_ccc(
             "Agriculture": "A01",
             "Aviation": "H51",
             "Electricity supply": "D",
-            "Engineered removals": "C31T33",  # firms energy; capex is split onto F and C28
+            "Engineered removals": "C31T33",  # This is the 1-sector match; overwritten later with a 2-sector match
             "F-gases": "C20",
             # 'Fuel supply':'Other',              # Dissagregated
             # 'Industry':'Other',                 # Dissagregated
@@ -276,8 +276,7 @@ def process_ccc(
         )
 
     if firms_CAPEX:
-        # Hold Engineered removals out of the one-to-one map. Its C31T33 column would
-        # otherwise be overwritten when Industry "Other industry" is disaggregated.
+        # Hold "Engineered removals" out of the one-to-one map to allow for splitting the CAPEX between two sectors
         removals_mask = ccc_sector["sector"] == "Engineered removals"
         removals = ccc_sector.loc[removals_mask]
         sector_costs = wide_costs(
@@ -300,8 +299,7 @@ def process_ccc(
                 sector_costs[col] = sector_costs[sector] * subsector_costs[col] / subsector_costs["Total"]
             sector_costs.drop(sector, axis=1, inplace=True)
 
-        # Add Engineered removals capex onto F and C28 after disaggregation,
-        # so the Industry loop cannot overwrite C28.
+        # Split the CAPEX for "Engineered removals" between F and C28 after disaggregation.
         if engineered_removals_capex_split:
             removals_by_year = wide_costs(removals.assign(industry_code="Engineered removals")).set_index("year")[
                 "extra_capex_pounds"
@@ -309,7 +307,9 @@ def process_ccc(
             removals_by_year = removals_by_year.reindex(sector_costs.index).fillna(0)
             for code, weight in engineered_removals_capex_split.items():
                 addition = removals_by_year * weight
-                if code in sector_costs.columns:
+                if code in sector_costs.columns:  # sector_costs is a year-by-industry table
+                    # F already holds non-residential buildings, and C28 already holds the machinery share of Industry
+                    # "Engineered removals" has been kept aside and is now added to sectors F and C28
                     sector_costs[code] = sector_costs[code].add(addition, fill_value=0)
                 else:
                     sector_costs[code] = addition
