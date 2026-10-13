@@ -8,7 +8,7 @@ import pandas as pd
 from macro_data import SyntheticFirms
 from macromodel.agents.agent import Agent
 from macromodel.agents.firms.firm_ts import FirmTimeSeries
-from macromodel.agents.firms.func.liquidation import creditor_losses, haircut_real_assets
+from macromodel.agents.firms.func.liquidation import creditor_losses, liquidate_capital, restructuring_fractions
 from macromodel.agents.firms.utils.create_bundle_matrix import create_bundle_matrix
 from macromodel.agents.individuals.individual_properties import ActivityStatus
 from macromodel.configurations import FirmsConfiguration
@@ -28,8 +28,9 @@ class Firms(Agent):
     - Manages inventory and input stocks
     - Makes investment decisions
     - Handles financial decisions (borrowing, etc.)
-    - Is restructured if it becomes insolvent: debt is written off, and a
-      fraction of its workers and real assets is scrapped. It keeps operating
+    - Is restructured if it becomes insolvent: debt is written off, creditors
+      are paid from any remaining deposits, and a gap-dependent fraction of
+      its workers and capital is removed. It keeps its identity and can operate
 
     The firms operate in discrete time steps, with each period involving:
     1. Planning (production targets, input needs, hiring)
@@ -455,7 +456,7 @@ class Firms(Agent):
         """Cut labour demand of firms restructured last period.
 
         Runs before labour-market matching, after this period's wage bill has
-        already been recorded. Desired labour is capped at ``(1 - s)`` times
+        already been recorded. Desired labour is capped at ``(1 - s_L)`` times
         current labour, and the market then sheds the excess. At least one
         employee is kept. The firm can hire again in later periods.
         """
@@ -1888,15 +1889,17 @@ class Firms(Agent):
         """Restructure firms that fail the insolvency test.
 
         A firm with both negative equity and negative deposits has its loans
-        and overdraft written off. There is no asset sale, so the unpaid claims
-        are losses to the banks, recorded in ``liquidation_losses_by_bank``.
-        Deposits are reset to zero. A fraction ``restructuring_severity`` of
-        inventory, intermediate stocks, and capital is scrapped, and the same
-        fraction of the workforce is laid off at the next labour-market
-        clearing. The firm is not marked bankrupt and can keep producing.
+        removed. Any positive deposits pay the house-bank overdraft first and
+        then loan creditors pro rata. The unpaid part is a bank loss, recorded
+        in ``liquidation_losses_by_bank``. Deposits and debt are then zero, and
+        equity is recomputed from the remaining assets.
 
-        Severity 0 only writes off the debt. Severity 1 scraps the current
-        stocks and, at the next clearing, cuts labour demand to zero. The
+        The labour fraction ``s_L`` and the capital fraction ``s_K`` both equal
+        the insolvency gap, the uncovered share of creditor claims. A barely
+        negative equity removes little capital and little of the workforce. A
+        gap of one liquidates the capital stock and cuts labour demand to zero.
+        Inventory and intermediate stocks stay. The firm is not marked bankrupt,
+        remains in its industry, and can hire, borrow, and invest again. The
         labour market still keeps one employee.
 
         Args:
@@ -1916,30 +1919,32 @@ class Firms(Agent):
             current_firm_deposits=self.ts.current("deposits"),
         )
         self.states["is_insolvent"] = flagged
-        severity = float(self.configuration.parameters.restructuring_severity)
-        if severity > 0.0:
-            self.states["pending_layoff_fraction"][flagged] = severity
 
         deposits = self.ts.current("deposits")
+        equity = self.ts.current("equity")
+        capital_stock = self.ts.current("capital_inputs_stock")
         bad_firm_loans = 0.0
 
-        haircut_real_assets(
-            firm_ids=np.where(flagged)[0],
-            severity=severity,
-            inventory=self.ts.current("inventory"),
-            intermediate_stock=self.ts.current("intermediate_inputs_stock"),
-            capital_stock=self.ts.current("capital_inputs_stock"),
-        )
-
         for firm_id in np.where(flagged)[0]:
+            firm_id = int(firm_id)
             loan_principal = (
                 credit_market.states["st_loans"][0][:, firm_id] + credit_market.states["lt_loans"][0][:, firm_id]
             ).astype(float)
-            overdraft = max(-float(deposits[firm_id]), 0.0)
+            deposit = float(deposits[firm_id])
+            cash = max(deposit, 0.0)
+            overdraft = max(-deposit, 0.0)
+            claims = overdraft + float(loan_principal.sum())
+            labour_fraction, capital_fraction = restructuring_fractions(
+                equity=float(equity[firm_id]),
+                claims=claims,
+            )
+            if labour_fraction > 0.0:
+                self.states["pending_layoff_fraction"][firm_id] = labour_fraction
+            liquidate_capital(capital_stock, firm_id, capital_fraction)
             deposits[firm_id] = 0.0
 
             unpaid_overdraft, unpaid_loans = creditor_losses(
-                cash=0.0,
+                cash=cash,
                 overdraft=overdraft,
                 loan_principal_by_bank=loan_principal,
             )
@@ -1965,7 +1970,7 @@ class Firms(Agent):
         return bad_firm_loans / total_loans_granted
 
     def _refresh_stock_valuations(self, current_good_prices: np.ndarray) -> None:
-        """Rewrite recorded stock values after a restructuring scraps real assets."""
+        """Rewrite recorded stock values after a restructuring reduces the capital stock."""
         self.ts.override_current(
             "inventory_nominal",
             self.compute_nominal_inventory(current_good_prices),

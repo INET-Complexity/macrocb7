@@ -1,32 +1,51 @@
-"""Restructuring losses of an insolvent firm.
+"""Restructuring of an insolvent firm.
 
-The firm stays in business. A fraction of its inventory, intermediate-input
-stocks, and capital stocks is scrapped, and nothing is sold to other firms.
-Its overdraft and loans are written off. With no sale proceeds, those claims
-are unpaid and fall on the banks.
+The firm stays in its industry. Its loans are written off, and any positive
+deposits pay creditor claims before the unpaid part is recorded as a bank
+loss. A fraction of its workforce and of its productive capital is removed.
+That fraction is the firm's insolvency gap, so a small shortfall is a mild
+restructuring and a shortfall that covers the whole claim is close to
+liquidation. Capital is not sold to other firms.
 """
 
 import numpy as np
 
 
-def haircut_real_assets(
-    firm_ids: np.ndarray,
-    severity: float,
-    inventory: np.ndarray,
-    intermediate_stock: np.ndarray,
-    capital_stock: np.ndarray,
-) -> None:
-    """Scrap a fraction ``severity`` of the given firms' real assets.
+def insolvency_gap(equity: float, claims: float) -> float:
+    """Uncovered share of creditor claims, in ``[0, 1]``.
 
-    The remainder stays with the firm. Nothing is sold and no deposits move.
-    ``severity`` of 0 leaves the stocks unchanged. ``severity`` of 1 removes them.
+    ``claims`` is the house-bank overdraft plus outstanding loan principal.
+    The gap is zero when equity is non-negative. It is near zero when equity
+    is only slightly negative against a large claim, and it is one when the
+    firm's resources cover none of the claim.
     """
-    if firm_ids.size == 0 or severity <= 0.0:
+    shortfall = max(-float(equity), 0.0)
+    claims = max(float(claims), 0.0)
+    if shortfall <= 0.0:
+        return 0.0
+    if claims <= 0.0:
+        return 1.0
+    return float(min(shortfall / claims, 1.0))
+
+
+def restructuring_fractions(equity: float, claims: float) -> tuple[float, float]:
+    """Return the labour fraction ``s_L`` and the capital fraction ``s_K``.
+
+    Both equal the insolvency gap.
+    """
+    gap = insolvency_gap(equity, claims)
+    return gap, gap
+
+
+def liquidate_capital(capital_stock: np.ndarray, firm_id: int, fraction: float) -> None:
+    """Remove a fraction of one firm's productive capital.
+
+    Inventory and intermediate stocks are left in place, and nothing is sold
+    to other firms. A fraction of 0 leaves the stock unchanged.
+    """
+    if fraction <= 0.0:
         return
-    keep = 1.0 - float(severity)
-    inventory[firm_ids] *= keep
-    intermediate_stock[firm_ids] *= keep
-    capital_stock[firm_ids] *= keep
+    capital_stock[firm_id] *= 1.0 - min(float(fraction), 1.0)
 
 
 def creditor_losses(
@@ -34,14 +53,14 @@ def creditor_losses(
     overdraft: float,
     loan_principal_by_bank: np.ndarray,
 ) -> tuple[float, np.ndarray]:
-    """Apply any recovery cash to claims and return the unpaid amounts.
+    """Apply recovery cash to claims and return the unpaid amounts.
 
     The house-bank overdraft is paid first. Any cash left is split across
-    banks in proportion to the principal they are owed. Restructuring passes
-    zero cash, so the whole claim is unpaid.
+    banks in proportion to the principal they are owed. Cash is the firm's
+    positive deposit balance. A negative deposit is an overdraft, not cash.
 
     Args:
-        cash: Proceeds available to creditors.
+        cash: Deposits available to creditors.
         overdraft: Amount the firm owes its house bank on a negative deposit.
         loan_principal_by_bank: Outstanding short-term plus long-term principal
             owed to each bank.
