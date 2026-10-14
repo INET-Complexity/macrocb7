@@ -2,39 +2,57 @@
 
 The firm stays in its industry. Its loans are written off, and any positive
 deposits pay creditor claims before the unpaid part is recorded as a bank
-loss. A fraction of its workforce and of its productive capital is removed.
-That fraction is the firm's insolvency gap, so a small shortfall is a mild
-restructuring and a shortfall that covers the whole claim is close to
-liquidation. Capital is not sold to other firms.
+loss. Five percent of the workforce is laid off. Productive capital is
+liquidated only when demand for the firm's sector has fallen in every quarter
+of the past two years, in which case 30 percent of the capital stock is
+removed. Capital is not sold to other firms.
 """
 
 import numpy as np
 
+# The model steps in quarters, so two years are eight observations.
+DEMAND_WINDOW_QUARTERS = 8
+LABOUR_RESTRUCTURING_FRACTION = 0.05
+CAPITAL_LIQUIDATION_IF_DEMAND_FALLING = 0.30
 
-def insolvency_gap(equity: float, claims: float) -> float:
-    """Uncovered share of creditor claims, in ``[0, 1]``.
 
-    ``claims`` is the house-bank overdraft plus outstanding loan principal.
-    The gap is zero when equity is non-negative. It is near zero when equity
-    is only slightly negative against a large claim, and it is one when the
-    firm's resources cover none of the claim.
+def sector_demand_consistently_falling(
+    demand_history: list[np.ndarray],
+    industries: np.ndarray,
+    n_industries: int,
+    n_quarters: int = DEMAND_WINDOW_QUARTERS,
+) -> np.ndarray:
+    """Return whether each industry's demand fell in every quarter of the window.
+
+    ``demand_history`` is firm-level realised demand, oldest first. Sector
+    demand is the sum across firms in that industry. The window is the last
+    ``n_quarters`` observations. A shorter history is not two years of decline.
+    Stable or rising demand, including a single quarter that does not fall,
+    is not a consistent decline.
     """
-    shortfall = max(-float(equity), 0.0)
-    claims = max(float(claims), 0.0)
-    if shortfall <= 0.0:
-        return 0.0
-    if claims <= 0.0:
-        return 1.0
-    return float(min(shortfall / claims, 1.0))
+    falling = np.zeros(n_industries, dtype=bool)
+    if len(demand_history) < n_quarters:
+        return falling
+
+    window = np.vstack(demand_history[-n_quarters:])
+    sector_demand = np.zeros((n_quarters, n_industries))
+    for industry in range(n_industries):
+        members = industries == industry
+        if np.any(members):
+            sector_demand[:, industry] = window[:, members].sum(axis=1)
+    falling[:] = np.all(np.diff(sector_demand, axis=0) < 0.0, axis=0)
+    return falling
 
 
-def restructuring_fractions(equity: float, claims: float) -> tuple[float, float]:
+def restructuring_fractions(demand_consistently_falling: bool) -> tuple[float, float]:
     """Return the labour fraction ``s_L`` and the capital fraction ``s_K``.
 
-    Both equal the insolvency gap.
+    Labour is always cut by 5 percent. Capital is cut by 30 percent when the
+    sector's demand has been falling for two years, and is left unchanged
+    when demand has been stable or growing.
     """
-    gap = insolvency_gap(equity, claims)
-    return gap, gap
+    capital_fraction = CAPITAL_LIQUIDATION_IF_DEMAND_FALLING if demand_consistently_falling else 0.0
+    return LABOUR_RESTRUCTURING_FRACTION, capital_fraction
 
 
 def liquidate_capital(capital_stock: np.ndarray, firm_id: int, fraction: float) -> None:

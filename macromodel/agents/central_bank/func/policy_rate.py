@@ -141,9 +141,7 @@ class PolednaPolicyRate(PolicyRate):
             float: New policy rate based on rule calculation,
                 constrained to be non-negative
         """
-        # Realised growth can be enormous when output rebounds from a near-zero
-        # base after liquidations. The forecast already treats ±20% growth and
-        # ±10% inflation as the admissible range, and the rule uses that same range.
+        # Keep the policy-rule inputs inside the same range as the forecasts.
         growth = float(min(0.2, max(-0.2, growth)))
         inflation = float(min(0.1, max(-0.1, inflation)))
         return max(

@@ -8,9 +8,13 @@ import pandas as pd
 from macro_data import SyntheticFirms
 from macromodel.agents.agent import Agent
 from macromodel.agents.firms.firm_ts import FirmTimeSeries
-from macromodel.agents.firms.func.liquidation import creditor_losses, liquidate_capital, restructuring_fractions
+from macromodel.agents.firms.func.liquidation import (
+    creditor_losses,
+    liquidate_capital,
+    restructuring_fractions,
+    sector_demand_consistently_falling,
+)
 from macromodel.agents.firms.utils.create_bundle_matrix import create_bundle_matrix
-from macromodel.agents.individuals.individual_properties import ActivityStatus
 from macromodel.configurations import FirmsConfiguration
 from macromodel.markets.credit_market.credit_market import CreditMarket
 from macromodel.markets.goods_market.value_type import ValueType
@@ -29,8 +33,9 @@ class Firms(Agent):
     - Makes investment decisions
     - Handles financial decisions (borrowing, etc.)
     - Is restructured if it becomes insolvent: debt is written off, creditors
-      are paid from any remaining deposits, and a gap-dependent fraction of
-      its workers and capital is removed. It keeps its identity and can operate
+      are paid from any remaining deposits, 5 percent of workers are laid off,
+      and 30 percent of capital is liquidated only if sector demand has been
+      falling for two years. It keeps its identity and can operate
 
     The firms operate in discrete time steps, with each period involving:
     1. Planning (production targets, input needs, hiring)
@@ -295,7 +300,6 @@ class Firms(Agent):
 
         states["Employments"] = corr_employees
         states["is_insolvent"] = np.full(data.shape[0], False)
-        states["is_bankrupt"] = np.full(data.shape[0], False)
         states["pending_layoff_fraction"] = np.zeros(data.shape[0])
         states["liquidation_losses_by_bank"] = np.zeros(0)
         states["Excess Demand"] = np.zeros(data.shape[0])
@@ -416,7 +420,6 @@ class Firms(Agent):
 
         n_firms = len(self.states["Industry"])
         self.states["is_insolvent"] = np.full(n_firms, False)
-        self.states["is_bankrupt"] = np.full(n_firms, False)
         self.states["pending_layoff_fraction"] = np.zeros(n_firms)
         self.states["liquidation_losses_by_bank"] = np.zeros(0)
 
@@ -436,23 +439,7 @@ class Firms(Agent):
         self.ts.n_firms.append(self.ts.current("n_firms"))
         self.ts.n_firms_by_industry.append(self.ts.current("n_firms_by_industry"))
 
-    def _bankrupt_mask(self) -> np.ndarray:
-        """Return the firms whose operations have been shut down."""
-        mask = self.states.get("is_bankrupt")
-        if mask is None:
-            return np.zeros(self.ts.current("n_firms"), dtype=bool)
-        return mask
-
-    def _zero_bankrupt(self, values: np.ndarray) -> np.ndarray:
-        """Set every bankrupt firm's entry to zero."""
-        mask = self._bankrupt_mask()
-        if not np.any(mask):
-            return values
-        values = np.array(values, copy=True)
-        values[mask] = 0.0
-        return values
-
-    def lay_off_employees_of_bankrupt_firms(self, _individuals) -> None:
+    def apply_restructuring_labour_cut(self, _individuals) -> None:
         """Cut labour demand of firms restructured last period.
 
         Runs before labour-market matching, after this period's wage bill has
@@ -615,23 +602,6 @@ class Firms(Agent):
         # Store separate components for new allocation logic (now done directly by the planner)
         self.ts.planned_tfp_investment.append(tfp_investment)
         self.ts.planned_technical_investment.append(technical_investment)
-        self._halt_bankrupt_firm_plans()
-
-    def _halt_bankrupt_firm_plans(self) -> None:
-        """Keep a liquidated firm from planning production, hiring, or investment."""
-        mask = self._bankrupt_mask()
-        if not np.any(mask):
-            return
-        for name in (
-            "target_production",
-            "desired_labour_inputs",
-            "target_intermediate_inputs_production",
-            "target_capital_inputs_production",
-            "planned_productivity_investment",
-            "planned_tfp_investment",
-            "planned_technical_investment",
-        ):
-            self.ts.current(name)[mask] = 0.0
 
     def plan_productivity_investment(
         self,
@@ -902,7 +872,7 @@ class Firms(Agent):
             current_limiting_capital_inputs=self.ts.current("limiting_capital_inputs"),
             tfp_multiplier=self.states.get("tfp_multiplier"),
         )
-        return self._zero_bankrupt(production)
+        return production
 
     def compute_total_sales(self) -> np.ndarray:
         """Calculate total sales revenue net of production taxes.
@@ -1156,8 +1126,7 @@ class Firms(Agent):
         Returns:
             np.ndarray: Unconstrained intermediate input demand for each firm
         """
-        return self._zero_bankrupt(
-            self.functions["target_intermediate_inputs"].compute_unconstrained_target_intermediate_inputs(
+        return self.functions["target_intermediate_inputs"].compute_unconstrained_target_intermediate_inputs(
             current_target_production=self.ts.current("target_intermediate_inputs_production"),
             intermediate_inputs_productivity_matrix=self.get_effective_intermediate_coefficients_for_planning(),
             prev_intermediate_inputs_stock=self.ts.current("intermediate_inputs_stock"),
@@ -1167,7 +1136,6 @@ class Firms(Agent):
             previous_good_prices=good_prices,
             substitution_bundle_matrix=self.substitution_bundles,
             extra_taxes=extra_taxes,
-        )
         )
 
     def compute_unconstrained_demand_for_intermediate_inputs_value(self, current_good_prices: np.ndarray) -> np.ndarray:
@@ -1231,7 +1199,7 @@ class Firms(Agent):
             # Allow negative shocks (CAPEX reductions), but do not allow target spending to go negative.
             base_target_capital_inputs = np.maximum(0.0, base_target_capital_inputs)
 
-        return self._zero_bankrupt(base_target_capital_inputs)
+        return base_target_capital_inputs
 
     def compute_unconstrained_demand_for_capital_inputs_value(self, current_good_prices: np.ndarray) -> np.ndarray:
         return np.matmul(
@@ -1272,8 +1240,6 @@ class Firms(Agent):
             ),
             unconstrained_target_capital_inputs_costs=self.ts.current("unconstrained_target_capital_inputs_costs"),
         )
-        target_short_term_credit = self._zero_bankrupt(target_short_term_credit)
-        target_long_term_credit = self._zero_bankrupt(target_long_term_credit)
         self.ts.target_short_term_credit.append(target_short_term_credit)
         self.ts.total_target_short_term_credit.append([target_short_term_credit.sum()])
         self.ts.target_long_term_credit.append(target_long_term_credit)
@@ -1419,12 +1385,6 @@ class Firms(Agent):
                 )
             )
 
-        # A liquidated firm does not buy inputs.
-        bankrupt = self._bankrupt_mask()
-        if np.any(bankrupt):
-            self.ts.current("target_intermediate_inputs")[bankrupt] = 0.0
-            self.ts.current("target_capital_inputs")[bankrupt] = 0.0
-
         # Setting total real amount of goods to buy
         self.set_goods_to_buy(self.ts.current("target_intermediate_inputs") + self.ts.current("target_capital_inputs"))
 
@@ -1437,7 +1397,7 @@ class Firms(Agent):
         - Industry classifications
         - Maximum excess demand
         """
-        goods_to_sell = self._zero_bankrupt(self.ts.current("production") + self.ts.current("inventory"))
+        goods_to_sell = self.ts.current("production") + self.ts.current("inventory")
         self.set_goods_to_sell(goods_to_sell)
         self.ts.price_in_usd.append(1.0 / self.exchange_rate_usd_to_lcu * self.ts.current("price"))
         self.ts.price_offered.append(self.compute_offered_price())
@@ -1584,7 +1544,7 @@ class Firms(Agent):
             0.0,
             self.ts.current("inventory") + self.ts.current("production") - self.ts.current("real_amount_sold"),
         )
-        return self._zero_bankrupt(inventory)
+        return inventory
 
     def compute_nominal_inventory(self, current_good_prices: np.ndarray) -> np.ndarray:
         """Calculate nominal value of inventories.
@@ -1645,7 +1605,7 @@ class Firms(Agent):
             - self.ts.current("used_intermediate_inputs")
             + self.ts.current("real_amount_bought_as_intermediate_inputs"),
         )
-        return self._zero_bankrupt(stock)
+        return stock
 
     def compute_intermediate_inputs_stock_value(self, current_good_prices: np.ndarray) -> np.ndarray:
         """Calculate value of intermediate input stocks.
@@ -1746,7 +1706,7 @@ class Firms(Agent):
             0.0,
             self.ts.current("capital_inputs_stock") - self.ts.current("used_capital_inputs") + delayed_bought_capital,
         )
-        return self._zero_bankrupt(stock)
+        return stock
 
     def compute_capital_inputs_stock_value(self, current_good_prices: np.ndarray) -> np.ndarray:
         """Calculate value of capital input stocks.
@@ -1862,7 +1822,7 @@ class Firms(Agent):
             + self.ts.current("received_credit")
             - self.ts.current("debt_installments")
         )
-        return self._zero_bankrupt(deposits)
+        return deposits
 
     def compute_gross_operating_surplus_mixed_income(self) -> np.ndarray:
         """Calculate gross operating surplus and mixed income.
@@ -1894,13 +1854,13 @@ class Firms(Agent):
         in ``liquidation_losses_by_bank``. Deposits and debt are then zero, and
         equity is recomputed from the remaining assets.
 
-        The labour fraction ``s_L`` and the capital fraction ``s_K`` both equal
-        the insolvency gap, the uncovered share of creditor claims. A barely
-        negative equity removes little capital and little of the workforce. A
-        gap of one liquidates the capital stock and cuts labour demand to zero.
-        Inventory and intermediate stocks stay. The firm is not marked bankrupt,
-        remains in its industry, and can hire, borrow, and invest again. The
-        labour market still keeps one employee.
+        Every restructured firm lays off 5 percent of its workforce at the next
+        labour-market clearing. Thirty percent of its productive capital is
+        liquidated when demand for its industry has fallen in every one of the
+        past eight quarters. Stable or growing demand leaves the capital stock
+        unchanged. Inventory and intermediate stocks stay. The firm is not
+        marked bankrupt, remains in its industry, and can hire, borrow, and
+        invest again. The labour market still keeps one employee.
 
         Args:
             credit_market (CreditMarket): Credit market for loan processing
@@ -1921,8 +1881,12 @@ class Firms(Agent):
         self.states["is_insolvent"] = flagged
 
         deposits = self.ts.current("deposits")
-        equity = self.ts.current("equity")
         capital_stock = self.ts.current("capital_inputs_stock")
+        demand_falling = sector_demand_consistently_falling(
+            demand_history=self.ts.historic("demand"),
+            industries=self.states["Industry"],
+            n_industries=self.n_industries,
+        )
         bad_firm_loans = 0.0
 
         for firm_id in np.where(flagged)[0]:
@@ -1933,10 +1897,10 @@ class Firms(Agent):
             deposit = float(deposits[firm_id])
             cash = max(deposit, 0.0)
             overdraft = max(-deposit, 0.0)
-            claims = overdraft + float(loan_principal.sum())
+            industry = int(self.states["Industry"][firm_id])
+            demand_falling_in_sector = 0 <= industry < demand_falling.shape[0] and bool(demand_falling[industry])
             labour_fraction, capital_fraction = restructuring_fractions(
-                equity=float(equity[firm_id]),
-                claims=claims,
+                demand_consistently_falling=demand_falling_in_sector,
             )
             if labour_fraction > 0.0:
                 self.states["pending_layoff_fraction"][firm_id] = labour_fraction

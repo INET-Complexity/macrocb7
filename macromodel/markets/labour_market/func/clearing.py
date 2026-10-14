@@ -985,15 +985,12 @@ class PolednaLabourMarketClearer(LabourMarketClearer):
             employment.extend(hires)
             current_individuals_activity[hires] = ActivityStatus.EMPLOYED
 
-        # Operating firms keep at least one employee. Liquidated firms do not.
+        # Every firm keeps at least one employee.
         employee_counts = np.bincount(
             individuals_corresponding_firm[individuals_corresponding_firm >= 0],
             minlength=firms.ts.current("n_firms"),
         )
-        operating = np.ones(employee_counts.shape, dtype=bool)
-        if "is_bankrupt" in firms.states:
-            operating = ~firms.states["is_bankrupt"]
-        assert np.all(employee_counts[operating] > 0)
+        assert np.all(employee_counts > 0)
 
         # Update individuals activity status
         current_individuals_activity[
@@ -1065,8 +1062,7 @@ def firing(
     )
     for firm_id in np.where(excess_employees > 0)[0]:
         emp_ind = np.where(individuals_corresponding_firm == firm_id)[0]
-        # Keep one employee when the firm is still operating. A firm with no
-        # employees, such as one already liquidated, has nothing to fire.
+        # Keep one employee. A firm with nobody left has nothing to fire.
         n_to_fire = int(min(emp_ind.shape[0] - 1, excess_employees[firm_id]))
         if n_to_fire <= 0:
             continue

@@ -520,7 +520,7 @@ class Country:
         """
         logging.info("Clearing labour market for %s", self.country_name)
         # Cap labour demand of firms restructured last period, then match.
-        self.firms.lay_off_employees_of_bankrupt_firms(self.individuals)
+        self.firms.apply_restructuring_labour_cut(self.individuals)
         labour_costs = self.labour_market.clear(
             firms=self.firms,
             households=self.households,
@@ -601,7 +601,7 @@ class Country:
             self.firms.ts.current("production"),
             n_employees,
             out=np.zeros(n_employees.shape, dtype=float),
-            where=n_employees > 0,  # A firm may have zero employees if it has declared bankruptcy
+            where=n_employees > 0,
         )
         self.firms.ts.output_by_employee_histogram.append(get_histogram(output_per_employee, None))
 
@@ -638,8 +638,7 @@ class Country:
 
         # Firm production
         if self.assume_zero_growth:
-            # A firm that has declared bankruptcy has zero production
-            self.firms.ts.production.append(self.firms._zero_bankrupt(self.firms.ts.initial("production")))
+            self.firms.ts.production.append(self.firms.ts.initial("production"))
         else:
             self.firms.ts.production.append(self.firms.compute_production())
         self.firms.ts.production_histogram.append(get_histogram(self.firms.ts.current("production"), None))
@@ -1177,7 +1176,6 @@ class Country:
 
         # D3. FIRM INSOLVENCY
         npl_firm_loans = self.firms.handle_insolvency(
-            # The assets of a firm that has declared bankruptcy are sold at the current goods prices
             credit_market=self.credit_market,
             current_good_prices=self.economy.ts.current("good_prices"),
         )
