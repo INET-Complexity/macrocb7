@@ -1880,50 +1880,53 @@ class Firms(Agent):
         )
         self.states["is_insolvent"] = flagged
 
-        deposits = self.ts.current("deposits")
-        capital_stock = self.ts.current("capital_inputs_stock")
-        demand_falling = sector_demand_consistently_falling(
-            demand_history=self.ts.historic("demand"),
-            industries=self.states["Industry"],
-            n_industries=self.n_industries,
-        )
         bad_firm_loans = 0.0
-
-        for firm_id in np.where(flagged)[0]:
-            firm_id = int(firm_id)
-            loan_principal = (
-                credit_market.states["st_loans"][0][:, firm_id] + credit_market.states["lt_loans"][0][:, firm_id]
-            ).astype(float)
-            deposit = float(deposits[firm_id])
-            cash = max(deposit, 0.0)
-            overdraft = max(-deposit, 0.0)
-            industry = int(self.states["Industry"][firm_id])
-            demand_falling_in_sector = 0 <= industry < demand_falling.shape[0] and bool(demand_falling[industry])
-            labour_fraction, capital_fraction = restructuring_fractions(
-                demand_consistently_falling=demand_falling_in_sector,
+        if np.any(flagged):
+            deposits = self.ts.current("deposits")
+            capital_stock = self.ts.current("capital_inputs_stock")
+            demand_falling = sector_demand_consistently_falling(
+                demand_history=self.ts.historic("demand"),
+                industries=self.states["Industry"],
+                n_industries=self.n_industries,
             )
-            if labour_fraction > 0.0:
-                self.states["pending_layoff_fraction"][firm_id] = labour_fraction
-            liquidate_capital(capital_stock, firm_id, capital_fraction)
-            deposits[firm_id] = 0.0
 
-            unpaid_overdraft, unpaid_loans = creditor_losses(
-                cash=cash,
-                overdraft=overdraft,
-                loan_principal_by_bank=loan_principal,
-            )
-            house_bank = int(self.states["Corresponding Bank ID"][firm_id])
-            if house_bank >= 0:
-                losses_by_bank[house_bank] += unpaid_overdraft
-            losses_by_bank += unpaid_loans
-            bad_firm_loans += float(unpaid_loans.sum())
-            credit_market.remove_loans_to_firm(int(firm_id))
+            for firm_id in np.where(flagged)[0]:
+                firm_id = int(firm_id)
+                loan_principal = (
+                    credit_market.states["st_loans"][0][:, firm_id] + credit_market.states["lt_loans"][0][:, firm_id]
+                ).astype(float)
+                deposit = float(deposits[firm_id])
+                cash = max(deposit, 0.0)
+                overdraft = max(-deposit, 0.0)
+                industry = int(self.states["Industry"][firm_id])
+                demand_falling_in_sector = 0 <= industry < demand_falling.shape[0] and bool(
+                    demand_falling[industry]
+                )
+                labour_fraction, capital_fraction = restructuring_fractions(
+                    demand_consistently_falling=demand_falling_in_sector,
+                )
+                if labour_fraction > 0.0:
+                    self.states["pending_layoff_fraction"][firm_id] = labour_fraction
+                liquidate_capital(capital_stock, firm_id, capital_fraction)
+                deposits[firm_id] = 0.0
 
-        for debt_name in ("short_term_loan_debt", "long_term_loan_debt", "debt"):
-            self.ts.current(debt_name)[flagged] = 0.0
+                unpaid_overdraft, unpaid_loans = creditor_losses(
+                    cash=cash,
+                    overdraft=overdraft,
+                    loan_principal_by_bank=loan_principal,
+                )
+                house_bank = int(self.states["Corresponding Bank ID"][firm_id])
+                if house_bank >= 0:
+                    losses_by_bank[house_bank] += unpaid_overdraft
+                losses_by_bank += unpaid_loans
+                bad_firm_loans += float(unpaid_loans.sum())
+                credit_market.remove_loans_to_firm(int(firm_id))
 
-        self._refresh_stock_valuations(current_good_prices)
-        self.ts.override_current("equity", self.compute_equity(current_good_prices))
+            for debt_name in ("short_term_loan_debt", "long_term_loan_debt", "debt"):
+                self.ts.current(debt_name)[flagged] = 0.0
+
+            self._refresh_stock_valuations(current_good_prices)
+            self.ts.override_current("equity", self.compute_equity(current_good_prices))
 
         total_loans_granted = (
             credit_market.ts.current("total_outstanding_loans_granted_firms_short_term")[0]

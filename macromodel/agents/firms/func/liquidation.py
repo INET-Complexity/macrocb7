@@ -31,15 +31,24 @@ def sector_demand_consistently_falling(
     is not a consistent decline.
     """
     falling = np.zeros(n_industries, dtype=bool)
-    if len(demand_history) < n_quarters:
+    if len(demand_history) < n_quarters or n_industries <= 0:
         return falling
 
     window = np.vstack(demand_history[-n_quarters:])
-    sector_demand = np.zeros((n_quarters, n_industries))
-    for industry in range(n_industries):
-        members = industries == industry
-        if np.any(members):
-            sector_demand[:, industry] = window[:, members].sum(axis=1)
+    industries = np.asarray(industries)
+    valid = (industries >= 0) & (industries < n_industries)
+    if not np.any(valid):
+        return falling
+
+    # One pass over the firms in the window, rather than one pass per industry.
+    idx = industries[valid].astype(np.intp, copy=False)
+    weights = np.ascontiguousarray(window[:, valid], dtype=float)
+    offsets = (np.arange(n_quarters, dtype=np.intp) * n_industries)[:, None]
+    sector_demand = np.bincount(
+        (offsets + idx[None, :]).ravel(),
+        weights=weights.ravel(),
+        minlength=n_quarters * n_industries,
+    ).reshape(n_quarters, n_industries)
     falling[:] = np.all(np.diff(sector_demand, axis=0) < 0.0, axis=0)
     return falling
 
