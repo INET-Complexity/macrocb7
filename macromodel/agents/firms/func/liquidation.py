@@ -5,15 +5,15 @@ deposits pay creditor claims before the unpaid part is recorded as a bank
 loss. Five percent of the workforce is laid off. Productive capital is
 liquidated only when demand for the firm's sector has fallen in every quarter
 of the past two years, in which case 30 percent of the capital stock is
-removed. Capital is not sold to other firms.
+removed.
 """
 
 import numpy as np
 
-# The model steps in quarters, so two years are eight observations.
-DEMAND_WINDOW_QUARTERS = 8
-LABOUR_RESTRUCTURING_FRACTION = 0.05
-CAPITAL_LIQUIDATION_IF_DEMAND_FALLING = 0.30
+# Define the parameters for restructuring insolvent firms.
+DEMAND_WINDOW_QUARTERS = 8  # The time period used to check for sector-specific market conditions
+LABOUR_RESTRUCTURING_FRACTION = 0.05  # The percentage of workforce laid off
+CAPITAL_LIQUIDATION_IF_DEMAND_FALLING = 0.30  # The percentage of liquidated capital assets in thin market conditions
 
 
 def sector_demand_consistently_falling(
@@ -22,25 +22,23 @@ def sector_demand_consistently_falling(
     n_industries: int,
     n_quarters: int = DEMAND_WINDOW_QUARTERS,
 ) -> np.ndarray:
-    """Return whether each industry's demand fell in every quarter of the window.
+    """Check whether the industry's demand fell in every quarter of the window.
 
-    ``demand_history`` is firm-level realised demand, oldest first. Sector
+    ``demand_history`` is firm-level realised demand, the oldest first. Sector
     demand is the sum across firms in that industry. The window is the last
-    ``n_quarters`` observations. A shorter history is not two years of decline.
-    Stable or rising demand, including a single quarter that does not fall,
-    is not a consistent decline.
+    ``n_quarters`` observations.
     """
-    falling = np.zeros(n_industries, dtype=bool)
-    if len(demand_history) < n_quarters or n_industries <= 0:
+    falling = np.zeros(n_industries, dtype=bool)  # demand_history is the full list of firm-demand arrays
+    if len(demand_history) < n_quarters or n_industries <= 0:  # Check that a sufficient number of quarters is available
         return falling
 
-    window = np.vstack(demand_history[-n_quarters:])
+    window = np.vstack(demand_history[-n_quarters:])  # Keep only the most recent quarters
     industries = np.asarray(industries)
     valid = (industries >= 0) & (industries < n_industries)
     if not np.any(valid):
         return falling
 
-    # One pass over the firms in the window, rather than one pass per industry.
+    # Sum firm demand by industry for each of the eight quarters in one pass
     idx = industries[valid].astype(np.intp, copy=False)
     weights = np.ascontiguousarray(window[:, valid], dtype=float)
     offsets = (np.arange(n_quarters, dtype=np.intp) * n_industries)[:, None]
@@ -49,12 +47,13 @@ def sector_demand_consistently_falling(
         weights=weights.ravel(),
         minlength=n_quarters * n_industries,
     ).reshape(n_quarters, n_industries)
+    # Record True if demand is falling in each of the eight quarters
     falling[:] = np.all(np.diff(sector_demand, axis=0) < 0.0, axis=0)
     return falling
 
 
 def restructuring_fractions(demand_consistently_falling: bool) -> tuple[float, float]:
-    """Return the labour fraction ``s_L`` and the capital fraction ``s_K``.
+    """Return the labour fraction s_L and the capital fraction s_K.
 
     Labour is always cut by 5 percent. Capital is cut by 30 percent when the
     sector's demand has been falling for two years, and is left unchanged
@@ -65,10 +64,8 @@ def restructuring_fractions(demand_consistently_falling: bool) -> tuple[float, f
 
 
 def liquidate_capital(capital_stock: np.ndarray, firm_id: int, fraction: float) -> None:
-    """Remove a fraction of one firm's productive capital.
-
-    Inventory and intermediate stocks are left in place, and nothing is sold
-    to other firms. A fraction of 0 leaves the stock unchanged.
+    """Remove a fraction of the firm's productive capital.
+    A fraction of 0 leaves the stock unchanged.
     """
     if fraction <= 0.0:
         return
