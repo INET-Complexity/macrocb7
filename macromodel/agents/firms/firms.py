@@ -1870,6 +1870,7 @@ class Firms(Agent):
             tuple[float, np.ndarray]: Overall insolvency rate and count by industry
         """
         firm_insolvency_rate = self.states["is_insolvent"].mean()
+        self.ts.is_insolvent.append(np.asarray(self.states["is_insolvent"], dtype=float))
         num_insolvent_firms_by_sector = np.zeros(self.n_industries)
         for g in range(self.n_industries):
             num_insolvent_firms_by_sector[g] = np.sum(self.states["is_insolvent"][self.states["Industry"] == g])
