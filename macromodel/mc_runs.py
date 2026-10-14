@@ -14,6 +14,9 @@ from pathlib import Path
 from joblib import Parallel, delayed
 
 from macromodel.simulation import Simulation
+from macromodel.utils.extract_domestic_production_destination import (
+    extract_domestic_production_destination,
+)
 from macromodel.utils.extract_industry_to_industry_sales import extract_industry_sales
 from macromodel.utils.save_firm_timeseries_by_industry import extract_from_simulation
 
@@ -70,6 +73,16 @@ def run_simulation(
             )
         except Exception as e:
             print(f"Warning: Could not extract {seller_industry} to {buyer_industry} sales: {e}")
+
+    try:
+        extract_domestic_production_destination(
+            simulation=model,
+            country_name=target_country,
+            output_path=local_save_path
+            / f"{target_country}_domestic_production_destination_{output_id}_{time_string}.csv",
+        )
+    except Exception as e:
+        print(f"Warning: Could not extract domestic B05/C19 production destination: {e}")
 
 
 def run_parallel_simulations(
