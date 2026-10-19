@@ -208,7 +208,8 @@ def custom_shallow_output(
     if include_defaults:
         shallow_df = simulation.get_country_shallow_output(country_code)
         debt_df = simulation.get_country_debt_debug_output(country_code)
-        shallow_df = pd.concat([shallow_df, debt_df], axis=1)
+        production_df = simulation.get_country_production_debug_output(country_code)
+        shallow_df = pd.concat([shallow_df, debt_df, production_df], axis=1)
     else:
         shallow_df = pd.DataFrame()
 

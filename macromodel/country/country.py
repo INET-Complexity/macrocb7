@@ -1703,6 +1703,22 @@ class Country:
 
         return pd.DataFrame(data_dict)
 
+    def production_debug_output(self) -> pd.DataFrame:
+        """Create detailed DataFrame of firm production targets, constraints and outcomes for debugging."""
+        firms_ts = self.firms.ts
+        data_dict = {
+            "Firm target production": firms_ts.get_aggregate("target_production"),
+            "Firm realised production": firms_ts.get_aggregate("production"),
+            "Firm estimated demand": firms_ts.get_aggregate("estimated_demand"),
+            "Firm realised demand": firms_ts.get_aggregate("demand"),
+            "Firm inventory": firms_ts.get_aggregate("inventory"),
+            "Firm desired labour inputs": firms_ts.get_aggregate("desired_labour_inputs"),
+            "Firm limiting labour inputs": firms_ts.get_aggregate("labour_inputs"),
+            "Firm limiting intermediate inputs": firms_ts.get_aggregate("limiting_intermediate_inputs"),
+            "Firm limiting capital inputs": firms_ts.get_aggregate("limiting_capital_inputs"),
+        }
+        return pd.DataFrame(data_dict)
+
     @property
     def n_individuals(self) -> int:
         """int: Total number of individual agents in the economy."""
