@@ -130,9 +130,8 @@ def set_household_housing_data(
         hh_adult_count=hh_adult_count,
     )
 
-    # Number of additional properties
-    # DO NOT scale "Value of other Properties" - it's already in correct monetary units
-    # The scale factor is for population size, not monetary values
+    # Value of other properties, on the same monetary scale as rents and other household money values
+    household_data.loc[:, "Value of other Properties"] *= scale
     household_without_additional_properties = (
         household_data["Number of Properties other than Household Main Residence"] == 0
     )
@@ -202,6 +201,7 @@ def fix_property_values(
             "Value of the Main Residence",
             "Value of other Properties",
         ],
+        min_value=0.0,
     )
     return household_data
 
@@ -230,10 +230,10 @@ def fill_rent(
     Returns:
         pd.DataFrame: Updated household data with filled-in values for rent paid and value of the main residence.
     """
-    # Scale rent by scale factor (rent is per household, so scaling makes sense for aggregate)
+    # Property values must share the scale of rents, otherwise rent/value ratios (and hence the
+    # housing market in the model) are off by a factor of ``scale``.
     household_data.loc[:, "Rent Paid"] *= scale
-    # DO NOT scale "Value of the Main Residence" - it's already in correct monetary units
-    # The scale factor is for population size, not monetary values
+    household_data.loc[:, "Value of the Main Residence"] *= scale
     household_data.loc[households_renting & (household_data["Rent Paid"] == 0.0), "Rent Paid"] = np.nan
     household_data.loc[
         households_owning & (household_data["Value of the Main Residence"] == 0.0), "Value of the Main Residence"
@@ -245,6 +245,7 @@ def fill_rent(
             "Rent Paid",
             "Value of the Main Residence",
         ],
+        min_value=0.0,
     )
     if not skip_rent_floor:
         # Per-household floor: rate * benefit_per_unemployed * Number of Adults.
