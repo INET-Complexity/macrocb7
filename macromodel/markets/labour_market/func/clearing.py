@@ -952,6 +952,7 @@ class PolednaLabourMarketClearer(LabourMarketClearer):
             num_newly_randomly_quit = 0
 
         # Firing
+        firm_before_firing = individuals_corresponding_firm.copy()
         firing_costs_regular, num_newly_fired = firing(
             individuals_corresponding_firm=individuals_corresponding_firm,
             prev_individuals_productivity=prev_individuals_productivity,
@@ -963,6 +964,12 @@ class PolednaLabourMarketClearer(LabourMarketClearer):
             firing_speed=self.firing_speed,
             firing_cost_fraction=self.firing_cost_fraction,
         )
+        for ind in np.flatnonzero((firm_before_firing >= 0) & (individuals_corresponding_firm == -1)):
+            current_individuals_activity[ind] = ActivityStatus.UNEMPLOYED
+            try:
+                firm_employments[firm_before_firing[ind]].remove(ind)
+            except ValueError:
+                pass
         # Hiring
         individuals.states["Offered Wage of Accepted Job"] = np.zeros(len(current_individuals_activity))
         hiring_costs_regular, num_newly_joining, new_hires = hiring(
@@ -970,7 +977,7 @@ class PolednaLabourMarketClearer(LabourMarketClearer):
             current_individuals_industry=current_individuals_industry,
             individuals_corresponding_firm=individuals_corresponding_firm,
             prev_individuals_productivity=prev_individuals_productivity,
-            current_ind_ea=np.logical_not(current_individuals_activity == ActivityStatus.NOT_ECONOMICALLY_ACTIVE),
+            current_ind_unemployed=current_individuals_activity == ActivityStatus.UNEMPLOYED,
             desired_labour_inputs=desired_labour_inputs,
             prev_labour_inputs=prev_labour_inputs,
             offered_wage=individuals.states["Offered Wage of Accepted Job"],
@@ -998,8 +1005,8 @@ class PolednaLabourMarketClearer(LabourMarketClearer):
         # Update individuals activity status
         current_individuals_activity[
             np.logical_and(
-                current_individuals_activity != ActivityStatus.NOT_ECONOMICALLY_ACTIVE,
-                np.isnan(individuals_corresponding_firm),
+                current_individuals_activity == ActivityStatus.EMPLOYED,
+                individuals_corresponding_firm == -1,
             )
         ] = ActivityStatus.UNEMPLOYED
         current_individuals_activity[individuals_corresponding_firm >= 0] = ActivityStatus.EMPLOYED
@@ -1063,6 +1070,7 @@ def firing(
             )
         )
     )
+    num_fired = 0
     for firm_id in np.where(excess_employees > 0)[0]:
         emp_ind = np.where(individuals_corresponding_firm == firm_id)[0]
         ind_firing = np.random.choice(
@@ -1072,7 +1080,8 @@ def firing(
         )
         individuals_corresponding_firm[ind_firing] = -1
         firing_costs[firm_id] += firing_cost_fraction * current_individual_wages[ind_firing].sum()
-    return firing_costs, int(excess_employees.sum())  # noqa
+        num_fired += ind_firing.shape[0]
+    return firing_costs, num_fired
 
 
 @njit
@@ -1081,7 +1090,7 @@ def hiring(
     current_individuals_industry: np.ndarray,
     individuals_corresponding_firm: np.ndarray,
     prev_individuals_productivity: np.ndarray,
-    current_ind_ea: np.ndarray,
+    current_ind_unemployed: np.ndarray,
     desired_labour_inputs: np.ndarray,
     prev_labour_inputs: np.ndarray,
     offered_wage: np.ndarray,
@@ -1102,7 +1111,7 @@ def hiring(
         current_individuals_industry: Current worker industries
         individuals_corresponding_firm: Array mapping workers to firms
         prev_individuals_productivity: Previous worker productivity
-        current_ind_ea: Array indicating economically active workers
+        current_ind_unemployed: Array indicating unemployed individuals available for hire
         desired_labour_inputs: Target labour input by firm
         prev_labour_inputs: Current labour input by firm
         offered_wage: Array to store offered wages
@@ -1137,7 +1146,7 @@ def hiring(
 
     for firm_id in range(len(extra_employees)):
         if extra_employees[firm_id] > 0:
-            ind_unemployed = np.where(np.logical_and(individuals_corresponding_firm == -1, current_ind_ea))[0]
+            ind_unemployed = np.where(np.logical_and(individuals_corresponding_firm == -1, current_ind_unemployed))[0]
             n_hiring = int(min(extra_employees[firm_id], len(ind_unemployed)))
             ind_hiring = np.random.choice(ind_unemployed, n_hiring, replace=False)
             individuals_corresponding_firm[ind_hiring] = firm_id
