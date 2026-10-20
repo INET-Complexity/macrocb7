@@ -267,7 +267,9 @@ class TargetProduction(BaseModel):
     Options: DefaultTargetProductionSetter
     """
 
-    name: Literal["DefaultTargetProductionSetter"] = "DefaultTargetProductionSetter"
+    name: Literal["DefaultTargetProductionSetter", "GrowthSeekingTargetProductionSetter"] = (
+        "DefaultTargetProductionSetter"
+    )
     path_name: str = "target_production"
     parameters: dict[str, Any] = {
         "existing_inventory_fraction": 0.0,
@@ -280,6 +282,9 @@ class TargetProduction(BaseModel):
         "capital_inputs_target_considers_labour_inputs": 0.0,
         "capital_inputs_target_considers_intermediate_inputs": 0.0,
         "capital_inputs_target_considers_capital_inputs": 0.5,
+        # Only used by GrowthSeekingTargetProductionSetter
+        "growth_rate": 0.05,
+        "demand_tolerance": 0.05,
     }
 
 
