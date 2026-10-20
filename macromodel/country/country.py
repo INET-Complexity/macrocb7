@@ -1726,14 +1726,24 @@ class Country:
     def labour_debug_output(self) -> pd.DataFrame:
         """Create detailed DataFrame of labour market hiring and separations for debugging."""
         lm_ts = self.labour_market.ts
+        firms_ts = self.firms.ts
+        labour_inputs = firms_ts.get_aggregate("labour_inputs")
+        normalised_labour_inputs = firms_ts.get_aggregate("normalised_labour_inputs")
+        n_employees = firms_ts.get_aggregate("number_of_employees")
         data_dict = {
             "LM desired hires": lm_ts.get_aggregate("num_individuals_desired_hires"),
             "LM realised hires": lm_ts.get_aggregate("num_individuals_newly_joining"),
             "LM regular firings": lm_ts.get_aggregate("num_individuals_newly_fired"),
             "LM total separations": lm_ts.get_aggregate("num_individuals_newly_leaving"),
             "LM employed before clearing": lm_ts.get_aggregate("num_employed_individuals_before_clearing"),
-            "Firm desired labour inputs": self.firms.ts.get_aggregate("desired_labour_inputs"),
-            "Firm realised labour inputs": self.firms.ts.get_aggregate("labour_inputs"),
+            "Firm number of employees": n_employees,
+            "Firm desired labour inputs": firms_ts.get_aggregate("desired_labour_inputs"),
+            "Firm realised labour inputs": labour_inputs,
+            # Labour inputs excluding the work-effort factor
+            "Firm normalised labour inputs": normalised_labour_inputs,
+            # Average work-effort factor weighted by normalised labour inputs (1.0 = no extra effort)
+            "Firm average work effort": labour_inputs / normalised_labour_inputs,
+            "Firm labour inputs per employee": labour_inputs / n_employees,
             "Unemployment rate": self.economy.ts.get_aggregate("unemployment_rate"),
             "Vacancy rate": self.economy.ts.get_aggregate("vacancy_rate"),
         }
