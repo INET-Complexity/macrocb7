@@ -13,16 +13,17 @@ class CentralBankPolicy(BaseModel):
 
     The configuration supports:
     - Constant policy rates: Fixed interest rates
+    - Inflation-only policy rates: Rate adjustment based solely on inflation
     - Poledna policy rates: Dynamic rate adjustment based on economic conditions
 
     Attributes:
         path_name (str): Module path for policy rate functions
-        name (Literal): Selected policy mechanism ("ConstantPolicyRate" or "PolednaPolicyRate")
+        name (Literal): Selected policy mechanism ("ConstantPolicyRate", "InflationOnlyPolicyRate", "PolednaPolicyRate")
         parameters (dict): Configuration parameters for policy implementation
     """
 
     path_name: str = "policy_rate"
-    name: Literal["ConstantPolicyRate", "PolednaPolicyRate"] = "PolednaPolicyRate"
+    name: Literal["ConstantPolicyRate", "PolednaPolicyRate", "InflationOnlyPolicyRate"] = "InflationOnlyPolicyRate"
     parameters: dict = {}
 
 
