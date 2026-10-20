@@ -512,6 +512,10 @@ class Simulation:
         """Get detailed production breakdown for a specific country."""
         return self.countries[country].production_debug_output()
 
+    def get_country_labour_debug_output(self, country: str):
+        """Get detailed labour market breakdown for a specific country."""
+        return self.countries[country].labour_debug_output()
+
 
 def check_compatibility(
     country_data_configuration: CountryDataConfiguration, country_sim_configuration: CountryConfiguration

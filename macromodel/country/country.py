@@ -1719,6 +1719,22 @@ class Country:
         }
         return pd.DataFrame(data_dict)
 
+    def labour_debug_output(self) -> pd.DataFrame:
+        """Create detailed DataFrame of labour market hiring and separations for debugging."""
+        lm_ts = self.labour_market.ts
+        data_dict = {
+            "LM desired hires": lm_ts.get_aggregate("num_individuals_desired_hires"),
+            "LM realised hires": lm_ts.get_aggregate("num_individuals_newly_joining"),
+            "LM regular firings": lm_ts.get_aggregate("num_individuals_newly_fired"),
+            "LM total separations": lm_ts.get_aggregate("num_individuals_newly_leaving"),
+            "LM employed before clearing": lm_ts.get_aggregate("num_employed_individuals_before_clearing"),
+            "Firm desired labour inputs": self.firms.ts.get_aggregate("desired_labour_inputs"),
+            "Firm realised labour inputs": self.firms.ts.get_aggregate("labour_inputs"),
+            "Unemployment rate": self.economy.ts.get_aggregate("unemployment_rate"),
+            "Vacancy rate": self.economy.ts.get_aggregate("vacancy_rate"),
+        }
+        return pd.DataFrame(data_dict)
+
     @property
     def n_individuals(self) -> int:
         """int: Total number of individual agents in the economy."""
