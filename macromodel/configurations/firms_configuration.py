@@ -76,7 +76,7 @@ class ExcessDemand(BaseModel):
     path_name: str = "excess_demand"
     parameters: dict[str, Any] = {
         "consider_intermediate_inputs": 0.0,
-        "consider_capital_inputs": 1.0,
+        "consider_capital_inputs": 0.0,
         "consider_labour_inputs": 0.0,
     }
 
@@ -153,8 +153,8 @@ class DesiredLabour(BaseModel):
     name: Literal["DefaultDesiredLabourSetter"] = "DefaultDesiredLabourSetter"
     path_name: str = "desired_labour"
     parameters: dict[str, Any] = {
-        "consider_intermediate_inputs": False,
-        "consider_capital_inputs": 1.0,
+        "consider_intermediate_inputs": 0.0,
+        "consider_capital_inputs": 0.0,
     }
 
 
@@ -276,10 +276,10 @@ class TargetProduction(BaseModel):
         "financial_constrains_fraction": 0.0,
         "intermediate_inputs_target_considers_labour_inputs": 0.0,
         "intermediate_inputs_target_considers_intermediate_inputs": 0.0,
-        "intermediate_inputs_target_considers_capital_inputs": 1.0,
+        "intermediate_inputs_target_considers_capital_inputs": 0.5,
         "capital_inputs_target_considers_labour_inputs": 0.0,
         "capital_inputs_target_considers_intermediate_inputs": 0.0,
-        "capital_inputs_target_considers_capital_inputs": 1.0,
+        "capital_inputs_target_considers_capital_inputs": 0.5,
     }
 
 
