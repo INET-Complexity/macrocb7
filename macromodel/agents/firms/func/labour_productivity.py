@@ -157,7 +157,18 @@ class WorkEffortLabourProductivitySetter(LabourProductivitySetter):
 
 
 class ExogenousLabourProductivitySetter(LabourProductivitySetter):
-    """Implementation of a fixed exogenous labour productivity increase."""
+    """Apply a fixed exogenous labour productivity growth rate each period."""
+
+    def __init__(self, growth_rate: float = 0.01, **kwargs) -> None:
+        """Initialize with a proportional growth rate.
+
+        Args:
+            growth_rate (float): Proportional increase applied each period.
+                Defaults to 0.01 (1%).
+            **kwargs: Ignored; accepts work-effort config keys so the shared
+                LabourProductivity parameter dict can instantiate this class.
+        """
+        self.growth_rate = growth_rate
 
     def compute_labour_productivity_factor(
         self,

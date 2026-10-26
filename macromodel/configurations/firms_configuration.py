@@ -271,7 +271,7 @@ class TargetProduction(BaseModel):
     """
 
     name: Literal["DefaultTargetProductionSetter", "GrowthSeekingTargetProductionSetter"] = (
-        "GrowthSeekingTargetProductionSetter"
+        "DefaultTargetProductionSetter"
     )
     path_name: str = "target_production"
     parameters: dict[str, Any] = {
