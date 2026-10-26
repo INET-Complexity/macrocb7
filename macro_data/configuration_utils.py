@@ -71,7 +71,6 @@ def read_country_conf() -> CountryDataConfiguration:
     with open(COUNTRY_CONF_PATH, "r") as file:
         country_conf_dict = yaml.safe_load(file)
         country_conf = CountryDataConfiguration(**country_conf_dict)
-        country_conf.single_firm_per_industry = True
         return country_conf
 
 

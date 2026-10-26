@@ -488,8 +488,7 @@ class Country:
         # Changes in labour productivity
         self.firms.ts.wage_tightness_markup.append(self.firms.compute_wages_markup())
 
-        # Firms determine the wages they're willing to pay new employees
-        """
+        # Firms determine the wages they're willing to pay new employees (used by DefaultLabourMarketClearer)
         self.firms.states["offered_wage_function"] = self.firms.compute_offered_wage_function(
             corresponding_firm=self.individuals.states["Corresponding Firm ID"],
             current_individual_labour_inputs=self.individuals.ts.current("labour_inputs"),
@@ -501,7 +500,6 @@ class Country:
             employee_social_insurance_tax=self.central_government.states["Employee Social Insurance Tax"],
             employer_social_insurance_tax=self.central_government.states["Employer Social Insurance Tax"],
         )
-        """
 
         # Individuals set reservation wages
         self.individuals.ts.reservation_wages.append(
@@ -628,7 +626,7 @@ class Country:
 
         # Update TFP before production (only if TFP growth is configured)
         if not self.assume_zero_growth:
-            self.firms.update_tfp()
+            self.firms.update_tfp(current_good_prices=self.economy.ts.current("good_prices"))
             # Update technical coefficient multipliers
             self.firms.update_technical_coefficients()
 
@@ -1080,7 +1078,7 @@ class Country:
         )
 
         # Execute and record productivity investment after capital purchases are known
-        self.firms.execute_productivity_investment()
+        self.firms.execute_productivity_investment(current_good_prices=self.economy.ts.current("good_prices"))
 
         self.firms.ts.demand.append(self.firms.compute_demand())
 
@@ -1136,7 +1134,7 @@ class Country:
         )
         self.firms.ts.capital_inputs_stock.append(self.firms.compute_capital_inputs_stock())
         self.firms.ts.capital_inputs_stock_value.append(
-            self.firms.compute_intermediate_inputs_stock_value(
+            self.firms.compute_capital_inputs_stock_value(
                 current_good_prices=self.economy.ts.current("good_prices"),
             )
         )
