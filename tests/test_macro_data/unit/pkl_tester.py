@@ -7,14 +7,14 @@ is git-ignored).
 
 The module serves two purposes:
 
-* **pytest** - sanity checks on agent counts, column summaries and income,
-  plus generation of every figure in ``POPULATION_PLOTS``. Run with ``-s`` to
-  see the printed summary tables::
+* **pytest** - sanity checks on agent counts, column summaries, income and
+  firm-employee links, plus generation of every figure in ``POPULATION_PLOTS``
+  and ``FIRM_PLOTS``. Run with ``-s`` to see the printed summary tables::
 
       uv run pytest tests/test_macro_data/unit/pkl_tester.py -s
 
 * **analysis script** - render the full set of synthetic-population figures
-  (individuals and households) for one or more pickles::
+  (individuals, households and firms) for one or more pickles::
 
       uv run python tests/test_macro_data/unit/pkl_tester.py [PKL ...] [--out DIR] [--compare-only]
 
@@ -39,6 +39,10 @@ direct comparisons in LCU, with per-household and per-person values rescaled to
 the first population's household count; flows are not deflated between years.
 No survey weights are applied because the synthetic population is already a
 weighted resample.
+
+Firm-demography figures (size distribution, firms per industry) need a pickle
+built with ``single_firm_per_industry=False``; with the default of one
+representative firm per industry only the industry-level figures are drawn.
 """
 
 import argparse
@@ -76,6 +80,7 @@ AGENT_TABLES = {
 GENDER = {1: "Male", 2: "Female"}
 ACTIVITY = {1: "Employed", 2: "Unemployed", 3: "Inactive"}
 TENURE = {1: "Owner", 2: "Owner (mortgage / part)", 3: "Private renter", 4: "Free use", -1: "Social renter"}
+OWNERS, RENTERS = [1, 2], [3, -1]
 INCOME_SOURCES = [
     "Employee Income",
     "Regular Social Transfers",
@@ -83,8 +88,21 @@ INCOME_SOURCES = [
     "Rental Income from Real Estate",
     "Income from Financial Assets",
 ]
-ASSETS = ["Wealth in Real Assets", "Wealth in Deposits", "Wealth in Other Financial Assets"]
-MONEY_COLUMNS = ["Income", "Wealth", "Net Wealth", "Debt", "Consumption", *INCOME_SOURCES, *ASSETS]
+# Components sum exactly to "Wealth in Real Assets" + "Wealth in Financial Assets" (= "Wealth") and to "Debt".
+ASSETS = [
+    "Value of the Main Residence",
+    "Value of other Properties",
+    "Wealth Other Real Assets",
+    "Wealth in Deposits",
+    "Wealth in Other Financial Assets",
+]
+DEBTS = [
+    "Outstanding Balance of HMR Mortgages",
+    "Outstanding Balance of Mortgages on other Properties",
+    "Outstanding Balance of other Non-Mortgage Loans",
+]
+MONEY_COLUMNS = ["Income", "Wealth", "Net Wealth", "Debt", "Consumption", *INCOME_SOURCES, *ASSETS, *DEBTS]
+OTHER_PROPERTIES = "Number of Properties other than Household Main Residence"
 
 
 # ---------------------------------------------------------------------------
@@ -346,6 +364,88 @@ def plot_ratios_by_decile(population) -> plt.Figure:
     return fig
 
 
+def debt_by_decile(hh: pd.DataFrame) -> pd.DataFrame:
+    """Mean outstanding debt by type, for each household income decile."""
+    return hh[DEBTS].groupby(deciles(hh["Income"]), observed=True).mean()
+
+
+def rates_by_decile(hh: pd.DataFrame) -> pd.DataFrame:
+    """Median saving and investment rates, and aggregate debt installments / income, for each income decile."""
+    hh = hh.query("Income > 0")
+    groups = hh.groupby(deciles(hh["Income"]), observed=True)
+    return pd.DataFrame(
+        {
+            "Saving rate (median)": groups["Saving Rate"].median(),
+            "Investment rate (median)": groups["Investment Rate"].median(),
+            "Debt installments / income (aggregate)": groups["Debt Installments"].sum() / groups["Income"].sum(),
+        }
+    )
+
+
+def landlords_by_decile(hh: pd.DataFrame) -> pd.DataFrame:
+    """Share of households owning property besides their main residence, and how many such households own."""
+    n, decile = hh[OTHER_PROPERTIES], deciles(hh["Net Wealth"])
+    return pd.DataFrame(
+        {
+            "Share owning other properties": n.gt(0).groupby(decile, observed=True).mean(),
+            "Other properties per owner of any": n.where(n > 0).groupby(decile, observed=True).mean(),
+        }
+    )
+
+
+def plot_decile_lines(tables: dict[str, pd.DataFrame], xlabel: str) -> plt.Figure:
+    """One panel per column of the tables, with one line per table (population) in each panel."""
+    columns = next(iter(tables.values())).columns
+    fig, axes = plt.subplots(1, len(columns), figsize=(6 * len(columns), 5), squeeze=False)
+    for ax, column in zip(axes.flat, columns):
+        for label, table in tables.items():
+            table[column].plot(marker="o", label=label, ax=ax)
+        ax.set(title=column, xlabel=xlabel)
+    if len(tables) > 1:
+        fig.legend(*ax.get_legend_handles_labels(), loc="upper left", bbox_to_anchor=(1, 0.9))
+    return fig
+
+
+def _plot_housing_ratios(hh: pd.DataFrame, hue: str | None = None) -> plt.Figure:
+    """Log-scale box plots, by tenure, of owners' house value / annual income and renters' rent / income.
+
+    Income and rent are quarterly flows, so income is multiplied by 4 for the price-to-income ratio.
+    """
+    tenure, income = hh["Tenure Status of the Main Residence"], hh["Income"].where(hh["Income"] > 0)
+    ratios = {
+        "House value / annual income": (hh["Value of the Main Residence"] / (4 * income)).where(tenure.isin(OWNERS)),
+        "Rent paid / income": (hh["Rent Paid"] / income).where(tenure.isin(RENTERS)),
+    }
+    hh = hh.assign(Tenure=tenure.map(TENURE), **ratios)
+    fig, axes = plt.subplots(1, 2, figsize=(14, 5))
+    for ax, column in zip(axes, ratios):
+        data = hh[hh[column] > 0]
+        order = [t for t in TENURE.values() if t in set(data["Tenure"])]
+        sns.boxplot(data, x="Tenure", y=column, hue=hue, order=order, log_scale=True, fliersize=1, ax=ax)
+        ax.set(title=column, ylabel=f"{column} (log scale)")
+    return fig
+
+
+def plot_debt_by_decile(population) -> plt.Figure:
+    """Mean outstanding debt by type, for each household income decile."""
+    return plot_decile_bars({"": debt_by_decile(population.household_data)}, "Income decile", "Mean debt (LCU)")
+
+
+def plot_rates_by_decile(population) -> plt.Figure:
+    """Saving, investment and debt-service rates, for each household income decile."""
+    return plot_decile_lines({"": rates_by_decile(population.household_data)}, "Income decile")
+
+
+def plot_housing_costs(population) -> plt.Figure:
+    """Owners' price-to-income and renters' rent-to-income ratios, by tenure."""
+    return _plot_housing_ratios(population.household_data)
+
+
+def plot_landlords_by_decile(population) -> plt.Figure:
+    """Ownership of properties besides the main residence, for each household net-wealth decile."""
+    return plot_decile_lines({"": landlords_by_decile(population.household_data)}, "Net wealth decile")
+
+
 POPULATION_PLOTS: dict[str, Callable] = {
     "Age distribution by gender": plot_age_by_gender,
     "Activity status by age": plot_activity_by_age,
@@ -359,7 +459,170 @@ POPULATION_PLOTS: dict[str, Callable] = {
     "Household balance sheet by net wealth decile": plot_balance_sheet_by_decile,
     "Housing tenure by income decile": plot_tenure_by_decile,
     "Consumption and debt ratios by income decile": plot_ratios_by_decile,
+    "Household debt by income decile": plot_debt_by_decile,
+    "Saving, investment and debt service by income decile": plot_rates_by_decile,
+    "Housing costs by tenure": plot_housing_costs,
+    "Other property ownership by net wealth decile": plot_landlords_by_decile,
 }
+
+
+# ---------------------------------------------------------------------------
+# Firm figures
+#
+# Each takes ``country.firms``. By default ``macro_data`` builds one representative firm per industry
+# (``single_firm_per_industry``), so only the industry-level ``FIRM_PLOTS`` apply; the firm-demography
+# figures need a build with several firms per industry. Firm sizes are in model employees, each of
+# whom stands for roughly ``scale`` people, so only their shape (not their level) is meaningful.
+# ---------------------------------------------------------------------------
+INDUSTRY_STRUCTURE = ["Employment share", "Output share", "Output per employee (relative)"]
+INDUSTRY_COSTS = [
+    "Wages per employee (relative)",
+    "Labour share (wages / output)",
+    "Debt / equity",
+    "Deposits / output",
+]
+
+
+def has_firm_demography(firms) -> bool:
+    """True when at least one industry has more than one firm."""
+    return len(firms.firm_data) > firms.firm_data["Industry"].nunique()
+
+
+def industry_ratios(firms) -> pd.DataFrame:
+    """Scale-free industry indicators from firm totals, indexed by industry name.
+
+    Per-employee values are relative to the whole-economy value, so they compare across currencies.
+    """
+    totals = firms.firm_data.groupby("Industry")[
+        ["Number of Employees", "Production", "Total Wages", "Debt", "Equity", "Deposits"]
+    ].sum()
+    totals.index = [firms.industries[i] for i in totals.index]
+    employees, output, wages = totals["Number of Employees"], totals["Production"], totals["Total Wages"]
+    return pd.DataFrame(
+        {
+            "Employment share": employees / employees.sum(),
+            "Output share": output / output.sum(),
+            "Output per employee (relative)": (output / employees) / (output.sum() / employees.sum()),
+            "Wages per employee (relative)": (wages / employees) / (wages.sum() / employees.sum()),
+            "Labour share (wages / output)": wages / output,
+            "Debt / equity": totals["Debt"] / totals["Equity"],
+            "Deposits / output": totals["Deposits"] / output,
+        }
+    )
+
+
+def plot_industry_bars(tables: dict[str, pd.DataFrame], columns: list[str]) -> plt.Figure:
+    """Horizontal bars by industry, one panel per column and one bar per table (population)."""
+    fig, axes = plt.subplots(1, len(columns), figsize=(5 * len(columns), 12), sharey=True, squeeze=False)
+    for ax, column in zip(axes.flat, columns):
+        pd.DataFrame({label: table[column] for label, table in tables.items()}).plot.barh(
+            ax=ax, width=0.8, legend=False
+        )
+        ax.set(title=column)
+    axes.flat[0].invert_yaxis()
+    if len(tables) > 1:
+        fig.legend(*ax.get_legend_handles_labels(), loc="upper left", bbox_to_anchor=(1, 0.95))
+    return fig
+
+
+def _plot_firm_sizes(firms_by_label: dict) -> plt.Figure:
+    """Complementary CDF of firm size (log-log; a straight line indicates a power law) and Lorenz curve of employment."""
+    fig, axes = plt.subplots(1, 2, figsize=(14, 6))
+    for label, firms in firms_by_label.items():
+        size = np.sort(firms.firm_data["Number of Employees"].to_numpy())
+        axes[0].step(
+            size, 1 - np.arange(len(size)) / len(size), where="post", label=f"{label} ({len(size)} firms)".strip()
+        )
+        axes[1].plot(*lorenz(pd.Series(size)), label=f"{label} (Gini {gini(pd.Series(size)):.2f})".strip())
+    axes[0].set(
+        xscale="log",
+        yscale="log",
+        xlabel="Employees per firm (model agents)",
+        ylabel="Share of firms this size or larger",
+    )
+    axes[1].plot([0, 1], [0, 1], "k--", lw=1)
+    axes[1].set(xlabel="Cumulative share of firms", ylabel="Cumulative share of employment")
+    for ax in axes:
+        ax.legend()
+    return fig
+
+
+def plot_industry_structure(firms) -> plt.Figure:
+    """Employment and output shares, and relative labour productivity, by industry."""
+    return plot_industry_bars({"": industry_ratios(firms)}, INDUSTRY_STRUCTURE)
+
+
+def plot_industry_costs(firms) -> plt.Figure:
+    """Relative wages, labour share, leverage and deposit holdings, by industry."""
+    return plot_industry_bars({"": industry_ratios(firms)}, INDUSTRY_COSTS)
+
+
+def plot_firm_size_distribution(firms) -> plt.Figure:
+    """Firm size distribution and concentration of employment across firms."""
+    return _plot_firm_sizes({"": firms})
+
+
+def plot_firm_size_by_industry(firms) -> plt.Figure:
+    """Number of firms, and distribution of employees per firm (log scale), in each industry."""
+    fd = firms.firm_data.assign(Industry=lambda d: [firms.industries[i] for i in d["Industry"]])
+    fig, axes = plt.subplots(1, 2, figsize=(14, 12), sharey=True)
+    fd["Industry"].value_counts().reindex(firms.industries).plot.barh(ax=axes[0])
+    sns.boxplot(
+        fd, y="Industry", x="Number of Employees", order=firms.industries, log_scale=True, fliersize=1, ax=axes[1]
+    )
+    axes[0].invert_yaxis()
+    axes[0].set(title="Firms", xlabel="Firms")
+    axes[1].set(title="Employees per firm", xlabel="Employees per firm (model agents, log scale)")
+    return fig
+
+
+def plot_firm_finance_by_size(firms) -> plt.Figure:
+    """Firm leverage and deposits / output against firm size, coloured by output per employee (log scales)."""
+    fd = firms.firm_data
+    ratios = {"Debt / equity": fd["Debt"] / fd["Equity"], "Deposits / output": fd["Deposits"] / fd["Production"]}
+    fig, axes = plt.subplots(1, 2, figsize=(14, 5))
+    for ax, (title, ratio) in zip(axes, ratios.items()):
+        points = ax.scatter(
+            fd["Number of Employees"],
+            ratio,
+            c=np.log10(fd["Production"] / fd["Number of Employees"]),
+            s=8,
+            cmap="viridis",
+        )
+        ax.set(title=title, xscale="log", yscale="log", xlabel="Employees per firm (model agents)", ylabel=title)
+    fig.colorbar(points, ax=axes[1], label="log10 output per employee (LCU)")
+    return fig
+
+
+FIRM_PLOTS: dict[str, Callable] = {
+    "Industry structure": plot_industry_structure,
+    "Industry wages and finance": plot_industry_costs,
+}
+FIRM_DEMOGRAPHY_PLOTS: dict[str, Callable] = {
+    "Firm size distribution": plot_firm_size_distribution,
+    "Firm size by industry": plot_firm_size_by_industry,
+    "Firm finance by size": plot_firm_finance_by_size,
+}
+
+
+def firm_plots(firms) -> dict[str, Callable]:
+    """The industry-level ``FIRM_PLOTS``, plus ``FIRM_DEMOGRAPHY_PLOTS`` when industries have several firms."""
+    return FIRM_PLOTS | (FIRM_DEMOGRAPHY_PLOTS if has_firm_demography(firms) else {})
+
+
+def compare_industry_structure(countries: dict) -> plt.Figure:
+    """Employment and output shares, and relative labour productivity, by industry for each population."""
+    return plot_industry_bars({label: industry_ratios(c.firms) for label, c in countries.items()}, INDUSTRY_STRUCTURE)
+
+
+def compare_industry_costs(countries: dict) -> plt.Figure:
+    """Relative wages, labour share, leverage and deposit holdings, by industry for each population."""
+    return plot_industry_bars({label: industry_ratios(c.firms) for label, c in countries.items()}, INDUSTRY_COSTS)
+
+
+def compare_firm_sizes(countries: dict) -> plt.Figure:
+    """Firm size distributions and employment concentration of each population."""
+    return _plot_firm_sizes({label: country.firms for label, country in countries.items()})
 
 
 # ---------------------------------------------------------------------------
@@ -481,6 +744,33 @@ def compare_tenure(countries: dict) -> plt.Figure:
     return _plot_grouped_shares(shares, "Share of households")
 
 
+def compare_debt_composition(countries: dict) -> plt.Figure:
+    """Share of aggregate household debt of each type."""
+    totals = stack(countries, "household_data").groupby("Population", sort=False)[DEBTS].sum()
+    return _plot_grouped_shares(totals.div(totals.sum(axis=1), axis=0), "Share of aggregate household debt")
+
+
+def per_population(countries: dict, summarise: Callable, rescale: bool = False) -> dict[str, pd.DataFrame]:
+    """Apply ``summarise`` (e.g. ``rates_by_decile``) to each population's household data."""
+    hh = stack(countries, "household_data", rescale=rescale)
+    return {label: summarise(group) for label, group in hh.groupby("Population", sort=False)}
+
+
+def compare_rates_by_decile(countries: dict) -> plt.Figure:
+    """Saving, investment and debt-service rates per income decile, one line per population."""
+    return plot_decile_lines(per_population(countries, rates_by_decile), "Income decile")
+
+
+def compare_housing_costs(countries: dict) -> plt.Figure:
+    """Owners' price-to-income and renters' rent-to-income ratios by tenure, side by side per population."""
+    return _plot_housing_ratios(stack(countries, "household_data"), hue="Population")
+
+
+def compare_landlords_by_decile(countries: dict) -> plt.Figure:
+    """Ownership of properties besides the main residence per net-wealth decile, one line per population."""
+    return plot_decile_lines(per_population(countries, landlords_by_decile), "Net wealth decile")
+
+
 COMPARISON_PLOTS: dict[str, Callable] = {
     "Age distribution": compare_age,
     "Labour market by age": compare_labour_market_by_age,
@@ -489,8 +779,15 @@ COMPARISON_PLOTS: dict[str, Callable] = {
     "Lorenz curves": compare_lorenz_curves,
     "Income sources": compare_income_sources,
     "Balance sheet composition": compare_balance_sheet,
+    "Debt composition": compare_debt_composition,
     "Housing tenure": compare_tenure,
+    "Housing costs by tenure": compare_housing_costs,
+    "Saving, investment and debt service by income decile": compare_rates_by_decile,
+    "Other property ownership by net wealth decile": compare_landlords_by_decile,
+    "Industry structure": compare_industry_structure,
+    "Industry wages and finance": compare_industry_costs,
 }
+FIRM_DEMOGRAPHY_COMPARISON_PLOTS: dict[str, Callable] = {"Firm size distribution": compare_firm_sizes}
 
 
 # ---------------------------------------------------------------------------
@@ -545,16 +842,21 @@ def compare_decile_means(countries: dict) -> plt.Figure:
 
 def compare_income_sources_by_decile(countries: dict) -> plt.Figure:
     """Mean household income by source per income decile, one panel per population on a shared LCU axis."""
-    hh = stack(countries, "household_data", rescale=True)
-    tables = {label: income_sources_by_decile(group) for label, group in hh.groupby("Population", sort=False)}
+    tables = per_population(countries, income_sources_by_decile, rescale=True)
     return plot_decile_bars(tables, "Income decile", "Mean income (LCU, rescaled)")
 
 
 def compare_balance_sheet_by_decile(countries: dict) -> plt.Figure:
     """Mean household assets and debt per net-wealth decile, one panel per population on a shared LCU axis."""
-    hh = stack(countries, "household_data", rescale=True)
-    tables = {label: balance_sheet_by_decile(group) for label, group in hh.groupby("Population", sort=False)}
+    tables = per_population(countries, balance_sheet_by_decile, rescale=True)
     return plot_decile_bars(tables, "Net wealth decile", "Mean value (LCU, rescaled)")
+
+
+def compare_debt_by_decile(countries: dict) -> plt.Figure:
+    """Mean outstanding debt by type per income decile, one panel per population on a shared LCU axis."""
+    return plot_decile_bars(
+        per_population(countries, debt_by_decile, rescale=True), "Income decile", "Mean debt (LCU, rescaled)"
+    )
 
 
 COMMON_CURRENCY_PLOTS: dict[str, Callable] = {
@@ -563,23 +865,33 @@ COMMON_CURRENCY_PLOTS: dict[str, Callable] = {
     "Means by income decile": compare_decile_means,
     "Income sources by income decile": compare_income_sources_by_decile,
     "Balance sheet by net wealth decile": compare_balance_sheet_by_decile,
+    "Debt by income decile": compare_debt_by_decile,
 }
 
 
+ALL_COMPARISON_PLOTS = COMPARISON_PLOTS | FIRM_DEMOGRAPHY_COMPARISON_PLOTS | COMMON_CURRENCY_PLOTS
+
+
 def comparison_plots(countries: dict) -> dict[str, Callable]:
-    """The scale-free ``COMPARISON_PLOTS``, plus ``COMMON_CURRENCY_PLOTS`` when every population models one country."""
-    return COMPARISON_PLOTS | (COMMON_CURRENCY_PLOTS if common_currency(countries) else {})
+    """The scale-free ``COMPARISON_PLOTS``, plus ``FIRM_DEMOGRAPHY_COMPARISON_PLOTS`` when every population has
+    several firms per industry and ``COMMON_CURRENCY_PLOTS`` when every population models one country."""
+    demography = all(has_firm_demography(country.firms) for country in countries.values())
+    return (
+        COMPARISON_PLOTS
+        | (FIRM_DEMOGRAPHY_COMPARISON_PLOTS if demography else {})
+        | (COMMON_CURRENCY_PLOTS if common_currency(countries) else {})
+    )
 
 
 def summary_table(countries: dict) -> pd.DataFrame:
-    """Headline demographic, labour-market and distributional statistics, one column per population.
+    """Headline demographic, labour-market, distributional and firm statistics, one column per population.
 
     With a common currency, national aggregates (comparable as-is) and rescaled medians are added.
     """
     medians = stack(countries, "household_data", rescale=True).groupby("Population")[["Income", "Net Wealth"]].median()
     rows = {}
     for label, country in countries.items():
-        ind, hh = country.population.individual_data, country.population.household_data
+        ind, hh, fd = country.population.individual_data, country.population.household_data, country.firms.firm_data
         status, age = ind["Activity Status"], ind["Age"]
         rows[label] = {
             "Individuals": len(ind),
@@ -596,6 +908,11 @@ def summary_table(countries: dict) -> pd.DataFrame:
             "Home-ownership rate": hh["Tenure Status of the Main Residence"].isin([1, 2]).mean(),
             "Median consumption / income": (hh["Consumption"] / hh["Income"]).median(),
             "Aggregate debt / income": hh["Debt"].sum() / hh["Income"].sum(),
+            "Firms": len(fd),
+            "Mean employees per firm": fd["Number of Employees"].mean(),
+            "Gini: employment across firms": gini(fd["Number of Employees"]),
+            "Firm labour share (wages / output)": fd["Total Wages"].sum() / fd["Production"].sum(),
+            "Firm debt / equity": fd["Debt"].sum() / fd["Equity"].sum(),
         }
         if common_currency(countries):
             rows[label] |= {
@@ -627,10 +944,16 @@ def save_figure(fig: plt.Figure, title: str, output_path: Path) -> Path:
     return output_path
 
 
-def save_population_plot(population, label: str, title: str, output_dir: Path) -> Path:
-    """Render ``POPULATION_PLOTS[title]`` for one population and save it under ``output_dir/<label>/``."""
-    fig = POPULATION_PLOTS[title](population)
-    return save_figure(fig, f"{label}: {title}", output_dir / slug(label) / f"{slug(title)}.png")
+def save_plot(plot: Callable, subject, label: str, title: str, output_dir: Path) -> Path:
+    """Render ``plot(subject)`` (a population or firm figure) and save it under ``output_dir/<label>/``."""
+    return save_figure(plot(subject), f"{label}: {title}", output_dir / slug(label) / f"{slug(title)}.png")
+
+
+def save_country_plots(country, label: str, output_dir: Path) -> list[Path]:
+    """Render every applicable population and firm figure for one synthetic country."""
+    return [
+        save_plot(plot, country.population, label, title, output_dir) for title, plot in POPULATION_PLOTS.items()
+    ] + [save_plot(plot, country.firms, label, title, output_dir) for title, plot in firm_plots(country.firms).items()]
 
 
 def comparison_dir(countries: dict, output_dir: Path) -> Path:
@@ -688,11 +1011,39 @@ class TestProcessedDataSummary:
                 n_zero == 0
             ), f"{country_name}: {n_zero} employed individuals ({pct:.1f}%) have a job but zero Employee Income"
 
+    def test_firm_employment_links(self, data_wrapper):
+        """Check every employed individual is linked to exactly one firm, in their own industry, and vice versa."""
+        for country_name, country in data_wrapper.synthetic_countries.items():
+            firms, ind = country.firms.firm_data, country.population.individual_data
+            employees = firms["Employees ID"].explode().dropna().astype(int)
+            employed = ind.index[ind["Activity Status"] == 1]
+            print(f"{country_name}: {len(firms)} firms, {len(employees)} firm employees, {len(employed)} employed")
+            assert employees.is_unique and set(employees) == set(employed)
+            assert (firms["Number of Employees"] == firms["Employees ID"].apply(len)).all()
+            assert (ind.loc[employees, "Corresponding Firm ID"].to_numpy() == employees.index).all()
+            assert (
+                ind.loc[employees, "Employment Industry"].to_numpy() == firms.loc[employees.index, "Industry"]
+            ).all()
+
     @pytest.mark.parametrize("title", POPULATION_PLOTS)
     def test_population_plots(self, data_wrapper, title):
         """Render each synthetic-population figure, saved as PNGs under ``PLOT_DIR``."""
         for name, country in data_wrapper.synthetic_countries.items():
-            output_path = save_population_plot(country.population, country_label(name, country), title, PLOT_DIR)
+            output_path = save_plot(
+                POPULATION_PLOTS[title], country.population, country_label(name, country), title, PLOT_DIR
+            )
+            print(f"Saved {output_path}")
+            assert output_path.exists()
+
+    @pytest.mark.parametrize("title", FIRM_PLOTS | FIRM_DEMOGRAPHY_PLOTS)
+    def test_firm_plots(self, data_wrapper, title):
+        """Render each applicable firm figure, saved as PNGs under ``PLOT_DIR``."""
+        for name, country in data_wrapper.synthetic_countries.items():
+            if title not in firm_plots(country.firms):
+                pytest.skip("Requires several firms per industry (single_firm_per_industry=False)")
+            output_path = save_plot(
+                firm_plots(country.firms)[title], country.firms, country_label(name, country), title, PLOT_DIR
+            )
             print(f"Saved {output_path}")
             assert output_path.exists()
 
@@ -713,11 +1064,11 @@ class TestPopulationComparison:
         assert list(table.columns) == list(countries)
         assert table.notna().all().all(), f"Missing statistics:\n{table[table.isna().any(axis=1)]}"
 
-    @pytest.mark.parametrize("title", COMPARISON_PLOTS | COMMON_CURRENCY_PLOTS)
+    @pytest.mark.parametrize("title", ALL_COMPARISON_PLOTS)
     def test_comparison_plots(self, countries, title):
         """Render each applicable comparison figure, saved as PNGs under ``PLOT_DIR``."""
         if title not in comparison_plots(countries):
-            pytest.skip("Requires every population to model the same country (common currency)")
+            pytest.skip("Requires a common currency, or several firms per industry, in every population")
         output_path = save_comparison_plot(countries, title, PLOT_DIR)
         print(f"Saved {output_path}")
         assert output_path.exists()
@@ -742,8 +1093,8 @@ if __name__ == "__main__":
     countries = load_countries(args.pkl)
     if not args.compare_only:
         for label, country in countries.items():
-            for title in POPULATION_PLOTS:
-                print(f"Saved {save_population_plot(country.population, label, title, args.out)}")
+            for path in save_country_plots(country, label, args.out):
+                print(f"Saved {path}")
 
     if len(countries) > 1:
         for title in comparison_plots(countries):
