@@ -896,17 +896,19 @@ class SyntheticWASPopulation(SyntheticPopulation):
         )
 
     def set_household_mortgage_debt(self) -> None:
-        """Set mortgage debt from WAS data."""
-        # Ensure columns exist
-        for col in ["Total mortgage on main residence", "Total property debt excluding main residence"]:
-            if col not in self.household_data.columns:
-                self.household_data[col] = 0.0
+        """Set mortgage debt on the main residence and on other property (second homes, buy-to-let, land etc.).
 
-        mortgage_debt = self.household_data["Total mortgage on main residence"].fillna(0) + self.household_data[
-            "Total property debt excluding main residence"
-        ].fillna(0)
-        self.household_data["Outstanding Balance of HMR Mortgages"] = mortgage_debt
-        self.household_data.loc[:, "Outstanding Balance of HMR Mortgages"] *= self.scale
+        WAS "Total property debt excluding main residence" (``OthMort``) already includes "Total debt houses
+        not main residence" (``DVHseDebt``), so only the former is used, to avoid double counting.
+        """
+        columns = {
+            "Total mortgage on main residence": "Outstanding Balance of HMR Mortgages",
+            "Total property debt excluding main residence": "Outstanding Balance of Mortgages on other Properties",
+        }
+        for was_col, col in columns.items():
+            if was_col not in self.household_data.columns:
+                self.household_data[was_col] = 0.0
+            self.household_data[col] = self.household_data[was_col].fillna(0).astype(float) * self.scale
 
     def set_household_other_debt(self) -> None:
         """Set other debt from WAS data."""
@@ -926,9 +928,12 @@ class SyntheticWASPopulation(SyntheticPopulation):
 
     def set_household_debt(self) -> None:
         """Set total household debt from WAS data."""
-        self.household_data["Debt"] = self.household_data["Outstanding Balance of HMR Mortgages"].fillna(
-            0
-        ) + self.household_data["Outstanding Balance of other Non-Mortgage Loans"].fillna(0)
+        debts = [
+            "Outstanding Balance of HMR Mortgages",
+            "Outstanding Balance of Mortgages on other Properties",
+            "Outstanding Balance of other Non-Mortgage Loans",
+        ]
+        self.household_data["Debt"] = self.household_data[debts].fillna(0).sum(axis=1)
 
     def set_household_net_wealth(self) -> None:
         """Set net household wealth from WAS data."""
