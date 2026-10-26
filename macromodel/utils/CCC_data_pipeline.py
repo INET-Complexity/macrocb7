@@ -331,7 +331,8 @@ def process_ccc(
         data["households_energy"] = wide_energy(households).drop("industry_code", axis=1)
         data["households_energy_multipliers"] = household_energy_multipliers(households)
 
-    if hh_CAPEX:
+    # CAPEX schedule is also needed when hh_energy-only: retrofit pacing with zero cost.
+    if hh_CAPEX or hh_energy:
         households_split = (
             households[["year", "variable", "scenario", "value"]]
             .set_index("year")

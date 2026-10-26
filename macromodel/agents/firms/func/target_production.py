@@ -41,6 +41,9 @@ class TargetProductionSetter(ABC):
         capital_inputs_target_considers_labour_inputs (float): Weight of labor constraints on capital inputs
         capital_inputs_target_considers_intermediate_inputs (float): Weight of input constraints on capital inputs
         capital_inputs_target_considers_capital_inputs (float): Weight of capital constraints on capital inputs
+        growth_rate (float): Proportional increase on previous production sought by growth-seeking firms
+        demand_tolerance (float): Maximum relative gap between realised demand and production
+            for a firm to seek growth
     """
 
     def __init__(
@@ -142,6 +145,7 @@ class TargetProductionSetter(ABC):
             interest_on_overdraft_rates (np.ndarray): Overdraft interest rates
             interest_paid_on_loans (np.ndarray): Interest payments on loans
             previous_demand (np.ndarray, optional): Previous period realised demand
+                (sales plus excess demand)
 
         Returns:
             np.ndarray: Target production quantities for each firm
@@ -373,12 +377,13 @@ class GrowthSeekingTargetProductionSetter(DefaultTargetProductionSetter):
     """Target production setting in which firms seek growth when demand matches output.
 
     Firms whose realised demand last period was within `demand_tolerance` of their
-    production raise the target to at least `(1 + growth_rate)` times last period's
-    production. All other firms use the default target.
+    production target at least `(1 + growth_rate)` times last period's production.
+    All other firms use the default target. `growth_rate` and `demand_tolerance` are
+    set in the TargetProduction configuration.
     """
 
     def compute_target_production(self, previous_demand: Optional[np.ndarray] = None, **kwargs) -> np.ndarray:
-        """Raise target production for firms whose demand matched output.
+        """Calculate target production, raising it for firms whose demand matched output.
 
         Args:
             previous_demand (np.ndarray, optional): Previous period realised demand

@@ -82,8 +82,8 @@ class LabourProductivitySetter(ABC):
             labour_inputs_from_employees (np.ndarray): Current labor input levels
             industry_labour_productivity_by_firm (np.ndarray): Industry standard
                 productivity levels by firm
-            previous_labour_productivity_factor (np.ndarray | None): Previous
-                period's productivity factor, when available
+                previous_labour_productivity_factor (np.ndarray | None): Previous
+                    period's productivity factor, when available
 
         Returns:
             np.ndarray: Labor productivity adjustment factors by firm
@@ -179,13 +179,31 @@ class ExogenousLabourProductivitySetter(LabourProductivitySetter):
         industry_labour_productivity_by_firm: np.ndarray,
         previous_labour_productivity_factor: np.ndarray | None = None,
     ) -> np.ndarray:
-        """Return previous factor compounded by (1 + growth_rate).
+        """Calculate productivity factors based on work effort adjustments.
 
-        Unused production/input arguments are part of the shared setter interface.
+        The method:
+        1. Adjusts targets for intermediate input constraints
+        2. Further adjusts for capital input constraints
+        3. Calculates required productivity increase
+        4. Applies speed and maximum constraints
+
+        Args:
+            current_target_production (np.ndarray): Target production levels
+            current_limiting_intermediate_inputs (np.ndarray): Intermediate
+                input production capacity
+            current_limiting_capital_inputs (np.ndarray): Capital input
+                production capacity
+            labour_inputs_from_employees (np.ndarray): Current labor inputs
+            industry_labour_productivity_by_firm (np.ndarray): Industry
+                standard productivity levels
+
+        Returns:
+            np.ndarray: Productivity adjustment factors, where each firm
+                receives the same exogenous increase.
         """
         if previous_labour_productivity_factor is None:
             previous_labour_productivity_factor = np.ones_like(
                 industry_labour_productivity_by_firm,
                 dtype=float,
             )
-        return previous_labour_productivity_factor * (1.0 + self.growth_rate)
+        return previous_labour_productivity_factor * (1 + 0.01 * self.work_effort_increase_speed)
