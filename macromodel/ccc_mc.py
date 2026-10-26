@@ -42,29 +42,6 @@ _WORKER_EXP_NAME = None
 
 def ccc_hooks(
     ccc_data_path,
-    energy_split: dict,
-    firms_subsidy: bool,
-    hh_subsidy: bool,
-    country_code: str = "GBR",
-):
-    firms_CAPEX, firms_energy, households_CAPEX, households_energy = process_ccc(
-        sector_path=f"{ccc_data_path}/CCC_sector.csv",
-        subsector_path=f"{ccc_data_path}/CCC_subsector.csv",
-    )
-
-    firms_CAPEX_hook = create_firm_capex_shock_hook(country_code, firms_CAPEX, firms_subsidy)
-
-
-_WORKER_DATA = None
-_WORKER_HOOKS = None
-_WORKER_RESULTS_FOLDER = None
-# _WORKER_REP_VARS = None
-_WORKER_T_MAX = None
-_WORKER_EXP_NAME = None
-
-
-def ccc_hooks(
-    ccc_data_path,
     firms_CAPEX: bool,
     firms_subsidy: bool,
     firms_energy: bool,
@@ -96,8 +73,18 @@ def ccc_hooks(
             )
         )
 
-    if hh_CAPEX:
-        hooks.append(create_targeted_hh_inv_prehook(country_code, hh_subsidy, data["households_CAPEX"]))
+    # Retrofit pacing runs for CAPEX and/or energy experiments. Monetary CAPEX
+    # (and subsidy) only apply when hh_CAPEX is True; hh_energy alone marks
+    # houses retrofitted at zero cost so consumption multipliers can attach.
+    if hh_CAPEX or hh_energy:
+        hooks.append(
+            create_targeted_hh_inv_prehook(
+                country_code,
+                subsidy=hh_subsidy if hh_CAPEX else False,
+                yearly_CCC_data=data["households_CAPEX"],
+                apply_costs=hh_CAPEX,
+            )
+        )
 
     if hh_energy:
         hooks.append(

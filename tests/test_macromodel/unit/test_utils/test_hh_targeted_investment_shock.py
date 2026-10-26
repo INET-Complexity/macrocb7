@@ -150,3 +150,31 @@ def test_targeted_hh_inv_zero_when_year_missing():
     extra = simulation.countries["GBR"].households.states["extra_investment"]
     assert np.all(extra == 0)
     assert int(properties["retrofitted"].sum()) == 2
+
+
+def test_targeted_hh_inv_zero_cost_still_marks_retrofitted():
+    """hh_energy-only mode: pace retrofits from CCC schedule without charging CAPEX."""
+    np.random.seed(0)
+    simulation, properties, _ = _build_simulation()
+    n_pending_before = int((~properties["retrofitted"]).sum())
+
+    yearly_ccc = pd.DataFrame(
+        {
+            "year": [2025, 2025, 2026, 2026],
+            "industry_code": ["F", "C23", "F", "C23"],
+            "extra_capex_pounds": [400.0, 400.0, 400.0, 400.0],
+        }
+    )
+    # Same schedule as costed test: 1 house retrofitted in 2025Q1.
+
+    hook = create_targeted_hh_inv_prehook(
+        "GBR", subsidy=True, yearly_CCC_data=yearly_ccc, apply_costs=False
+    )
+    hook(simulation, t=0, year=2025, month=1)
+
+    country = simulation.countries["GBR"]
+    n_pending_after = int((~properties["retrofitted"]).sum())
+    assert n_pending_after == n_pending_before - 1
+    assert np.all(country.households.states["extra_investment"] == 0)
+    assert np.all(country.households.ts.wealth_deposits[-1] == 0)
+    assert country.central_government.ts.debt[-1] == 0.0
