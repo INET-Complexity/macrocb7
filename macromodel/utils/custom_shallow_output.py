@@ -24,6 +24,20 @@ def _r_gov_debt(c):
     return c.central_government.ts.get_aggregate("debt")
 
 
+def _r_real_gdp(c):
+    """Return GDP deflated by the CPI level."""
+    gdp = np.asarray(c.economy.gdp_output(), dtype=float)
+    cpi = np.asarray(c.economy.ts.get_aggregate("cpi"), dtype=float)
+    return np.divide(gdp, cpi, out=np.full_like(gdp, np.nan), where=cpi != 0)
+
+
+def _r_gov_debt_to_gdp(c):
+    """Return government debt as a percentage of nominal GDP."""
+    debt = np.asarray(_r_gov_debt(c), dtype=float)
+    gdp = np.asarray(c.economy.gdp_output(), dtype=float)
+    return np.divide(debt * 100, gdp, out=np.full_like(debt, np.nan), where=gdp != 0)
+
+
 def _r_gov_revenue(c):
     return c.central_government.ts.get_aggregate("revenue")
 
@@ -140,6 +154,8 @@ REPORTING_VARIABLES = {
     # "Firms Production": _r_firms_production,
     # "Firms Profits": _r_firms_profits,
     "Government Debt": _r_gov_debt,
+    "Real GDP": _r_real_gdp,
+    "Government Debt / GDP": _r_gov_debt_to_gdp,
     "Government Revenue": _r_gov_revenue,
     "Government Deficit": _r_gov_deficit,
     "Household Income": _r_hh_income,
