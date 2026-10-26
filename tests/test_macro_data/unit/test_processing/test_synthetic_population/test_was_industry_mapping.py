@@ -1,6 +1,8 @@
 import pandas as pd
 
-from macro_data.processing.synthetic_population.was_individual_tools import sic_to_industry
+from macro_data.processing.synthetic_population.was_individual_tools import (
+    sic_to_industry,
+)
 from macro_data.readers import AGGREGATED_INDUSTRIES, ALL_INDUSTRIES
 
 

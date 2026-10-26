@@ -155,6 +155,7 @@ class WorkEffortLabourProductivitySetter(LabourProductivitySetter):
             - 1.0
         )
 
+
 class ExogenousLabourProductivitySetter(LabourProductivitySetter):
     """Implementation of a fixed exogenous labour productivity increase."""
 

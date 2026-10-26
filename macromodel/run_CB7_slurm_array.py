@@ -5,7 +5,6 @@ from pathlib import Path
 
 from macromodel import parallel_run
 
-
 EXPERIMENTS = [
     {
         "name": "baseline",
@@ -48,15 +47,12 @@ PKL_NAME = "data_GBR_2019.pkl"
 def run_experiment(experiment_index: int) -> None:
     if not 0 <= experiment_index < len(EXPERIMENTS):
         raise ValueError(
-            f"Experiment index {experiment_index} is out of range "
-            f"(expected 0-{len(EXPERIMENTS) - 1})."
+            f"Experiment index {experiment_index} is out of range " f"(expected 0-{len(EXPERIMENTS) - 1})."
         )
 
     experiment = EXPERIMENTS[experiment_index]
     experiment_name = experiment["name"]
-    experiment_kwargs = {
-        key: value for key, value in experiment.items() if key != "name"
-    }
+    experiment_kwargs = {key: value for key, value in experiment.items() if key != "name"}
 
     print(f"Running experiment {experiment_index}: {experiment_name}", flush=True)
     parallel_run(
@@ -70,9 +66,7 @@ def run_experiment(experiment_index: int) -> None:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(
-        description="Run the CB7 experiment selected by a SLURM array task."
-    )
+    parser = argparse.ArgumentParser(description="Run the CB7 experiment selected by a SLURM array task.")
     parser.add_argument(
         "experiment_index",
         type=int,

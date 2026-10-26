@@ -173,9 +173,9 @@ def create_targeted_hh_inv_prehook(
                 for household_id in valid_household_ids:
                     extra_investment[household_id, :] += capex_per_house
                 if np.any(owner_is_government):
-                    country.government_entities.states[gov_target_adjustment_key] += (
-                        government_target_consumption_addition
-                    )
+                    country.government_entities.states[
+                        gov_target_adjustment_key
+                    ] += government_target_consumption_addition
 
             if subsidy:
                 households.ts.wealth_deposits[-1] += extra_investment.sum(axis=1)

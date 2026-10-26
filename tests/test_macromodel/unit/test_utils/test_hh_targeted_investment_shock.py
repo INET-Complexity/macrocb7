@@ -167,9 +167,7 @@ def test_targeted_hh_inv_zero_cost_still_marks_retrofitted():
     )
     # Same schedule as costed test: 1 house retrofitted in 2025Q1.
 
-    hook = create_targeted_hh_inv_prehook(
-        "GBR", subsidy=True, yearly_CCC_data=yearly_ccc, apply_costs=False
-    )
+    hook = create_targeted_hh_inv_prehook("GBR", subsidy=True, yearly_CCC_data=yearly_ccc, apply_costs=False)
     hook(simulation, t=0, year=2025, month=1)
 
     country = simulation.countries["GBR"]

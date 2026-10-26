@@ -1712,7 +1712,9 @@ class Country:
             "Firm inventory": firms_ts.get_aggregate("inventory"),
             "Firm desired labour inputs": firms_ts.get_aggregate("desired_labour_inputs"),
             "Firm unconstrained target capital inputs": firms_ts.get_aggregate("unconstrained_target_capital_inputs"),
-            "Firm unconstrained target intermediate inputs": firms_ts.get_aggregate("unconstrained_target_intermediate_inputs"),
+            "Firm unconstrained target intermediate inputs": firms_ts.get_aggregate(
+                "unconstrained_target_intermediate_inputs"
+            ),
             "Firm limiting labour inputs": firms_ts.get_aggregate("labour_inputs"),
             "Firm limiting intermediate inputs": firms_ts.get_aggregate("limiting_intermediate_inputs"),
             "Firm limiting capital inputs": firms_ts.get_aggregate("limiting_capital_inputs"),

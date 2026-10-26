@@ -153,6 +153,7 @@ class PolednaPolicyRate(PolicyRate):
             ),
         )
 
+
 class InflationOnlyPolicyRate(PolicyRate):
     """Implementation of Poledna et al. monetary policy rule.
 
