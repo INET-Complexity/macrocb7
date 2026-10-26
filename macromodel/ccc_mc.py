@@ -305,7 +305,7 @@ def parallel_run(
 
         creator = DataWrapper.from_config(configuration=data_config, raw_data_path=Path(data_path) / "raw_data")
 
-        pkl_path = Path(data_path) / "processed_data" / "GBR.pkl"
+        pkl_path = Path(data_path) / "processed_data" / "data_GBR_2019.pkl"
 
         # Save processed data
         creator.save(path=pkl_path)
