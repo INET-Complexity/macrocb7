@@ -75,9 +75,9 @@ class ExcessDemand(BaseModel):
     name: Literal["ConstrainedExcessDemandSetter",] = "ConstrainedExcessDemandSetter"
     path_name: str = "excess_demand"
     parameters: dict[str, Any] = {
-        "consider_intermediate_inputs": 0.0,
-        "consider_capital_inputs": 0.0,
-        "consider_labour_inputs": 0.0,
+        "consider_intermediate_inputs": 0.2,
+        "consider_capital_inputs": 0.2,
+        "consider_labour_inputs": 0.2,
     }
 
 
@@ -153,8 +153,8 @@ class DesiredLabour(BaseModel):
     name: Literal["DefaultDesiredLabourSetter"] = "DefaultDesiredLabourSetter"
     path_name: str = "desired_labour"
     parameters: dict[str, Any] = {
-        "consider_intermediate_inputs": 0.0,
-        "consider_capital_inputs": 0.0,
+        "consider_intermediate_inputs": 0.2,
+        "consider_capital_inputs": 0.2,
     }
 
 
@@ -264,7 +264,7 @@ class WageSetter(BaseModel):
 class TargetProduction(BaseModel):
     """
     The function for setting the firms target production.
-    Options: DefaultTargetProductionSetter
+    Options: DefaultTargetProductionSetter, GrowthSeekingTargetProductionSetter
     """
 
     name: Literal["DefaultTargetProductionSetter", "GrowthSeekingTargetProductionSetter"] = (
@@ -276,12 +276,12 @@ class TargetProduction(BaseModel):
         "maximum_debt_to_equity_ratio": 2.0,
         "target_inventory_to_production_fraction": 0.0,
         "financial_constrains_fraction": 0.0,
-        "intermediate_inputs_target_considers_labour_inputs": 0.0,
-        "intermediate_inputs_target_considers_intermediate_inputs": 0.0,
-        "intermediate_inputs_target_considers_capital_inputs": 0.5,
-        "capital_inputs_target_considers_labour_inputs": 0.0,
-        "capital_inputs_target_considers_intermediate_inputs": 0.0,
-        "capital_inputs_target_considers_capital_inputs": 0.5,
+        "intermediate_inputs_target_considers_labour_inputs": 0.2,
+        "intermediate_inputs_target_considers_intermediate_inputs": 0.2,
+        "intermediate_inputs_target_considers_capital_inputs": 0.2,
+        "capital_inputs_target_considers_labour_inputs": 0.2,
+        "capital_inputs_target_considers_intermediate_inputs": 0.2,
+        "capital_inputs_target_considers_capital_inputs": 0.2,
         # Only used by GrowthSeekingTargetProductionSetter
         "growth_rate": 0.05,
         "demand_tolerance": 0.05,
