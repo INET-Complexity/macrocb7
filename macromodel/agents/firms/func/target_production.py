@@ -1,4 +1,5 @@
 from abc import ABC, abstractmethod
+from typing import Optional
 
 import numpy as np
 
@@ -54,6 +55,8 @@ class TargetProductionSetter(ABC):
         capital_inputs_target_considers_labour_inputs: float,
         capital_inputs_target_considers_intermediate_inputs: float,
         capital_inputs_target_considers_capital_inputs: float,
+        growth_rate: float = 0.0,
+        demand_tolerance: float = 0.0,
     ):
         """Initialize the target production setter with configuration parameters.
 
@@ -68,7 +71,13 @@ class TargetProductionSetter(ABC):
             capital_inputs_target_considers_labour_inputs (float): Labor weight for capital
             capital_inputs_target_considers_intermediate_inputs (float): Input weight for capital
             capital_inputs_target_considers_capital_inputs (float): Capital weight for capital
+            growth_rate (float, optional): Growth sought by growth-seeking firms; unused by
+                other setters. Defaults to 0.0.
+            demand_tolerance (float, optional): Demand band for growth-seeking firms; unused by
+                other setters. Defaults to 0.0.
         """
+        self.growth_rate = growth_rate
+        self.demand_tolerance = demand_tolerance
         self.existing_inventory_fraction = existing_inventory_fraction
         self.target_inventory_to_production_fraction = target_inventory_to_production_fraction
         self.financial_constrains_fraction = financial_constrains_fraction
@@ -114,6 +123,7 @@ class TargetProductionSetter(ABC):
         current_firm_deposits: np.ndarray,
         interest_on_overdraft_rates: np.ndarray,
         interest_paid_on_loans: np.ndarray,
+        previous_demand: Optional[np.ndarray] = None,
     ) -> np.ndarray:
         """Calculate target production levels for each firm.
 
@@ -131,6 +141,7 @@ class TargetProductionSetter(ABC):
             current_firm_deposits (np.ndarray): Current deposit balances
             interest_on_overdraft_rates (np.ndarray): Overdraft interest rates
             interest_paid_on_loans (np.ndarray): Interest payments on loans
+            previous_demand (np.ndarray, optional): Previous period realised demand
 
         Returns:
             np.ndarray: Target production quantities for each firm
@@ -220,6 +231,7 @@ class DefaultTargetProductionSetter(TargetProductionSetter):
         current_firm_deposits: np.ndarray,
         interest_on_overdraft_rates: np.ndarray,
         interest_paid_on_loans: np.ndarray,
+        previous_demand: Optional[np.ndarray] = None,
     ) -> np.ndarray:
         """Calculate target production levels using the default strategy.
 
@@ -355,3 +367,36 @@ class DefaultTargetProductionSetter(TargetProductionSetter):
         )
 
         return current_target_production
+
+
+class GrowthSeekingTargetProductionSetter(DefaultTargetProductionSetter):
+    """Target production setting in which firms seek growth when demand matches output.
+
+    Firms whose realised demand last period was within `demand_tolerance` of their
+    production raise the target to at least `(1 + growth_rate)` times last period's
+    production. All other firms use the default target.
+    """
+
+    def compute_target_production(self, previous_demand: Optional[np.ndarray] = None, **kwargs) -> np.ndarray:
+        """Raise target production for firms whose demand matched output.
+
+        Args:
+            previous_demand (np.ndarray, optional): Previous period realised demand
+            **kwargs: Same arguments as DefaultTargetProductionSetter.compute_target_production
+
+        Returns:
+            np.ndarray: Target production quantities for each firm
+        """
+        target = super().compute_target_production(**kwargs)
+        if previous_demand is None:
+            return target
+
+        previous_production = kwargs["previous_production"]
+        demand_matches_output = np.abs(previous_demand - previous_production) <= (
+            self.demand_tolerance * previous_production
+        )
+        return np.where(
+            demand_matches_output,
+            np.maximum(target, (1 + self.growth_rate) * previous_production),
+            target,
+        )

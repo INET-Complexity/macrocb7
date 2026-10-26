@@ -676,6 +676,7 @@ class Firms(Agent):
             interest_on_overdraft_rates=-bank_overdraft_rate_on_firm_deposits[self.states["Corresponding Bank ID"]]
             * np.minimum(0.0, self.ts.current("deposits")),
             interest_paid_on_loans=self.ts.current("interest_paid_on_loans"),
+            previous_demand=self.ts.current("demand"),
         )
 
     def compute_target_intermediate_inputs_production(self) -> np.ndarray:
@@ -787,6 +788,7 @@ class Firms(Agent):
                 current_limiting_capital_inputs=self.ts.current("limiting_capital_inputs"),
                 labour_inputs_from_employees=labour_inputs_from_employees,
                 industry_labour_productivity_by_firm=industry_labour_productivity_by_firm,
+                previous_labour_productivity_factor=self.ts.current("labour_productivity_factor"),
             )
         )
         self.ts.labour_productivity.append(

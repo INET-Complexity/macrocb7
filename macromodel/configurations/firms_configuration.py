@@ -84,10 +84,13 @@ class ExcessDemand(BaseModel):
 class LabourProductivity(BaseModel):
     """
     The function used to calculate the labour productivity of firms.
-    Options: WorkEffortLabourProductivitySetter
+    Options: WorkEffortLabourProductivitySetter, ExogenousLabourProductivitySetter
     """
 
-    name: Literal["WorkEffortLabourProductivitySetter"] = "WorkEffortLabourProductivitySetter"
+    name: Literal[
+        "WorkEffortLabourProductivitySetter",
+        "ExogenousLabourProductivitySetter",
+    ] = "WorkEffortLabourProductivitySetter"
     path_name: str = "labour_productivity"
     parameters: dict[str, Any] = {
         "max_increase_in_work_effort": 1.5,
@@ -264,10 +267,12 @@ class WageSetter(BaseModel):
 class TargetProduction(BaseModel):
     """
     The function for setting the firms target production.
-    Options: DefaultTargetProductionSetter
+    Options: DefaultTargetProductionSetter, GrowthSeekingTargetProductionSetter
     """
 
-    name: Literal["DefaultTargetProductionSetter"] = "DefaultTargetProductionSetter"
+    name: Literal["DefaultTargetProductionSetter", "GrowthSeekingTargetProductionSetter"] = (
+        "DefaultTargetProductionSetter"
+    )
     path_name: str = "target_production"
     parameters: dict[str, Any] = {
         "existing_inventory_fraction": 0.0,
@@ -280,6 +285,9 @@ class TargetProduction(BaseModel):
         "capital_inputs_target_considers_labour_inputs": 0.0,
         "capital_inputs_target_considers_intermediate_inputs": 0.0,
         "capital_inputs_target_considers_capital_inputs": 1.0,
+        # Only used by GrowthSeekingTargetProductionSetter
+        "growth_rate": 0.05,
+        "demand_tolerance": 0.05,
     }
 
 
