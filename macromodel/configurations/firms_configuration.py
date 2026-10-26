@@ -84,10 +84,13 @@ class ExcessDemand(BaseModel):
 class LabourProductivity(BaseModel):
     """
     The function used to calculate the labour productivity of firms.
-    Options: WorkEffortLabourProductivitySetter
+    Options: WorkEffortLabourProductivitySetter, ExogenousLabourProductivitySetter
     """
 
-    name: Literal["WorkEffortLabourProductivitySetter"] = "WorkEffortLabourProductivitySetter"
+    name: Literal[
+        "WorkEffortLabourProductivitySetter",
+        "ExogenousLabourProductivitySetter",
+    ] = "WorkEffortLabourProductivitySetter"
     path_name: str = "labour_productivity"
     parameters: dict[str, Any] = {
         "max_increase_in_work_effort": 1.5,
