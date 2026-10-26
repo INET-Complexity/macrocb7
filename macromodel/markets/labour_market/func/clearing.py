@@ -455,7 +455,7 @@ class DefaultLabourMarketClearer(LabourMarketClearer):
         """
         if self.sorted_firing:
             return sort_employees_by_productivity(
-                current_firm_employments=firm_employments[firm_id],
+                current_firm_employments=np.asarray(firm_employments[firm_id], dtype=np.int64),
                 prev_individuals_productivity=prev_individuals_productivity,
             )
         else:
@@ -638,16 +638,14 @@ class DefaultLabourMarketClearer(LabourMarketClearer):
             return None
 
         # Find the most suited individual
+        candidates = np.flatnonzero(unemployed_ind)
         if self.optimised_hiring:
             dist = np.abs(
-                average_industry_productivity[firm_industry] * prev_individuals_productivity[unemployed_ind]
+                average_industry_productivity[firm_industry] * prev_individuals_productivity[candidates]
                 - firm_missing_productivity
             )
-            ind = unemployed_ind[np.argmin(dist)]
-        else:
-            ind = np.random.choice(np.where(unemployed_ind)[0])
-
-        return ind
+            return int(candidates[np.argmin(dist)])
+        return int(np.random.choice(candidates))
 
 
 @njit
@@ -664,7 +662,7 @@ def sort_employees_by_productivity(
     Returns:
         np.ndarray: Sorted array of employee IDs
     """
-    return np.array(current_firm_employments)[np.argsort(prev_individuals_productivity[current_firm_employments])]
+    return current_firm_employments[np.argsort(prev_individuals_productivity[current_firm_employments])]
 
 
 def random_firing(
