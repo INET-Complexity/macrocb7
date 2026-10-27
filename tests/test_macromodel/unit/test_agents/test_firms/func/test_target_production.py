@@ -1,3 +1,5 @@
+import numpy as np
+
 from macromodel.agents.firms.func.target_production import (
     GrowthSeekingTargetProductionSetter,
 )
@@ -14,3 +16,69 @@ def test_growth_seeking_target_production_resolves_via_functions_from_model():
         "macromodel.agents.firms",
     )
     assert isinstance(functions["target_production"], GrowthSeekingTargetProductionSetter)
+
+
+def _growth_seeking_setter() -> GrowthSeekingTargetProductionSetter:
+    return GrowthSeekingTargetProductionSetter(
+        existing_inventory_fraction=0.0,
+        target_inventory_to_production_fraction=0.0,
+        financial_constrains_fraction=0.0,
+        maximum_debt_to_equity_ratio=2.0,
+        intermediate_inputs_target_considers_labour_inputs=0.0,
+        intermediate_inputs_target_considers_intermediate_inputs=0.0,
+        intermediate_inputs_target_considers_capital_inputs=0.0,
+        capital_inputs_target_considers_labour_inputs=0.0,
+        capital_inputs_target_considers_intermediate_inputs=0.0,
+        capital_inputs_target_considers_capital_inputs=0.0,
+        growth_rate=0.05,
+        demand_tolerance=0.05,
+    )
+
+
+def _target(setter, previous_production, previous_demand, estimated_demand):
+    shape = np.shape(previous_production)
+    zeros = np.zeros(shape)
+    return setter.compute_target_production(
+        current_estimated_demand=np.asarray(estimated_demand, dtype=float),
+        initial_inventory=zeros,
+        previous_inventory=zeros,
+        previous_production=np.asarray(previous_production, dtype=float),
+        current_target_production=zeros,
+        current_limiting_intermediate_inputs=zeros,
+        current_limiting_capital_inputs=zeros,
+        current_firm_equity=zeros,
+        current_firm_debt=zeros,
+        previous_loans_applied_for=zeros,
+        current_firm_deposits=zeros,
+        interest_on_overdraft_rates=zeros,
+        interest_paid_on_loans=zeros,
+        previous_demand=np.asarray(previous_demand, dtype=float),
+    )
+
+
+def test_production_rises_only_when_unmet_demand_exceeds_tolerance():
+    setter = _growth_seeking_setter()
+    previous_production = np.array([100.0, 100.0, 100.0, 100.0])
+    # 6% unmet, exactly 5%, 4% unmet, and demand below production.
+    previous_demand = np.array([106.0, 105.0, 104.0, 90.0])
+    estimated_demand = np.array([100.0, 110.0, 108.0, 120.0])
+
+    result = _target(setter, previous_production, previous_demand, estimated_demand)
+
+    assert result[0] == 105.0
+    assert result[1] == 100.0
+    assert result[2] == 100.0
+    assert result[3] == 100.0
+
+
+def test_large_unmet_demand_keeps_a_higher_demand_based_target():
+    setter = _growth_seeking_setter()
+
+    result = _target(
+        setter,
+        previous_production=np.array([100.0]),
+        previous_demand=np.array([120.0]),
+        estimated_demand=np.array([130.0]),
+    )
+
+    assert result[0] == 130.0
