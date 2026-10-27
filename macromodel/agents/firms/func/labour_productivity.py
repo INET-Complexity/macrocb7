@@ -206,4 +206,4 @@ class ExogenousLabourProductivitySetter(LabourProductivitySetter):
                 industry_labour_productivity_by_firm,
                 dtype=float,
             )
-        return previous_labour_productivity_factor * (1 + 0.01 * self.work_effort_increase_speed)
+        return previous_labour_productivity_factor * (1.0 + self.growth_rate)

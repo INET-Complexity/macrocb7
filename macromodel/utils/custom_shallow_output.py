@@ -207,9 +207,7 @@ def _r_gdp_real(c):
         real_ii = np.full(len(production), np.nan)
     cpi = _cpi(c)
     taxes_production = np.asarray(c.economy.ts.get_aggregate("total_taxes_on_production"), dtype=float)
-    taxes_products = np.asarray(
-        c.economy.ts.get_aggregate("total_taxes_less_subsidies_on_products"), dtype=float
-    )
+    taxes_products = np.asarray(c.economy.ts.get_aggregate("total_taxes_less_subsidies_on_products"), dtype=float)
     rent_paid = np.asarray(c.economy.ts.get_aggregate("total_real_rent_paid"), dtype=float)
     rent_imputed = np.asarray(c.economy.ts.get_aggregate("total_imp_rent_paid"), dtype=float)
     return (

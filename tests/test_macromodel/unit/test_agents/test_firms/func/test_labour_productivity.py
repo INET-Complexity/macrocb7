@@ -1,6 +1,8 @@
 import numpy as np
 
-from macromodel.agents.firms.func.labour_productivity import ExogenousLabourProductivitySetter
+from macromodel.agents.firms.func.labour_productivity import (
+    ExogenousLabourProductivitySetter,
+)
 
 
 def test_exogenous_labour_productivity_increases_factor_by_one_percent():
