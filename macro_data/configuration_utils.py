@@ -59,7 +59,7 @@ def read_country_conf() -> CountryDataConfiguration:
     - Central bank (monetary policy)
     - Government entities
 
-    The function also sets single_firm_per_industry to True by default.
+    The function also sets single_firm_per_industry to False by default.
 
     Returns:
         CountryDataConfiguration: Default configuration for a country
