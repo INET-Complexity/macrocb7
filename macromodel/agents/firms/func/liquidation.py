@@ -12,7 +12,8 @@ in which case 30 percent of the capital stock is removed.
 import numpy as np
 
 # Define the parameters for restructuring insolvent firms.
-DEMAND_WINDOW_QUARTERS = 8  # The time period used to check for sector-specific market conditions
+DEMAND_WINDOW_QUARTERS = 8  # Two years of quarterly sector demand
+CREDIT_BAN_QUARTERS = 8  # Two years during which a restructured firm cannot borrow
 LABOUR_RESTRUCTURING_FRACTION = 0.05  # The percentage of workforce laid off
 CAPITAL_LIQUIDATION_IF_DEMAND_FALLING = 0.30  # The percentage of liquidated capital assets in thin market conditions
 INVENTORY_RECOVERY_FRACTION = 0.80  # Share of inventory market value paid to creditors
@@ -52,6 +53,26 @@ def sector_demand_consistently_falling(
     # Record True if demand is falling in each of the eight quarters
     falling[:] = np.all(np.diff(sector_demand, axis=0) < 0.0, axis=0)
     return falling
+
+
+def recently_restructured(
+    is_insolvent_history: list[np.ndarray],
+    n_firms: int,
+    n_quarters: int = CREDIT_BAN_QUARTERS,
+) -> np.ndarray:
+    """Firms restructured in any of the last ``n_quarters`` recorded periods.
+
+    ``is_insolvent_history`` is oldest first. Each entry is 1 for a firm that
+    was restructured in that period and 0 otherwise. A firm is barred from new
+    borrowing when any of the last eight quarters, two years, is 1.
+    """
+    barred = np.zeros(n_firms, dtype=bool)
+    if n_firms <= 0 or len(is_insolvent_history) == 0:
+        return barred
+    window = np.vstack(is_insolvent_history[-n_quarters:])
+    width = min(n_firms, window.shape[1])
+    barred[:width] = np.any(window[:, :width] > 0.0, axis=0)
+    return barred
 
 
 def restructuring_fractions(demand_consistently_falling: bool) -> tuple[float, float]:
