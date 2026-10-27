@@ -213,7 +213,7 @@ class Simulation:
         if configuration is None:
             configuration = self.configuration
 
-        self.timestep = Timestep(year=self.initial_year, month=1)
+        self.timestep = Timestep(year=self.initial_year, month=1, increment=self.timestep.increment)
 
         self.rest_of_the_world.reset(configuration.row_configuration)
         self.goods_market.reset(configuration.goods_market_configuration)
@@ -239,7 +239,7 @@ class Simulation:
         """Optional[int]: Random seed used for reproducible simulations."""
         return self.configuration.seed
 
-    def run_prehooks(self, year: int, month: int) -> None:
+    def run_prehooks(self, t: int, year: int, month: int) -> None:
         """Execute all registered pre-hooks before iteration logic.
 
         Args:
@@ -254,7 +254,7 @@ class Simulation:
                     f"Pre-hook '{hook_name}' called at month {month}, which is not a quarter start. "
                     "The simulation frequency may be quarterly."
                 )
-            hook(self, year, month)
+            hook(self, t, year, month)
 
     def run_posthooks(self, t: int, year: int, month: int) -> None:
         """Execute all registered post-hooks after iteration logic.
@@ -287,7 +287,7 @@ class Simulation:
             t (int): Current timestep index (0-indexed), used for logging/debugging
         """
         # Execute pre-hooks before any iteration logic
-        self.run_prehooks(self.timestep.year, self.timestep.month)
+        self.run_prehooks(t, self.timestep.year, self.timestep.month)
 
         # self.exchange_rates.set_current_exchange_rates(current_year=self.timestep.year)
 
@@ -475,6 +475,13 @@ class Simulation:
         """
         return self.countries[country].shallow_output()
 
+    def get_country_inequality_output(self, country: str):
+        """Get inequality measures for a specific country.
+        Returns:
+            pd.DataFrame: DataFrame containing inequality measures for the country
+        """
+        return self.countries[country].inequality_output()
+
     def get_country_gdp_debug_output(self, country: str):
         """Get detailed GDP breakdown for a specific country.
 
@@ -496,6 +503,10 @@ class Simulation:
             pd.DataFrame: DataFrame containing detailed GDP breakdown for the country
         """
         return self.countries[country].gdp_components_df
+
+    def get_country_debt_debug_output(self, country: str):
+        """Get detailed debt breakdown for a specific country."""
+        return self.countries[country].debt_debug_output()
 
 
 def check_compatibility(

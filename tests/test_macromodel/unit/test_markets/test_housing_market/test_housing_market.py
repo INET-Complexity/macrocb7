@@ -56,10 +56,11 @@ def test_from_data_preserves_household_and_property_ids(test_config):
         config=test_config["FRA"]["housing_market"],
     )
 
-    assert market.states["House ID"].tolist() == [10, 11]
-    assert market.states["Corresponding Owner Household ID"].tolist() == [5, 6]
-    assert market.states["Corresponding Inhabitant Household ID"].tolist() == [3, -1]
-    assert market.states["Is Owner-Occupied"].tolist() == [1, 0]
+    properties = market.states["properties"]
+    assert properties["House ID"].tolist() == [10, 11]
+    assert properties["Corresponding Owner Household ID"].tolist() == [5, 6]
+    assert properties["Corresponding Inhabitant Household ID"].tolist() == [3, -1]
+    assert properties["Is Owner-Occupied"].tolist() == [1, 0]
 
 
 def test_from_pickled_market_preserves_household_and_property_ids():

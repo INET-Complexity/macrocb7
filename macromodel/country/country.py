@@ -268,7 +268,7 @@ class Country:
 
         initial_consumption_by_industry = synthetic_country.industry_data["industry_vectors"][
             "Household Consumption in LCU"
-        ]
+        ].values
         households = Households.from_pickled_agent(
             synthetic_population=synthetic_population,
             synthetic_country=synthetic_country,
@@ -943,6 +943,7 @@ class Country:
             forecasting_window=self.forecasting_window,
             assume_zero_growth=self.assume_zero_growth,
             assume_zero_noise=self.assume_zero_noise,
+            historic_government_revenue=self.central_government.ts.historic("revenue"),
         )
 
     def update_realised_metrics(self) -> None:
@@ -1444,32 +1445,44 @@ class Country:
                 (GDP, inflation, unemployment, etc.)
         """
         data_dict = {
+            # National accounts
             "GDP": self.economy.gdp_output(),
-            "Employment Rate": self.economy.employment_rate(),
-            "Unemployment Rate": self.economy.unemployment_rate(),
-            "Inequality (Gini)": self.economy.gini_coefficient(self.households.ts.current("income")),
             "Imports": self.economy.total_imports(),
             "Exports": self.economy.total_exports(),
             "PPI": self.economy.total_ppi_inflation(),
             "CPI": self.economy.total_cpi_inflation(),
             "CFPI": self.economy.total_cfpi_inflation(),
+            # Household aggregates
+            "Household Income": self.households.total_income(),
+            "Household Consumption": self.households.total_consumption(),
+            "Household Investment": self.households.total_investment(),
+            "Household Debt Total": self.households.total_debt(),
+            "Household Wealth Total": self.households.total_wealth(),
+            # "Income inequality (Gini)": self.households.ts.get_gini("income")),
+            "Consumption Expansion Loan Debt": self.households.consumption_loan_debt(),
+            "Mortgage Debt": self.households.mortgage_debt(),
+            # Firms aggregates
             "Sales": self.firms.total_sales(),
             "Production": self.firms.total_production(),
             "Taxes Paid on Production": self.firms.total_taxes_paid_on_production(),
+            "Gross Output": self.firms.total_sales() + self.firms.total_taxes_paid_on_production(),
             "Used Input Costs": self.firms.total_used_input_costs(),
             "Bought Input Costs": self.firms.total_bought_input_costs(),
             "Operating Surplus": self.firms.total_operating_surplus(),
-            "Wages": self.firms.total_wages(),
             "Inventory Changes": self.firms.total_inventory_change(),
             "Profits": self.firms.total_profits(),
             "Capital Bought": self.firms.total_capital_bought(),
-            "Household Consumption": self.households.total_consumption(),
-            "Government Consumption": self.government_entities.total_consumption(),
-            "Taxes on Products": self.central_government.total_taxes(),
-            "Gross Output": self.firms.total_sales() + self.firms.total_taxes_paid_on_production(),
-            "Consumption Expansion Loan Debt": self.households.consumption_loan_debt(),
-            "Mortgage Debt": self.households.mortgage_debt(),
+            # Labour aggregates
+            "Employment Rate": self.economy.employment_rate(),
+            "Unemployment Rate": self.economy.unemployment_rate(),
+            "Wages": self.firms.total_wages(),
+            # Government aggregates
             "Central Bank Policy Rate": self.central_bank.ts.get_aggregate("policy_rate"),
+            "Government Consumption": self.government_entities.total_consumption(),
+            "Taxes on products": self.central_government.total_taxes(),
+            "Government Debt": self.central_government.total_debt(),
+            "Government Revenue": self.central_government.total_revenue(),
+            "Government Deficit": self.central_government.total_deficit(),
         }
 
         if self.add_emissions:
@@ -1496,6 +1509,16 @@ class Country:
                     input_rename
                 )
 
+        return pd.DataFrame(data_dict)
+
+    def inequality_output(self) -> pd.DataFrame:
+        """Create DataFrame of inequality measures.
+        Returns:
+            pd.DataFrame: DataFrame containing inequality measures
+        """
+        data_dict = {
+            "Income inequality (Gini)": self.households.ts.get_gini("income"),
+        }
         return pd.DataFrame(data_dict)
 
     def gdp_debug_output(self) -> pd.DataFrame:
@@ -1610,6 +1633,74 @@ class Country:
             "Total_Gross_Value_Added_OPQ": self.economy.ts.get_aggregate("total_gross_value_added_opq"),
             "Total_Gross_Value_Added_RSTU": self.economy.ts.get_aggregate("total_gross_value_added_rstu"),
         }
+
+        return pd.DataFrame(data_dict)
+
+    def debt_debug_output(self) -> pd.DataFrame:
+        """Create detailed DataFrame of market clearing for debugging."""
+        data_dict = {
+            # Bank time series
+            "Bank equity": self.banks.ts.get_aggregate("equity"),
+            "Bank total outstanding loans": self.banks.ts.get_aggregate("total_outstanding_loans"),
+            "Bank new loans fraction firms": self.banks.ts.get_aggregate("new_loans_fraction_firms"),
+            "Bank new loans fraction households consumption": self.banks.ts.get_aggregate("new_loans_fraction_hh_cons"),
+            "Bank new loans fraction mortgages": self.banks.ts.get_aggregate("new_loans_fraction_mortgages"),
+            # Households time series
+            "Debt": self.households.ts.get_aggregate("debt"),
+            "mortgage debt": self.households.ts.get_aggregate("mortgage_debt"),
+            "consumption loan debt": self.households.ts.get_aggregate("consumption_loan_debt"),
+            "Target mortgages": self.households.ts.get_aggregate("target_mortgage"),
+            "Received mortgages": self.households.ts.get_aggregate("received_mortgages"),
+            "Target consumption loans": self.households.ts.get_aggregate("target_consumption_loans"),
+            "Received consumption loans": self.households.ts.get_aggregate("received_consumption_loans"),
+        }
+
+        def add_credit_market_diagnostics(prefix: str, suffix: str, restriction_names: tuple) -> None:
+            cm_ts = self.credit_market.ts
+            data_dict[f"{prefix} demand"] = cm_ts.get_aggregate(f"total_demand_{suffix}")
+            data_dict[f"{prefix} effective demand"] = cm_ts.get_aggregate(f"total_effective_demand_{suffix}")
+            data_dict[f"{prefix} available supply"] = cm_ts.get_aggregate(f"total_available_supply_{suffix}")
+            data_dict[f"{prefix} unmet borrower restrictions"] = cm_ts.get_aggregate(
+                f"unmet_demand_borrower_restrictions_{suffix}"
+            )
+            data_dict[f"{prefix} unmet lender supply"] = cm_ts.get_aggregate(f"unmet_demand_lender_supply_{suffix}")
+            data_dict[f"{prefix} supply constrained"] = cm_ts.get_aggregate(f"supply_constrained_{suffix}")
+            for restriction_name in restriction_names:
+                data_dict[f"{prefix} unmet {restriction_name.replace('_', '-')}"] = cm_ts.get_aggregate(
+                    f"unmet_demand_{restriction_name}_{suffix}"
+                )
+
+        add_credit_market_diagnostics(
+            "CM firms short term",
+            "firms_short_term",
+            ("debt_to_equity", "return_on_equity", "return_on_assets"),
+        )
+        add_credit_market_diagnostics(
+            "CM firms long term",
+            "firms_long_term",
+            ("debt_to_equity", "return_on_equity", "return_on_assets"),
+        )
+        add_credit_market_diagnostics(
+            "CM households consumption",
+            "households_consumption",
+            ("loan_to_income",),
+        )
+        add_credit_market_diagnostics(
+            "CM mortgages",
+            "mortgages",
+            ("loan_to_income", "loan_to_value"),
+        )
+
+        cm_ts = self.credit_market.ts
+        data_dict["CM NPL firm loans"] = cm_ts.get_aggregate("npl_rate_firm_loans")
+        data_dict["CM NPL households consumption"] = cm_ts.get_aggregate("npl_rate_households_consumption")
+        data_dict["CM NPL mortgages"] = cm_ts.get_aggregate("npl_rate_mortgages")
+        data_dict["CM effective supply fraction firms"] = cm_ts.get_aggregate("effective_supply_fraction_firms")
+        data_dict["CM effective supply fraction households consumption"] = cm_ts.get_aggregate(
+            "effective_supply_fraction_households_consumption"
+        )
+        data_dict["CM effective supply fraction mortgages"] = cm_ts.get_aggregate("effective_supply_fraction_mortgages")
+        data_dict["CM total capital adequacy headroom"] = cm_ts.get_aggregate("total_max_capital_adequacy_headroom")
 
         return pd.DataFrame(data_dict)
 

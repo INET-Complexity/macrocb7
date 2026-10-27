@@ -165,6 +165,12 @@ class HousingMarket:
             "Corresponding Owner Household ID",
         ]:
             property_data[column] = property_data[column].fillna(-1).astype(int)
+        property_data["retrofitted"] = cls._initial_retrofitted_flags(
+            n_houses=len(property_data),
+            proportion=housing_market_configuration.initial_retrofitted_proportion,
+        )
+        # -1 = retrofitted before the simulation; large sentinel = not yet retrofitted.
+        property_data["retrofitted_at"] = np.where(property_data["retrofitted"], -1, np.iinfo(np.int32).max)
 
         ts = create_housing_market_timeseries(
             data=property_data,
@@ -253,6 +259,18 @@ class HousingMarket:
             "Corresponding Owner Household ID",
         ]:
             states[column] = states[column].fillna(-1).astype(int)
+        if "retrofitted" not in states.columns:
+            initial_proportion = float(config.get("initial_retrofitted_proportion", 0.0))
+            states["retrofitted"] = cls._initial_retrofitted_flags(
+                n_houses=len(states),
+                proportion=initial_proportion,
+            )
+        else:
+            states["retrofitted"] = states["retrofitted"].astype(bool)
+        if "retrofitted_at" not in states.columns:
+            states["retrofitted_at"] = np.where(states["retrofitted"], -1, np.iinfo(np.int32).max)
+        else:
+            states["retrofitted_at"] = states["retrofitted_at"].fillna(np.iinfo(np.int32).max).astype(int)
 
         # Create the corresponding time series object
         ts = create_housing_market_timeseries(
@@ -271,8 +289,27 @@ class HousingMarket:
             scale,
             functions,
             ts,
-            states,
+            {"properties": states, "current_sales": pd.DataFrame()},
         )
+
+    @staticmethod
+    def _initial_retrofitted_flags(n_houses: int, proportion: float) -> np.ndarray:
+        """Draw a boolean retrofit flag for each house at initialisation."""
+        if n_houses <= 0:
+            return np.zeros(0, dtype=bool)
+
+        proportion = float(np.clip(proportion, 0.0, 1.0))
+        n_retrofitted = int(round(proportion * n_houses))
+        flags = np.zeros(n_houses, dtype=bool)
+        if n_retrofitted <= 0:
+            return flags
+        if n_retrofitted >= n_houses:
+            flags[:] = True
+            return flags
+
+        selected = np.random.choice(n_houses, size=n_retrofitted, replace=False)
+        flags[selected] = True
+        return flags
 
     def update_property_value(self) -> None:
         """Update the values of all properties in the market.
