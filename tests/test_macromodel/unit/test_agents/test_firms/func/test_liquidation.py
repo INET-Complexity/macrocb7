@@ -2,6 +2,7 @@ import numpy as np
 
 from macromodel.agents.firms.func.liquidation import (
     creditor_losses,
+    inventory_recovery,
     liquidate_capital,
     restructuring_fractions,
     sector_demand_consistently_falling,
@@ -40,6 +41,12 @@ def test_positive_deposits_reduce_the_loan_loss():
 
     assert unpaid_overdraft == 0.0
     assert np.allclose(unpaid_loans, [11.25, 3.75])
+
+
+def test_inventory_recovery_is_eighty_percent_of_market_value():
+    assert inventory_recovery(100.0) == 80.0
+    assert inventory_recovery(0.0) == 0.0
+    assert inventory_recovery(-10.0) == 0.0
 
 
 def test_no_cash_writes_off_the_whole_claim():
