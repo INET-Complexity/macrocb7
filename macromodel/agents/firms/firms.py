@@ -10,6 +10,7 @@ from macromodel.agents.agent import Agent
 from macromodel.agents.firms.firm_ts import FirmTimeSeries
 from macromodel.agents.firms.func.liquidation import (
     creditor_losses,
+    inventory_recovery,
     liquidate_capital,
     restructuring_fractions,
     sector_demand_consistently_falling,
@@ -32,10 +33,11 @@ class Firms(Agent):
     - Manages inventory and input stocks
     - Makes investment decisions
     - Handles financial decisions (borrowing, etc.)
-    - Is restructured if it becomes insolvent: debt is written off, creditors
-      are paid from any remaining deposits, 5 percent of workers are laid off,
-      and 30 percent of capital is liquidated only if sector demand has been
-      falling for two years. It keeps its identity and can operate
+    - Is restructured if it becomes insolvent: debt is written off, inventory
+      is removed, creditors receive 80 percent of its market value, 5 percent
+      of workers are laid off, and 30 percent of capital is liquidated only if
+      sector demand has been falling for two years. It keeps its identity and
+      can operate
 
     The firms operate in discrete time steps, with each period involving:
     1. Planning (production targets, input needs, hiring)
@@ -1849,18 +1851,21 @@ class Firms(Agent):
         """Restructure firms that fail the insolvency test.
 
         A firm with both negative equity and negative deposits has its loans
-        removed. Any positive deposits pay the house-bank overdraft first and
-        then loan creditors pro rata. The unpaid part is a bank loss, recorded
-        in ``liquidation_losses_by_bank``. Deposits and debt are then zero, and
-        equity is recomputed from the remaining assets.
+        removed and its inventory written off. Creditors are paid 80 percent of
+        the inventory's market value, the industry price times the real stock.
+        The goods are not transferred to other firms. That payment goes to the
+        house-bank overdraft first and then to loans pro rata. The unpaid part
+        is a bank loss, recorded in ``liquidation_losses_by_bank``. Deposits
+        and debt are then zero, and equity is recomputed from the remaining
+        assets.
 
         Every restructured firm lays off 5 percent of its workforce at the next
         labour-market clearing. Thirty percent of its productive capital is
         liquidated when demand for its industry has fallen in every one of the
         past eight quarters. Stable or growing demand leaves the capital stock
-        unchanged. Inventory and intermediate stocks stay. The firm is not
-        marked bankrupt, remains in its industry, and can hire, borrow, and
-        invest again. The labour market still keeps one employee.
+        unchanged. Intermediate stocks stay. The firm is not marked bankrupt,
+        remains in its industry, and can hire, borrow, and invest again. The
+        labour market still keeps one employee.
 
         Args:
             credit_market (CreditMarket): Credit market for loan processing
@@ -1883,6 +1888,7 @@ class Firms(Agent):
         bad_firm_loans = 0.0
         if np.any(flagged):
             deposits = self.ts.current("deposits")
+            inventory = self.ts.current("inventory")
             capital_stock = self.ts.current("capital_inputs_stock")
             demand_falling = sector_demand_consistently_falling(
                 demand_history=self.ts.historic("demand"),
@@ -1896,9 +1902,10 @@ class Firms(Agent):
                     credit_market.states["st_loans"][0][:, firm_id] + credit_market.states["lt_loans"][0][:, firm_id]
                 ).astype(float)
                 deposit = float(deposits[firm_id])
-                cash = max(deposit, 0.0)
                 overdraft = max(-deposit, 0.0)
                 industry = int(self.states["Industry"][firm_id])
+                market_value = float(inventory[firm_id]) * float(current_good_prices[industry])
+                inventory[firm_id] = 0.0
                 demand_falling_in_sector = 0 <= industry < demand_falling.shape[0] and bool(
                     demand_falling[industry]
                 )
@@ -1911,7 +1918,7 @@ class Firms(Agent):
                 deposits[firm_id] = 0.0
 
                 unpaid_overdraft, unpaid_loans = creditor_losses(
-                    cash=cash,
+                    cash=inventory_recovery(market_value),
                     overdraft=overdraft,
                     loan_principal_by_bank=loan_principal,
                 )
