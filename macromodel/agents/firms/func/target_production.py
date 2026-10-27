@@ -42,8 +42,8 @@ class TargetProductionSetter(ABC):
         capital_inputs_target_considers_intermediate_inputs (float): Weight of input constraints on capital inputs
         capital_inputs_target_considers_capital_inputs (float): Weight of capital constraints on capital inputs
         growth_rate (float): Proportional increase on previous production sought by growth-seeking firms
-        demand_tolerance (float): Maximum relative gap between realised demand and production
-            for a firm to seek growth
+        demand_tolerance (float): Minimum relative unmet demand, as a fraction of previous
+            production, required before a growth-seeking firm may raise production
     """
 
     def __init__(
@@ -76,8 +76,8 @@ class TargetProductionSetter(ABC):
             capital_inputs_target_considers_capital_inputs (float): Capital weight for capital
             growth_rate (float, optional): Growth sought by growth-seeking firms; unused by
                 other setters. Defaults to 0.0.
-            demand_tolerance (float, optional): Demand band for growth-seeking firms; unused by
-                other setters. Defaults to 0.0.
+            demand_tolerance (float, optional): Minimum unmet-demand ratio for growth-seeking
+                firms; unused by other setters. Defaults to 0.0.
         """
         self.growth_rate = growth_rate
         self.demand_tolerance = demand_tolerance
@@ -374,16 +374,21 @@ class DefaultTargetProductionSetter(TargetProductionSetter):
 
 
 class GrowthSeekingTargetProductionSetter(DefaultTargetProductionSetter):
-    """Target production setting in which firms seek growth when demand matches output.
+    """Target production setting in which firms raise output only to meet unmet demand.
 
-    Firms whose realised demand last period was within `demand_tolerance` of their
-    production target at least `(1 + growth_rate)` times last period's production.
-    All other firms use the default target. `growth_rate` and `demand_tolerance` are
-    set in the TargetProduction configuration.
+    A firm may raise production only when last period's realised demand exceeded
+    production by more than `demand_tolerance`. Those firms target at least
+    `(1 + growth_rate)` times last period's production. Every other firm keeps the
+    default target, capped at last period's production. `growth_rate` and
+    `demand_tolerance` are set in the TargetProduction configuration.
     """
 
     def compute_target_production(self, previous_demand: Optional[np.ndarray] = None, **kwargs) -> np.ndarray:
-        """Calculate target production, raising it for firms whose demand matched output.
+        """Calculate target production, raising it only when unmet demand is large.
+
+        Unmet demand is realised demand minus production. Production is allowed to
+        rise only when that gap is strictly larger than `demand_tolerance` times
+        previous production.
 
         Args:
             previous_demand (np.ndarray, optional): Previous period realised demand
@@ -397,11 +402,11 @@ class GrowthSeekingTargetProductionSetter(DefaultTargetProductionSetter):
             return target
 
         previous_production = kwargs["previous_production"]
-        demand_matches_output = np.abs(previous_demand - previous_production) <= (
+        unmet_demand_exceeds_tolerance = (previous_demand - previous_production) > (
             self.demand_tolerance * previous_production
         )
         return np.where(
-            demand_matches_output,
+            unmet_demand_exceeds_tolerance,
             np.maximum(target, (1 + self.growth_rate) * previous_production),
-            target,
+            np.minimum(target, previous_production),
         )
