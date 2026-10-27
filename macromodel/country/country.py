@@ -1702,6 +1702,42 @@ class Country:
 
         return pd.DataFrame(data_dict)
 
+    def housing_debug_output(self) -> pd.DataFrame:
+        """Create detailed DataFrame of housing-market stocks and flows for debugging."""
+        hm_ts = self.housing_market.ts
+        economy_ts = self.economy.ts
+        households_ts = self.households.ts
+
+        houses_rented = hm_ts.get_aggregate("total_number_of_houses_rented")
+        houses_owner_occupied = hm_ts.get_aggregate("total_number_of_houses_owner_occupied")
+        houses_unoccupied = hm_ts.get_aggregate("total_number_of_houses_unoccupied")
+        housing_stock = houses_rented + houses_owner_occupied + houses_unoccupied
+
+        data_dict = {
+            "HM houses bought": hm_ts.get_aggregate("total_number_of_bought_houses"),
+            "HM houses newly rented": hm_ts.get_aggregate("total_number_of_newly_rented_houses"),
+            "HM houses rented": houses_rented,
+            "HM houses owner-occupied": houses_owner_occupied,
+            "HM houses unoccupied": houses_unoccupied,
+            "HM housing vacancy rate": np.divide(
+                houses_unoccupied,
+                housing_stock,
+                out=np.full_like(houses_unoccupied, np.nan, dtype=float),
+                where=housing_stock != 0,
+            ),
+            "HM total property value": hm_ts.get_aggregate("property_values"),
+            "HPI Level": economy_ts.get_aggregate("hpi"),
+            "HPI inflation": economy_ts.get_aggregate("hpi_inflation"),
+            "HM total rent paid": economy_ts.get_aggregate("total_real_rent_paid"),
+            "HM total imputed rent": economy_ts.get_aggregate("total_imp_rent_paid"),
+            "HM total rental income": economy_ts.get_aggregate("total_real_rent_rec"),
+            "HM household main residence wealth": households_ts.get_aggregate("wealth_main_residence"),
+            "HM household other property wealth": households_ts.get_aggregate("wealth_other_properties"),
+            "HM target mortgages": households_ts.get_aggregate("target_mortgage"),
+            "HM received mortgages": households_ts.get_aggregate("received_mortgages"),
+        }
+        return pd.DataFrame(data_dict)
+        
     def production_debug_output(self) -> pd.DataFrame:
         """Create detailed DataFrame of firm production targets, constraints and outcomes for debugging."""
         firms_ts = self.firms.ts

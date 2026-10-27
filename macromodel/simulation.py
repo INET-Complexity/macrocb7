@@ -508,6 +508,10 @@ class Simulation:
         """Get detailed debt breakdown for a specific country."""
         return self.countries[country].debt_debug_output()
 
+    def get_country_housing_debug_output(self, country: str):
+        """Get detailed housing-market breakdown for a specific country."""
+        return self.countries[country].housing_debug_output()
+      
     def get_country_production_debug_output(self, country: str):
         """Get detailed production breakdown for a specific country."""
         return self.countries[country].production_debug_output()
@@ -515,7 +519,6 @@ class Simulation:
     def get_country_labour_debug_output(self, country: str):
         """Get detailed labour market breakdown for a specific country."""
         return self.countries[country].labour_debug_output()
-
 
 def check_compatibility(
     country_data_configuration: CountryDataConfiguration, country_sim_configuration: CountryConfiguration
