@@ -738,12 +738,12 @@ def test_firms_energy_transition_hook(datawrapper, tmp_path):
     industries = firms.industries
     assert "D" in industries, "Expected electricity sector 'D' to be present"
 
-    # Choose a few manufacturing industries if they exist; otherwise pick any non-D industry.
+    # Put a few manufacturing industries in the CSV; omitted industries keep multiplier 1.0.
     preferred = ["C25", "C26", "C27"]
     target_industries = [c for c in preferred if c in industries]
     if not target_industries:
         target_industries = [c for c in industries if c != "D"][:2]
-    assert target_industries, "Expected to find at least one target industry"
+    assert target_industries, "Expected to find at least one industry to put in the CSV"
 
     year = int(simulation.timestep.year)
     extra_factor = 1.5
@@ -769,9 +769,6 @@ def test_firms_energy_transition_hook(datawrapper, tmp_path):
     hook = create_firms_energy_transition_hook(
         country_code="FRA",
         csv_path=schedule_path,
-        target_industries_electricity=target_industries,
-        target_industries_oil=target_industries,
-        target_industries_gas=target_industries,
     )
     simulation.prehooks.append(hook)
 

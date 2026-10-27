@@ -91,6 +91,78 @@ def wide_energy(df):
     return ratio.reset_index()
 
 
+def household_energy_multipliers(
+    df: pd.DataFrame,
+    base_year: int = 2025,
+    target_year: int = 2050,
+    scenario: str = "Balanced Pathway",
+) -> dict[str, float]:
+    """Calculate household retrofit energy multipliers from CCC final demand.
+
+    The returned industry codes match the household retrofit energy hook:
+    ``D`` represents electricity and ``B05`` represents fossil fuel plus gas.
+    """
+    required_columns = {"year", "scenario", "variable", "value"}
+    missing_columns = required_columns - set(df.columns)
+    if missing_columns:
+        raise ValueError("Household energy multipliers: missing required columns: " f"{sorted(missing_columns)}")
+
+    energy = df.loc[
+        (df["scenario"] == scenario) & df["variable"].str.startswith("Energy: final demand"),
+        ["year", "variable", "value"],
+    ].copy()
+    energy["year"] = pd.to_numeric(energy["year"], errors="coerce")
+    energy["value"] = pd.to_numeric(energy["value"], errors="coerce")
+    energy = energy.dropna(subset=["year", "value"])
+    if (energy["value"] < 0).any():
+        raise ValueError("Household energy multipliers: demand values must be non-negative.")
+
+    energy["Energy"] = energy["variable"].replace(
+        {
+            r"^Energy: final demand electricity": "electricity",
+            r"^Energy: final demand gas abated": "gas",
+            r"^Energy: final demand gas unabated": "gas",
+            r"^Energy: final demand gas": "gas",
+            r"^Energy: final demand oil": "fossil fuel",
+            r"^Energy: final demand solid fuel": "fossil fuel",
+        },
+        regex=True,
+    )
+    energy = energy.loc[energy["Energy"].isin(["electricity", "gas", "fossil fuel"])]
+    demand = energy.groupby(["year", "Energy"], as_index=False)["value"].sum()
+    demand["Energy"] = demand["Energy"].replace({"gas": "fossil fuel + gas"})
+    demand = demand.groupby(["year", "Energy"], as_index=False)["value"].sum()
+
+    available_years = set(demand["year"].astype(int))
+    missing_years = {base_year, target_year} - available_years
+    if missing_years:
+        raise ValueError(
+            "Household energy multipliers: missing CCC final-demand year(s): "
+            f"{sorted(missing_years)} for scenario '{scenario}'."
+        )
+
+    demand_by_energy = demand.pivot(index="year", columns="Energy", values="value")
+    required_energies = {"electricity", "fossil fuel + gas"}
+    missing_energies = required_energies - set(demand_by_energy.columns)
+    if missing_energies:
+        raise ValueError(
+            "Household energy multipliers: missing CCC final-demand energy type(s): "
+            f"{sorted(missing_energies)} for scenario '{scenario}'."
+        )
+
+    multipliers = {}
+    for industry_code, energy_type in (("D", "electricity"), ("B05", "fossil fuel + gas")):
+        base_demand = float(demand_by_energy.loc[base_year, energy_type])
+        target_demand = float(demand_by_energy.loc[target_year, energy_type])
+        if not np.isfinite(base_demand) or not np.isfinite(target_demand):
+            raise ValueError(f"Household energy multipliers: non-finite demand for '{energy_type}'.")
+        if base_demand == 0:
+            raise ValueError(f"Household energy multipliers: 2025 demand for '{energy_type}' is zero.")
+        multipliers[industry_code] = target_demand / base_demand
+
+    return multipliers
+
+
 def wide_costs(df, cost_col="Cost: additional capital expenditure annualised (adjusted)"):
     costs = df.loc[
         (df["variable"] == cost_col) & (df["industry_code"] != "Other") & (df["scenario"] == "Balanced Pathway")
@@ -114,6 +186,7 @@ def process_ccc(
     sector_path="dev/data/raw_data/CCC/CCC_sector.csv",
     subsector_path="dev/data/raw_data/CCC/CCC_subsector.csv",
     residential_buildings_split=simple_hh_split,
+    engineered_removals_capex_split={"F": 0.42, "C28": 0.58},  # Default sectors matched with "Engineered removals"
 ):
     data = {}
 
@@ -127,7 +200,7 @@ def process_ccc(
             "Agriculture": "A01",
             "Aviation": "H51",
             "Electricity supply": "D",
-            "Engineered removals": "C31T33",
+            "Engineered removals": "C31T33",  # This is the 1-sector match; overwritten later with a 2-sector match
             "F-gases": "C20",
             # 'Fuel supply':'Other',              # Dissagregated
             # 'Industry':'Other',                 # Dissagregated
@@ -203,10 +276,12 @@ def process_ccc(
         )
 
     if firms_CAPEX:
-        # Extract costs for all firms sectors
-        sector_costs = wide_costs(ccc_sector.loc[ccc_sector["industry_code"] != "Residential buildings"]).pivot(
-            index=["year"], columns="industry_code", values="extra_capex_pounds"
-        )
+        # Hold "Engineered removals" out of the one-to-one map to allow for splitting the CAPEX between two sectors
+        removals_mask = ccc_sector["sector"] == "Engineered removals"
+        removals = ccc_sector.loc[removals_mask]
+        sector_costs = wide_costs(
+            ccc_sector.loc[~removals_mask & (ccc_sector["industry_code"] != "Residential buildings")]
+        ).pivot(index=["year"], columns="industry_code", values="extra_capex_pounds")
 
         # Map dissaggregated sectors to their subsector dataframes
         subsector_data = {"Industry": industry_subsector, "Fuel supply": fuel_subsector, "Land use": landuse_subsector}
@@ -224,6 +299,21 @@ def process_ccc(
                 sector_costs[col] = sector_costs[sector] * subsector_costs[col] / subsector_costs["Total"]
             sector_costs.drop(sector, axis=1, inplace=True)
 
+        # Split the CAPEX for "Engineered removals" between F and C28 after disaggregation.
+        if engineered_removals_capex_split:
+            removals_by_year = wide_costs(removals.assign(industry_code="Engineered removals")).set_index("year")[
+                "extra_capex_pounds"
+            ]
+            removals_by_year = removals_by_year.reindex(sector_costs.index).fillna(0)
+            for code, weight in engineered_removals_capex_split.items():
+                addition = removals_by_year * weight
+                if code in sector_costs.columns:  # sector_costs is a year-by-industry table
+                    # F already holds non-residential buildings, and C28 already holds the machinery share of Industry
+                    # "Engineered removals" has been kept aside and is now added to sectors F and C28
+                    sector_costs[code] = sector_costs[code].add(addition, fill_value=0)
+                else:
+                    sector_costs[code] = addition
+
         # Wide to long by industry codes
         CAPEX = sector_costs.reset_index().melt(
             id_vars="year", value_vars=sector_costs.columns, var_name="industry_code", value_name="extra_capex_pounds"
@@ -239,6 +329,7 @@ def process_ccc(
 
     if hh_energy:
         data["households_energy"] = wide_energy(households).drop("industry_code", axis=1)
+        data["households_energy_multipliers"] = household_energy_multipliers(households)
 
     if hh_CAPEX:
         households_split = (

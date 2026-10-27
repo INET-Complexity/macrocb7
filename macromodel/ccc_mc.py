@@ -17,6 +17,9 @@ from macromodel.utils import (
     custom_shallow_output,
     process_ccc,
 )
+from macromodel.utils.extract_domestic_production_destination import (
+    extract_domestic_production_destination,
+)
 from macromodel.utils.extract_industry_to_industry_sales import extract_industry_sales
 from macromodel.utils.prehooks import (
     create_firm_capex_shock_hook,
@@ -44,59 +47,13 @@ def ccc_hooks(
     hh_subsidy: bool,
     country_code: str = "GBR",
 ):
-    (firms_CAPEX, firms_energy, households_CAPEX, households_energy) = process_ccc(
+    firms_CAPEX, firms_energy, households_CAPEX, households_energy = process_ccc(
         sector_path=f"{ccc_data_path}/CCC_sector.csv",
         subsector_path=f"{ccc_data_path}/CCC_subsector.csv",
     )
 
     firms_CAPEX_hook = create_firm_capex_shock_hook(country_code, firms_CAPEX, firms_subsidy)
 
-
-target_industries = [
-    "A01",
-    "H51",
-    "D",
-    "C19",
-    "C23",
-    "C20",
-    "C10T12",
-    "C24",
-    "C13T15",
-    "C25",
-    "C26",
-    "C27",
-    "F",
-    "C28",
-    "C17",
-    "C29",
-    "C30",
-    "C16",
-    "A03",
-    "B05",
-    "B07",
-    "B09",
-    "C21",
-    "C22",
-    "C31T33",
-    "G",
-    "H50",
-    "H52",
-    "H53",
-    "I",
-    "J58T60",
-    "J61",
-    "J62",
-    "K",
-    "L",
-    "M",
-    "N",
-    "R_S",
-    "O",
-    "P",
-    "Q",
-    "H49",
-    "E",
-]
 
 _WORKER_DATA = None
 _WORKER_HOOKS = None
@@ -121,7 +78,7 @@ def ccc_hooks(
 
     data = process_ccc(
         firms_CAPEX=firms_CAPEX,
-        firms_energy=False,  # Use firms_energy_linear_transition_v1.csv directly
+        firms_energy=False,  # Use firms_energy_transition_updated.csv directly
         hh_CAPEX=hh_CAPEX,
         hh_energy=hh_energy,
         sector_path=f"{ccc_data_path}/CCC_sector.csv",
@@ -135,10 +92,7 @@ def ccc_hooks(
         hooks.append(
             create_firms_energy_transition_hook(
                 country_code,
-                csv_path=f"{ccc_data_path}/firms_energy_linear_transition_v1.csv",
-                target_industries_electricity=target_industries,
-                target_industries_oil=target_industries,
-                target_industries_gas=target_industries,
+                csv_path=f"{ccc_data_path}/firms_energy_transition_updated.csv",
             )
         )
 
@@ -146,7 +100,12 @@ def ccc_hooks(
         hooks.append(create_targeted_hh_inv_prehook(country_code, hh_subsidy, data["households_CAPEX"]))
 
     if hh_energy:
-        hooks.append(create_hh_consumption_weights_prehook(country_code, data["households_energy"]))
+        hooks.append(
+            create_hh_consumption_weights_prehook(
+                country_code,
+                data["households_energy_multipliers"],
+            )
+        )
 
     return hooks
 
@@ -221,12 +180,21 @@ def model_run_worker(seed):
         )
         data.append(df_global)  # add to list for combined df
 
-        # For each key industry level variable extract firm data
-        for var in ["real_amount_bought_as_capital_goods", "demand", "production", "nominal_amount_sold_in_lcu"]:
+        # For each key industry level variable extract firm data.
+        # is_insolvent is a 0/1 flag, so the industry mean is the insolvency rate.
+        industry_vars = {
+            "real_amount_bought_as_capital_goods": "sum",
+            "demand": "sum",
+            "production": "sum",
+            "nominal_amount_sold_in_lcu": "sum",
+            "is_insolvent": "mean",
+        }
+        for var, aggregation in industry_vars.items():
             # Extract data for each variable with multiindex (industry, variable)
-            df_var = extract_from_simulation(sim, "GBR", var)
+            df_var = extract_from_simulation(sim, "GBR", var, aggregation_method=aggregation)
+            output_name = "firm_insolvency_rate" if var == "is_insolvent" else var
             df_var.columns = pd.MultiIndex.from_tuples(
-                [(ind, var) for ind in df_var.columns],
+                [(ind, output_name) for ind in df_var.columns],
                 names=["var_level", "var_name"],
             )
             data.append(df_var)  # add to list for combined df
@@ -267,6 +235,16 @@ def model_run_worker(seed):
 
         except Exception as e:
             print(f"Warning: Could not extract C27 to D sales: {e}")
+
+        try:
+            df_dest = extract_domestic_production_destination(sim, "GBR")
+            df_dest.columns = pd.MultiIndex.from_tuples(
+                [(ind, f"dest_{channel}") for ind, channel in df_dest.columns],
+                names=["var_level", "var_name"],
+            )
+            data.append(df_dest)
+        except Exception as e:
+            print(f"Warning: Could not extract domestic B05/C19 production destination: {e}")
 
         # Combine all datasources into one df
         df = pd.concat(data, axis=1)

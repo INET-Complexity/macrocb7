@@ -1,5 +1,14 @@
+"""CCC household energy consumption-weight shock tied to retrofit status.
+
+Fixed industry multipliers are applied only to households linked to houses that
+were retrofitted in a *previous* timestep. Every eligible household receives the
+same multipliers.
+"""
+
+from __future__ import annotations
+
 import logging
-from typing import Callable, List
+from typing import Callable, Mapping
 
 import numpy as np
 import pandas as pd
@@ -9,29 +18,40 @@ from macromodel.simulation import Simulation
 
 def create_hh_consumption_weights_prehook(
     country_code: str,
-    yearly_CCC_data: pd.DataFrame,
-    energy_split: dict | None = None,
+    energy_multipliers: Mapping[str, float],
 ) -> Callable[[Simulation, int, int, int], None]:
+    """Create a prehook that updates energy consumption after retrofit.
 
+    Args:
+        country_code: Country in the simulation to apply the shock to.
+        energy_multipliers: Fixed industry-code → multiplier map applied to
+            eligible households. Values should be derived from CCC demand
+            ratios and represent multiplicative consumption factors.
+    """
     applied = [False]
 
-    if energy_split is None:
-        energy_split = {"electricity": "D", "fossil fuel + gas": "B05"}
+    multipliers = dict(energy_multipliers)
 
-    yearly_energy_updates = (
-        yearly_CCC_data.loc[:, ["year", *energy_split.keys()]]
-        .rename(columns=energy_split)
-        .drop_duplicates(subset="year")
-        .set_index("year")
-        .sort_index()
-    )
+    def _households_eligible_for_energy_change(properties: pd.DataFrame, t: int, n_households: int) -> np.ndarray:
+        """Households inhabiting houses retrofitted strictly before this timestep."""
+        if "retrofitted" not in properties.columns or "retrofitted_at" not in properties.columns:
+            return np.array([], dtype=int)
+
+        eligible_houses = properties.index[
+            properties["retrofitted"].astype(bool) & (properties["retrofitted_at"].to_numpy(dtype=int) < t)
+        ]
+        if len(eligible_houses) == 0:
+            return np.array([], dtype=int)
+
+        selected = properties.loc[eligible_houses]
+        inhabitants = selected["Corresponding Inhabitant Household ID"].to_numpy(dtype=int)
+        valid_inhabitants = (inhabitants >= 0) & (inhabitants < n_households)
+        return np.unique(inhabitants[valid_inhabitants])
 
     def hh_consumption_weights_prehook(simulation: Simulation, t: int, year: int, month: int) -> None:
-
-        # Check if the country exists in the simulation
         if country_code not in simulation.countries:
             logging.warning(
-                f"Household Targeted Investment Hook: Country '{country_code}' not found in simulation. "
+                f"Household Consumption Weights Hook: Country '{country_code}' not found in simulation. "
                 f"Available countries: {list(simulation.countries.keys())}"
             )
             return
@@ -39,32 +59,46 @@ def create_hh_consumption_weights_prehook(
         country = simulation.countries[country_code]
         households = country.households
         industries = country.firms.industries
+        n_industries = country.firms.n_industries
+        n_households = int(households.ts.n_households[0])
+        properties = country.housing_market.states["properties"]
 
-        for energy_code in yearly_energy_updates.columns:
-            if energy_code not in industries:
-                logging.warning(
-                    f"Household Consumption Weights Hook: Industry '{energy_code}' not found in country '{country_code}'. "
-                    f"Available industries: {industries}"
-                )
-                return
-
-        if t == 0:
-            households.initial_consumption_weights = households.consumption_weights.copy()
+        missing = [code for code in multipliers if code not in industries]
+        if missing:
+            logging.warning(
+                f"Household Consumption Weights Hook: Industries {sorted(missing)} not found in country '{country_code}'. "
+                f"Available industries: {industries}"
+            )
+            return
 
         if month not in [1, 4, 7, 10]:
             logging.warning(
-                f"Household Targeted Investment Hook: current month {month} not start of a quarter (months: 1,4,7,10)."
+                f"Household Consumption Weights Hook: current month {month} not start of a quarter (months: 1,4,7,10)."
             )
 
-        if (year not in yearly_energy_updates.index) | (month != 1):
-            return
+        # Keep a pristine industry-weight baseline; do not mutate the shared 1D weights in place
+        # for only a subset of households.
+        if not hasattr(households, "initial_consumption_weights"):
+            baseline = np.asarray(households.consumption_weights, dtype=float).copy()
+            if baseline.ndim == 2:
+                baseline = baseline[0]
+            households.initial_consumption_weights = baseline
+        else:
+            baseline = np.asarray(households.initial_consumption_weights, dtype=float).reshape(-1)
 
-        consumption_weights_updates = (
-            yearly_energy_updates.loc[year].reindex(industries, fill_value=1).to_numpy(dtype=float)
-        )
+        households.consumption_weights = baseline.copy()
 
-        households.consumption_weights = households.initial_consumption_weights * consumption_weights_updates
+        energy_factors = np.ones(n_industries, dtype=float)
+        for industry_code, factor in multipliers.items():
+            energy_factors[list(industries).index(industry_code)] = float(factor)
 
-        applied[0] = True
+        scale = np.ones((n_households, n_industries), dtype=float)
+        eligible_hh = _households_eligible_for_energy_change(properties, t=t, n_households=n_households)
+        if len(eligible_hh) > 0:
+            # Same fixed energy change for every eligible household.
+            scale[eligible_hh, :] = energy_factors
+            applied[0] = True
+
+        households.states["retrofit_energy_scale"] = scale
 
     return hh_consumption_weights_prehook
