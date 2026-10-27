@@ -1,11 +1,12 @@
 """Restructuring of an insolvent firm.
 
-The firm stays in its industry. Its loans are written off, and any positive
-deposits pay creditor claims before the unpaid part is recorded as a bank
-loss. Five percent of the workforce is laid off. Productive capital is
-liquidated only when demand for the firm's sector has fallen in every quarter
-of the past two years, in which case 30 percent of the capital stock is
-removed.
+The firm stays in its industry. Its loans are written off. Its inventory is
+removed, and creditors are paid 80 percent of that inventory's market value.
+The unpaid part of their claims is a bank loss.
+
+Five percent of the workforce is laid off. Productive capital is liquidated
+only when demand for the firm's sector has fallen in every quarter of the past two years,
+in which case 30 percent of the capital stock is removed.
 """
 
 import numpy as np
@@ -14,6 +15,7 @@ import numpy as np
 DEMAND_WINDOW_QUARTERS = 8  # The time period used to check for sector-specific market conditions
 LABOUR_RESTRUCTURING_FRACTION = 0.05  # The percentage of workforce laid off
 CAPITAL_LIQUIDATION_IF_DEMAND_FALLING = 0.30  # The percentage of liquidated capital assets in thin market conditions
+INVENTORY_RECOVERY_FRACTION = 0.80  # Share of inventory market value paid to creditors
 
 
 def sector_demand_consistently_falling(
@@ -63,6 +65,11 @@ def restructuring_fractions(demand_consistently_falling: bool) -> tuple[float, f
     return LABOUR_RESTRUCTURING_FRACTION, capital_fraction
 
 
+def inventory_recovery(market_value: float) -> float:
+    """Cash creditors receive for an inventory that is written off, not sold."""
+    return INVENTORY_RECOVERY_FRACTION * max(float(market_value), 0.0)
+
+
 def liquidate_capital(capital_stock: np.ndarray, firm_id: int, fraction: float) -> None:
     """Remove a fraction of the firm's productive capital.
     A fraction of 0 leaves the stock unchanged.
@@ -80,11 +87,12 @@ def creditor_losses(
     """Apply recovery cash to claims and return the unpaid amounts.
 
     The house-bank overdraft is paid first. Any cash left is split across
-    banks in proportion to the principal they are owed. Cash is the firm's
-    positive deposit balance. A negative deposit is an overdraft, not cash.
+    banks in proportion to the principal they are owed. For a restructured
+    firm, cash is 80 percent of the market value of the inventory written off.
+    A negative deposit is an overdraft, not cash.
 
     Args:
-        cash: Deposits available to creditors.
+        cash: Amount applied to creditor claims.
         overdraft: Amount the firm owes its house bank on a negative deposit.
         loan_principal_by_bank: Outstanding short-term plus long-term principal
             owed to each bank.
