@@ -228,7 +228,7 @@ class ICIOReader:
             aggregation = None
         agg_df = cls.aggregate_io(considered_countries, df, aggregation)
 
-        # Isolate-out imputed rents
+        # Isolate-out imputed rents - note this depends on Eurostat, check there if having issues
 
         avg_imputed_rent_fraction = sum(imputed_rent_fraction.values()) / len(imputed_rent_fraction)
 
@@ -236,8 +236,12 @@ class ICIOReader:
         for c in considered_countries:
             if c in imputed_rent_fraction.keys():
                 new_rent_fraction[c] = imputed_rent_fraction[c]
+            elif c.has_microdata:
+                # Countries with microdata but no direct rent data - use average as fallback
+                new_rent_fraction[c] = avg_imputed_rent_fraction
             else:
-                new_rent_fraction[c] = imputed_rent_fraction.get(proxy_country_dict[c], avg_imputed_rent_fraction)
+                # Countries without microdata - use proxy country's data if available
+                new_rent_fraction[c] = imputed_rent_fraction.get(proxy_country_dict.get(c), avg_imputed_rent_fraction)
 
         imputed_rents = {}
         for country_name in considered_countries:
@@ -906,7 +910,11 @@ class ICIOReader:
         """
         norm_investment_matrix = self.investment_matrices[country_name].copy()
         norm_investment_matrix /= norm_investment_matrix.sum(axis=0)
-        cap_inputs_matrix = (self.get_total_output(country_name) / capital_stock) / norm_investment_matrix
+        # Division-by-zero is expected when an industry has zero capital stock or an
+        # investment column is all-zero; the final `fillna(np.inf)` preserves these
+        # cells as +inf by design, so silence numpy's warning for just this block.
+        with np.errstate(divide="ignore", invalid="ignore"):
+            cap_inputs_matrix = (self.get_total_output(country_name) / capital_stock) / norm_investment_matrix
         return cap_inputs_matrix.xs(country_name, axis=0, level=0).xs(country_name, axis=1, level=0).fillna(np.inf)
 
     def get_capital_inputs_depreciation(

@@ -133,8 +133,22 @@ class SyntheticCentralGovernment(ABC):
             synthetic_banks (SyntheticBanks): Bank data container
             industry_data (dict[str, pd.DataFrame]): Industry-level economic data
         """
-        in_social_housing = synthetic_population.household_data["Tenure Status of the Main Residence"] == -1
-        total_social_housing_rent = synthetic_population.social_housing_rent * in_social_housing.sum()
+        # Use Tenure column if available, otherwise fall back to original column name
+        tenure_col = (
+            "Tenure"
+            if "Tenure" in synthetic_population.household_data.columns
+            else "Tenure Status of the Main Residence"
+        )
+        if tenure_col not in synthetic_population.household_data.columns:
+            in_social_housing = pd.Series(False, index=synthetic_population.household_data.index)
+        else:
+            in_social_housing = synthetic_population.household_data[tenure_col] == -1
+        # Sum actual per-household social rent paid, matching the runtime rule in
+        # households.py: ``Rent paid to Government = social_housing_rent.sum()`` where
+        # social_housing_rent is per-household (rate * benefit * Number of Adults).
+        # Using a scalar ``social_housing_rent * n_social`` here under-counts by the average
+        # Number of Adults in social housing and breaks the GDP output/income identity at t=0.
+        total_social_housing_rent = float(synthetic_population.household_data.loc[in_social_housing, "Rent Paid"].sum())
         firm_taxes_and_subsidies = float(synthetic_firms.firm_data["Taxes paid on Production"].sum())
         firm_corporate_taxes = float(synthetic_firms.firm_data["Corporate Taxes Paid"].sum())
         bank_corporate_taxes = float(synthetic_banks.bank_data["Corporate Taxes Paid"].sum())
@@ -160,8 +174,17 @@ class SyntheticCentralGovernment(ABC):
 
         employee_income_tax = tax_data.income_tax * (1 - tax_data.employee_social_insurance_tax) * total_employee_income
 
-        total_rent_paid = synthetic_population.household_data["Rent Paid"].sum()
-        rental_income_tax = tax_data.income_tax * total_rent_paid
+        # Match the runtime convention in ``country.py`` / ``central_government.compute_taxes``,
+        # which taxes only private rent (Tenure == 3). Social rent flows entirely to central
+        # government as ``total_rent_received`` and is not further taxed; including it here
+        # would double-count on the income side of GDP.
+        private_renters = (
+            synthetic_population.household_data[tenure_col] == 3
+            if tenure_col in synthetic_population.household_data.columns
+            else pd.Series(False, index=synthetic_population.household_data.index)
+        )
+        total_private_rent_paid = float(synthetic_population.household_data.loc[private_renters, "Rent Paid"].sum())
+        rental_income_tax = tax_data.income_tax * total_private_rent_paid
 
         financial_assets_income = synthetic_population.household_data["Income from Financial Assets"].sum()
         financial_income_tax = tax_data.income_tax * financial_assets_income

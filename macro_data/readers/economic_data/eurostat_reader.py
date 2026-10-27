@@ -36,6 +36,7 @@ Note:
 """
 
 import warnings
+from collections import defaultdict
 from datetime import date
 from pathlib import Path
 from typing import Optional
@@ -45,6 +46,12 @@ import pandas as pd
 
 from macro_data.configuration.countries import Country
 from macro_data.configuration.region import Region
+from macro_data.readers.socioeconomic_data.structural_mappings import (
+    EUROSTAT_CODE_GROUPS,
+    EUROSTAT_VARIABLE_MAP,
+    ISO3_TO_EUROSTAT_GEO,
+    select_latest_year,
+)
 from macro_data.readers.util.prune_util import DataFilterWarning, prune_index
 
 
@@ -112,6 +119,7 @@ class EuroStatReader:
         total_output: Optional[dict[str, float]] = None,
         proxy_country: str = "GBR",
     ):
+        self.path = Path(path)
         # Handle country codes
         self.c_map = pd.read_csv(country_code_path)
         # switch 2-digit code for Greece
@@ -125,14 +133,87 @@ class EuroStatReader:
         # For proxying
         self.proxy_country = proxy_country
         self.total_output = total_output
+        self._structural_gva_df: Optional[pd.DataFrame] = None
+        self._structural_capital_df: Optional[pd.DataFrame] = None
 
         # Load data files
         self.files_with_codes = self.get_files_with_codes()
         self.data = {}
         for key in self.files_with_codes.keys():
-            self.data[key] = pd.read_csv(path / (self.files_with_codes[key] + ".csv"))
+            self.data[key] = pd.read_csv(self.path / (self.files_with_codes[key] + ".csv"))
             if "geo" in self.data[key].columns:
                 self.data[key]["geo"] = self.country_code_switch(self.data[key]["geo"])
+
+    def load_structural_frames(self) -> tuple[pd.DataFrame, pd.DataFrame]:
+        if self._structural_gva_df is None or self._structural_capital_df is None:
+            structural_dir = self.path
+            self._structural_gva_df = pd.read_csv(structural_dir / "eurostat_gva_income_by_industry.csv")
+            self._structural_capital_df = pd.read_csv(structural_dir / "eurostat_capital_stock_by_industry.csv")
+            self._structural_gva_df["time"] = pd.to_numeric(self._structural_gva_df["time"], errors="coerce").astype(
+                "Int64"
+            )
+            self._structural_capital_df["time"] = pd.to_numeric(
+                self._structural_capital_df["time"], errors="coerce"
+            ).astype("Int64")
+        return self._structural_gva_df, self._structural_capital_df
+
+    def get_structural_country_rows(
+        self,
+        country: Country | Region,
+        requested_year: int,
+        output_country: Optional[str] = None,
+    ) -> tuple[list[dict[str, object]], dict[str, int]]:
+        if isinstance(country, Region):
+            country = country.parent_country
+
+        geo = ISO3_TO_EUROSTAT_GEO.get(country.value)
+        if geo is None:
+            raise ValueError(f"No Eurostat geo mapping for {country}.")
+
+        gva_df, capital_df = self.load_structural_frames()
+        gva_country = gva_df.loc[gva_df["geo"] == geo].copy()
+        capital_country = capital_df.loc[capital_df["geo"] == geo].copy()
+        if gva_country.empty:
+            raise ValueError(f"No Eurostat structural data found for {country}.")
+        if capital_country.empty:
+            raise ValueError(f"No Eurostat capital-stock data found for {country}.")
+
+        gva_year = select_latest_year(gva_country["time"], requested_year, f"Eurostat income for {country}")
+        capital_year = select_latest_year(
+            capital_country["time"], requested_year, f"Eurostat capital stock for {country}"
+        )
+
+        gva_country = gva_country.loc[gva_country["time"] == gva_year].copy()
+        capital_country = capital_country.loc[capital_country["time"] == capital_year].copy()
+
+        values_by_variable: dict[str, dict[str, float]] = defaultdict(dict)
+        for _, row in gva_country.iterrows():
+            variable = EUROSTAT_VARIABLE_MAP.get(str(row["na_item"]))
+            if variable is None:
+                continue
+            values_by_variable[variable][str(row["nace_r2"])] = float(row["value"])
+
+        for _, row in capital_country.iterrows():
+            values_by_variable["K"][str(row["nace_r2"])] = float(row["value"])
+
+        output_country = output_country or country.value
+        rows: list[dict[str, object]] = []
+        for variable, values_by_nace in values_by_variable.items():
+            for wiod_code, code_groups in EUROSTAT_CODE_GROUPS:
+                for group in code_groups:
+                    matched = [values_by_nace[code] for code in group if code in values_by_nace]
+                    if matched:
+                        rows.append(
+                            {
+                                "country": output_country,
+                                "code": wiod_code,
+                                "variable": variable,
+                                "Value": float(sum(matched)),
+                            }
+                        )
+                        break
+
+        return rows, {"CAP": gva_year, "COMP": gva_year, "K": capital_year, "VA": gva_year}
 
     @staticmethod
     def get_files_with_codes() -> dict[str, str]:
@@ -491,8 +572,28 @@ class EuroStatReader:
         if isinstance(country, Region):
             ratio = country.va_ratio
             country = country.parent_country
+
+        # Convert Country enum to string if needed
+        if isinstance(country, Country):
+            country = country.value  # Get the 3-letter code
+        if isinstance(proxy_country, Country):
+            proxy_country = proxy_country.value
+
         df = self.data["financial_balance_sheets"]
-        country_name_short = self.c_map.loc[self.c_map["Alpha-3 code"] == country, "Alpha-2 code"].values[0]
+        # Check if country is in the mapping, if not use proxy
+        country_mapping = self.c_map.loc[self.c_map["Alpha-3 code"] == country, "Alpha-2 code"]
+        if len(country_mapping) == 0:
+            # Country not in mapping (e.g., GBR), use proxy country
+            if proxy_country in self.total_output:
+                return (
+                    self.total_output[country]
+                    / self.total_output[proxy_country]
+                    * self.get_total_bank_equity(proxy_country, year)
+                )
+            else:
+                return self.get_total_bank_equity(proxy_country, year) * ratio
+
+        country_name_short = country_mapping.values[0]
         df = df.loc[
             df[r"unit,co_nco,sector,finpos,na_item,geo\time"] == "MIO_NAC,NCO,S122_S123,ASS,F5," + country_name_short
         ]

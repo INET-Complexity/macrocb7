@@ -12,6 +12,7 @@ import numpy as np
 from macromodel.simulation import Simulation
 
 
+# TODO: remove - unneccesssary if t is include as argument to prehooks
 def _quarters_since(start_year: int, start_month: int, year: int, month: int) -> int:
     """Quarters elapsed from (start_year, start_month) to (year, month)."""
     return (year - start_year) * 4 + (month - 1) // 3 - (start_month - 1) // 3
@@ -26,7 +27,7 @@ def create_cons_weights_shock_hook(
     target_year: int,
     target_month: int,
     spread_quarters: int | None = None,
-) -> Callable[[Simulation, int, int], None]:
+) -> Callable[[Simulation, int, int, int], None]:
     """Create a pre-hook that applies a shock to consumption weights by industry.
 
     If spread_quarters is None, the full shock is applied at (target_year, target_month).
@@ -42,7 +43,7 @@ def create_cons_weights_shock_hook(
     applied = [False]
     baseline: dict[str, np.ndarray] = {}
 
-    def cons_weights_shock_hook(simulation: Simulation, year: int, month: int) -> None:
+    def cons_weights_shock_hook(simulation: Simulation, t: int, year: int, month: int) -> None:
         if spread_quarters is None:
             if applied[0] or year != target_year or month != target_month:
                 return
@@ -84,6 +85,7 @@ def create_cons_weights_shock_hook(
                 _apply_shock(weights, up_indices, down_indices, 1.0 + up_magnitude, 1.0 - down_magnitude)
             else:
                 q = _quarters_since(target_year, target_month, year, month)
+                # TODO: change q=t
                 if q < 0 or q >= spread_quarters:
                     continue
                 progress = (q + 1) / spread_quarters

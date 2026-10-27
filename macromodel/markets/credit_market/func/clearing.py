@@ -260,19 +260,25 @@ class DefaultCreditMarketClearer(CreditMarketClearer):
                 - banks.ts.current("total_outstanding_loans")
                 - new_credit_by_bank,
             )
-            max_supply_based_on_preferences_firms = banks.ts.initial("new_loans_fraction_firms") * np.exp(
-                -self.credit_supply_temperature * current_npl_firm_loans
+            max_supply_based_on_preferences_firms = (
+                max_car
+                * banks.ts.initial("new_loans_fraction_firms")
+                * np.exp(-self.credit_supply_temperature * current_npl_firm_loans)
             )
-            max_supply_based_on_preferences_hh_cons = banks.ts.initial("new_loans_fraction_hh_cons") * np.exp(
-                -self.credit_supply_temperature * current_npl_hh_cons_loans
+            max_supply_based_on_preferences_hh_cons = (
+                max_car
+                * banks.ts.initial("new_loans_fraction_hh_cons")
+                * np.exp(-self.credit_supply_temperature * current_npl_hh_cons_loans)
             )
-            max_supply_based_on_preferences_mortgages = banks.ts.initial("new_loans_fraction_mortgages") * np.exp(
-                -self.credit_supply_temperature * current_npl_mortgages
+            max_supply_based_on_preferences_mortgages = (
+                max_car
+                * banks.ts.initial("new_loans_fraction_mortgages")
+                * np.exp(-self.credit_supply_temperature * current_npl_mortgages)
             )
             current_sum = (
-                max_supply_based_on_preferences_firms * max_car
-                + max_supply_based_on_preferences_hh_cons * max_car
-                + max_supply_based_on_preferences_mortgages * max_car
+                max_supply_based_on_preferences_firms
+                + max_supply_based_on_preferences_hh_cons
+                + max_supply_based_on_preferences_mortgages
             )
             scale = np.divide(
                 max_car,
@@ -991,27 +997,35 @@ class WaterBucketCreditMarketClearer(CreditMarketClearer):
         new_credit_by_firm = np.zeros(firms.ts.current("n_firms"))
         new_credit_by_household = np.zeros(households.ts.current("n_households"))
 
+        # Capital adequacy headroom available for new lending
+        max_car = np.maximum(
+            0.0,
+            banks.ts.current("equity") / banks.parameters.capital_adequacy_ratio
+            - banks.ts.current("total_outstanding_loans")
+            - new_credit_by_bank,
+        )
+
         # Banks may update their preferences for different types of loans, impacting their supply
         if self.consider_loan_type_fractions:
-            max_car = np.maximum(
-                0.0,
-                banks.ts.current("equity") / banks.parameters.capital_adequacy_ratio
-                - banks.ts.current("total_outstanding_loans")
-                - new_credit_by_bank,
+            max_supply_based_on_preferences_firms = (
+                max_car
+                * banks.ts.initial("new_loans_fraction_firms")
+                * np.exp(-self.credit_supply_temperature * current_npl_firm_loans)
             )
-            max_supply_based_on_preferences_firms = banks.ts.initial("new_loans_fraction_firms") * np.exp(
-                -self.credit_supply_temperature * current_npl_firm_loans
+            max_supply_based_on_preferences_hh_cons = (
+                max_car
+                * banks.ts.initial("new_loans_fraction_hh_cons")
+                * np.exp(-self.credit_supply_temperature * current_npl_hh_cons_loans)
             )
-            max_supply_based_on_preferences_hh_cons = banks.ts.initial("new_loans_fraction_hh_cons") * np.exp(
-                -self.credit_supply_temperature * current_npl_hh_cons_loans
-            )
-            max_supply_based_on_preferences_mortgages = banks.ts.initial("new_loans_fraction_mortgages") * np.exp(
-                -self.credit_supply_temperature * current_npl_mortgages
+            max_supply_based_on_preferences_mortgages = (
+                max_car
+                * banks.ts.initial("new_loans_fraction_mortgages")
+                * np.exp(-self.credit_supply_temperature * current_npl_mortgages)
             )
             current_sum = (
-                max_supply_based_on_preferences_firms * max_car
-                + max_supply_based_on_preferences_hh_cons * max_car
-                + max_supply_based_on_preferences_mortgages * max_car
+                max_supply_based_on_preferences_firms
+                + max_supply_based_on_preferences_hh_cons
+                + max_supply_based_on_preferences_mortgages
             )
             scale = np.divide(
                 max_car,
@@ -1028,7 +1042,7 @@ class WaterBucketCreditMarketClearer(CreditMarketClearer):
             max_supply_based_on_preferences_mortgages = np.full(banks.ts.current("n_banks"), np.inf)
 
         # Firm loans
-        new_st_loans = self.clear_loans(
+        new_st_loans, st_info = self.clear_loans(
             banks=banks,
             firms=firms,
             households=households,
@@ -1040,7 +1054,7 @@ class WaterBucketCreditMarketClearer(CreditMarketClearer):
         )
         new_credit_by_firm += new_st_loans[0].sum(axis=0)
         new_credit_by_bank += new_st_loans[0].sum(axis=1)
-        new_lt_loans = self.clear_loans(
+        new_lt_loans, lt_info = self.clear_loans(
             banks=banks,
             firms=firms,
             households=households,
@@ -1053,7 +1067,7 @@ class WaterBucketCreditMarketClearer(CreditMarketClearer):
         new_credit_by_bank += new_lt_loans[0].sum(axis=1)
 
         # Household loans
-        new_cons_loans = self.clear_loans(
+        new_cons_loans, cons_info = self.clear_loans(
             banks=banks,
             firms=firms,
             households=households,
@@ -1065,7 +1079,7 @@ class WaterBucketCreditMarketClearer(CreditMarketClearer):
         )
         new_credit_by_household += new_cons_loans[0].sum(axis=0)
         new_credit_by_bank += new_cons_loans[0].sum(axis=1)
-        new_mort_loans = self.clear_loans(
+        new_mort_loans, mort_info = self.clear_loans(
             banks=banks,
             firms=firms,
             households=households,
@@ -1075,6 +1089,33 @@ class WaterBucketCreditMarketClearer(CreditMarketClearer):
             new_credit_by_household=new_credit_by_household,
             max_supply_based_on_preferences=max_supply_based_on_preferences_mortgages,
         )
+
+        max_car_sum = float(np.sum(max_car))
+        self._last_diagnostics = {
+            "firms_short_term": st_info,
+            "firms_long_term": lt_info,
+            "households_consumption": cons_info,
+            "mortgages": mort_info,
+            "npl_rate_firm_loans": current_npl_firm_loans,
+            "npl_rate_households_consumption": current_npl_hh_cons_loans,
+            "npl_rate_mortgages": current_npl_mortgages,
+            "effective_supply_fraction_firms": (
+                float(max_supply_based_on_preferences_firms.sum() / max_car_sum)
+                if self.consider_loan_type_fractions and max_car_sum > 0
+                else np.nan
+            ),
+            "effective_supply_fraction_households_consumption": (
+                float(max_supply_based_on_preferences_hh_cons.sum() / max_car_sum)
+                if self.consider_loan_type_fractions and max_car_sum > 0
+                else np.nan
+            ),
+            "effective_supply_fraction_mortgages": (
+                float(max_supply_based_on_preferences_mortgages.sum() / max_car_sum)
+                if self.consider_loan_type_fractions and max_car_sum > 0
+                else np.nan
+            ),
+            "total_max_capital_adequacy_headroom": max_car_sum,
+        }
 
         return (
             new_st_loans,
@@ -1093,7 +1134,7 @@ class WaterBucketCreditMarketClearer(CreditMarketClearer):
         new_credit_by_firm: np.ndarray,
         new_credit_by_household: np.ndarray,
         max_supply_based_on_preferences: np.ndarray,
-    ) -> np.ndarray:
+    ) -> Tuple[np.ndarray, dict]:
         """Clear the market for a specific loan type using the water bucket algorithm.
 
         This method implements the core water bucket algorithm for credit allocation:
@@ -1113,10 +1154,12 @@ class WaterBucketCreditMarketClearer(CreditMarketClearer):
             max_supply_based_on_preferences (np.ndarray): Maximum supply based on bank preferences
 
         Returns:
-            np.ndarray: Array of shape [3, n_banks, n_borrowers] containing:
-                - Index 0: Principal amount
-                - Index 1: Interest rate
-                - Index 2: Monthly payment
+            Tuple[np.ndarray, dict]: Tuple of:
+                - Array of shape [3, n_banks, n_borrowers] containing:
+                    - Index 0: Principal amount
+                    - Index 1: Interest rate
+                    - Index 2: Monthly payment
+                - Diagnostic info dict for the clearing
         """
         # Get bank interest rates
         if loan_type == LoanTypes.FIRM_SHORT_TERM_LOAN:
@@ -1180,6 +1223,11 @@ class WaterBucketCreditMarketClearer(CreditMarketClearer):
                 np.minimum(debt_to_equity_restrictions, return_on_equity_restrictions),
                 return_on_assets_restrictions,
             )
+            restriction_dict = {
+                "debt_to_equity": debt_to_equity_restrictions,
+                "return_on_equity": return_on_equity_restrictions,
+                "return_on_assets": return_on_assets_restrictions,
+            }
         elif loan_type == LoanTypes.HOUSEHOLD_CONSUMPTION_LOAN:
             loan_to_income_restrictions = (
                 banks.parameters.household_consumption_loans_loan_to_income_ratio
@@ -1188,10 +1236,11 @@ class WaterBucketCreditMarketClearer(CreditMarketClearer):
                     households.ts.prev("income")[agents_with_demand]
                     + households.ts.current("income")[agents_with_demand]
                 )
-                - households.ts.current("debt")[agents_with_demand]
+                - households.ts.current("consumption_loan_debt")[agents_with_demand]
                 - new_credit_by_household[agents_with_demand]
             )
             credit_restrictions = loan_to_income_restrictions
+            restriction_dict = {"loan_to_income": loan_to_income_restrictions}
         elif loan_type == LoanTypes.MORTGAGE:
             loan_to_income_restrictions = (
                 banks.parameters.mortgage_loan_to_income_ratio
@@ -1210,6 +1259,10 @@ class WaterBucketCreditMarketClearer(CreditMarketClearer):
             )
 
             credit_restrictions = np.minimum(loan_to_income_restrictions, loan_to_value_restrictions)
+            restriction_dict = {
+                "loan_to_income": loan_to_income_restrictions,
+                "loan_to_value": loan_to_value_restrictions,
+            }
         else:
             raise ValueError("Unknown loan type", loan_type)
         capacities = np.maximum(
@@ -1217,11 +1270,19 @@ class WaterBucketCreditMarketClearer(CreditMarketClearer):
             np.minimum(target_credit[agents_with_demand], credit_restrictions),
         )
         capacities_sum = capacities.sum()
-        if capacities_sum == 0.0:
-            return new_loans
-        capacities_weights = capacities / capacities_sum
 
-        # Determine total supply and priorities
+        target_agents = target_credit[agents_with_demand]
+        unmet_by_restriction = {name: 0.0 for name in restriction_dict}
+        if agents_with_demand.size > 0:
+            unmet_per_agent = np.maximum(0.0, target_agents - capacities)
+            if unmet_per_agent.sum() > 0.0:
+                restriction_stack = np.stack(list(restriction_dict.values()), axis=0)
+                binding_idx = np.argmin(restriction_stack, axis=0)
+                for idx, name in enumerate(restriction_dict.keys()):
+                    mask = (binding_idx == idx) & (unmet_per_agent > 0.0)
+                    unmet_by_restriction[name] = float(unmet_per_agent[mask].sum())
+
+        # Determine total supply
         supply = np.maximum(
             0.0,
             np.minimum(
@@ -1232,8 +1293,39 @@ class WaterBucketCreditMarketClearer(CreditMarketClearer):
             ),
         )
         supply_sum = supply.sum()
+
+        total_demand = float(np.sum(target_credit[agents_with_demand])) if agents_with_demand.size else 0.0
+        total_effective_demand = float(capacities_sum)
+        total_available_supply = float(supply_sum)
+
+        if capacities_sum == 0.0:
+            info = {
+                "demand": total_demand,
+                "effective_demand": total_effective_demand,
+                "available_supply": total_available_supply,
+                "granted": 0.0,
+                "unmet_demand_borrower_restrictions": max(0.0, total_demand),
+                "unmet_demand_lender_supply": 0.0,
+                "supply_constrained": 0,
+                "unmet_by_restriction": unmet_by_restriction,
+            }
+            return new_loans, info
+
+        capacities_weights = capacities / capacities_sum
+
         if supply_sum == 0.0:
-            return new_loans
+            info = {
+                "demand": total_demand,
+                "effective_demand": total_effective_demand,
+                "available_supply": total_available_supply,
+                "granted": 0.0,
+                "unmet_demand_borrower_restrictions": max(0.0, total_demand - total_effective_demand),
+                "unmet_demand_lender_supply": max(0.0, total_effective_demand),
+                "supply_constrained": 1,
+                "unmet_by_restriction": unmet_by_restriction,
+            }
+            return new_loans, info
+
         supply_weights = supply / supply_sum
         if self.creditor_selection_is_deterministic:
             creditor_priorities = self.get_creditor_priorities_deterministic(
@@ -1272,7 +1364,18 @@ class WaterBucketCreditMarketClearer(CreditMarketClearer):
         new_loans[1, :, agents_with_demand] = banks_ir[:, np.newaxis] * new_loans[0, :, agents_with_demand]
         new_loans[2, :, agents_with_demand] = 1.0 / loan_maturity * new_loans[0, :, agents_with_demand]
 
-        return new_loans
+        total_granted = float(np.sum(new_loans[0]))
+        info = {
+            "demand": total_demand,
+            "effective_demand": total_effective_demand,
+            "available_supply": total_available_supply,
+            "granted": total_granted,
+            "unmet_demand_borrower_restrictions": max(0.0, total_demand - total_effective_demand),
+            "unmet_demand_lender_supply": max(0.0, total_effective_demand - total_granted),
+            "supply_constrained": 1 if total_available_supply < total_effective_demand else 0,
+            "unmet_by_restriction": unmet_by_restriction,
+        }
+        return new_loans, info
 
     @staticmethod
     @njit(cache=True)

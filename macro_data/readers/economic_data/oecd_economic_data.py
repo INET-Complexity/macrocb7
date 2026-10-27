@@ -1031,11 +1031,11 @@ class OECDEconData:
                          corresponding consumption values
         """
         data = self.data["consumption_by_income_quintiles"]
-        if country != "FRA":
+        matched = data.loc[data["country_year"].str.contains(country)]
+        if matched.empty:
             logging.warning("Overwriting Consumption Weights by Income with French Data")
-        country = "FRA"
-        data = data.loc[data["country_year"].str.contains(country)]
-        data = data.set_index("industry")[["Q1", "Q2", "Q3", "Q4", "Q5"]]
+            matched = data.loc[data["country_year"].str.contains("FRA")]
+        data = matched.set_index("industry")[["Q1", "Q2", "Q3", "Q4", "Q5"]]
         data /= data.sum(axis=0)
         data.index = pd.Index(range(len(data)), name="Industry")
         return data
