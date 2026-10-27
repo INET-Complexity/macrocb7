@@ -228,6 +228,10 @@ class Firms(Agent):
         Returns:
             Firms: Initialized Firms instance
         """
+        # Planner arrays must match the synthetic firm count. Config n_firms is inferred
+        # from capital_inputs_delay (industry-length), which is wrong for multi-firm data.
+        n_firms = len(synthetic_firms.firm_data)
+        configuration.functions.productivity_investment_planner.parameters["n_firms"] = n_firms
         functions = functions_from_model(model=configuration.functions, loc="macromodel.agents.firms")
 
         intermediate_inputs_productivity_matrix = synthetic_firms.intermediate_inputs_productivity_matrix
@@ -299,7 +303,6 @@ class Firms(Agent):
         states["tfp_multiplier"] = np.ones(data.shape[0])
 
         # Initialize technical coefficient multipliers and cumulative improvements
-        n_firms = data.shape[0]
         n_industries = len(synthetic_firms.industries)
 
         # Multipliers start at 1.0 (no improvement initially)
@@ -2197,11 +2200,14 @@ class Firms(Agent):
         tfp_growth = self.compute_tfp_growth(current_good_prices)
         self.states["tfp_multiplier"] *= 1 + tfp_growth
 
-    def update_technical_coefficients(self) -> None:
+    def update_technical_coefficients(self, current_good_prices: np.ndarray) -> None:
         """Update technical coefficient multipliers based on computed growth rates.
 
         Computes technical coefficient growth and updates the intermediate and capital
         tech multiplier state variables based on technical investment.
+
+        Args:
+            current_good_prices (np.ndarray): Industry-level average prices [n_industries]
         """
         if "technical_coefficients_growth" not in self.functions:
             return  # No technical growth configured
@@ -2229,7 +2235,7 @@ class Firms(Agent):
             firm_industries=self.states["Industry"],
             technical_investment=technical_investment,
             production=self.ts.current("production"),
-            prices=self.ts.current("price"),  # Use current firm prices as proxy for industry prices
+            prices=current_good_prices,
         )
 
         # Update capital coefficient multipliers
@@ -2242,7 +2248,7 @@ class Firms(Agent):
             firm_industries=self.states["Industry"],
             technical_investment=technical_investment,
             production=self.ts.current("production"),
-            prices=self.ts.current("price"),  # Use current firm prices as proxy for industry prices
+            prices=current_good_prices,
         )
 
         # Apply growth to multipliers

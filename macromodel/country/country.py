@@ -628,7 +628,7 @@ class Country:
         if not self.assume_zero_growth:
             self.firms.update_tfp(current_good_prices=self.economy.ts.current("good_prices"))
             # Update technical coefficient multipliers
-            self.firms.update_technical_coefficients()
+            self.firms.update_technical_coefficients(current_good_prices=self.economy.ts.current("good_prices"))
 
         # Firm production
         if self.assume_zero_growth:
