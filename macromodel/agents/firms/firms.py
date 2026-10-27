@@ -2141,12 +2141,6 @@ class Firms(Agent):
         Args:
             current_good_prices (np.ndarray): Price of each good (one per industry)
         """
-        # Calculate actual productivity investment (net above replacement)
-        executed_investment = self.compute_productivity_investment(current_good_prices)
-
-        Args:
-            current_good_prices (np.ndarray): Price of each good (one per industry)
-        """
         executed_investment = self.compute_productivity_investment(current_good_prices)
         self.ts.executed_productivity_investment.append(executed_investment)
 

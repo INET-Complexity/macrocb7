@@ -1737,7 +1737,7 @@ class Country:
             "HM received mortgages": households_ts.get_aggregate("received_mortgages"),
         }
         return pd.DataFrame(data_dict)
-        
+
     def production_debug_output(self) -> pd.DataFrame:
         """Create detailed DataFrame of firm production targets, constraints and outcomes for debugging."""
         firms_ts = self.firms.ts
