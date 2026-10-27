@@ -4,6 +4,7 @@ from macromodel.agents.firms.func.liquidation import (
     creditor_losses,
     inventory_recovery,
     liquidate_capital,
+    recently_restructured,
     restructuring_fractions,
     sector_demand_consistently_falling,
 )
@@ -41,6 +42,21 @@ def test_positive_deposits_reduce_the_loan_loss():
 
     assert unpaid_overdraft == 0.0
     assert np.allclose(unpaid_loans, [11.25, 3.75])
+
+
+def test_a_firm_restructured_within_two_years_cannot_borrow():
+    history = [np.array([0.0, 0.0, 1.0])]
+    history.extend(np.zeros(3) for _ in range(7))
+    history.append(np.array([1.0, 0.0, 0.0]))
+
+    barred = recently_restructured(history, n_firms=3)
+
+    # Firm 0 failed in the latest quarter. Firm 2 failed nine quarters ago.
+    assert barred.tolist() == [True, False, False]
+
+
+def test_no_insolvency_history_bars_nobody():
+    assert recently_restructured([], n_firms=4).tolist() == [False, False, False, False]
 
 
 def test_inventory_recovery_is_eighty_percent_of_market_value():
