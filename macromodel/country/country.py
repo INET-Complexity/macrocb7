@@ -628,7 +628,7 @@ class Country:
 
         # Update TFP before production (only if TFP growth is configured)
         if not self.assume_zero_growth:
-            self.firms.update_tfp()
+            self.firms.update_tfp(current_good_prices=self.economy.ts.current("good_prices"))
             # Update technical coefficient multipliers
             self.firms.update_technical_coefficients()
 
@@ -1081,7 +1081,7 @@ class Country:
         )
 
         # Execute and record productivity investment after capital purchases are known
-        self.firms.execute_productivity_investment()
+        self.firms.execute_productivity_investment(current_good_prices=self.economy.ts.current("good_prices"))
 
         self.firms.ts.demand.append(self.firms.compute_demand())
 

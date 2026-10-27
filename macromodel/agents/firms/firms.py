@@ -2096,24 +2096,21 @@ class Firms(Agent):
 
         self.base_intermediate_inputs_productivity_matrix[input_index, producing_index] *= 1 + increase_pct
 
-    def compute_productivity_investment(self) -> np.ndarray:
+    def compute_productivity_investment(self, current_good_prices: np.ndarray) -> np.ndarray:
         """Calculate investment above depreciation replacement.
 
         Separates total capital investment into:
         1. Replacement investment: covers depreciation to maintain capacity
         2. Net investment: excess that can drive productivity improvements
 
+        Args:
+            current_good_prices (np.ndarray): Price of each good (one per industry), used to value
+                the capital goods each firm must replace. Firm-level prices cannot be used here
+                because there may be several firms per industry.
+
         Returns:
             np.ndarray: Net investment (productivity investment) for each firm
         """
-        # Calculate replacement needs: production × depreciation_matrix
-        # We need current good prices for monetary calculation
-        # Use previous period prices as current prices aren't available yet in the timestep
-        if len(self.ts.price) > 1:
-            current_good_prices = self.ts.prev("price")  # Previous period prices
-        else:
-            current_good_prices = self.ts.current("price")  # Initial prices for
-
         # Calculate replacement investment needed (in monetary terms)
         production = self.ts.current("production")
         depreciation_matrix = self.base_capital_inputs_depreciation_matrix[:, self.states["Industry"]].T
@@ -2130,19 +2127,19 @@ class Firms(Agent):
 
         return productivity_investment
 
-    def execute_productivity_investment(self) -> None:
+    def execute_productivity_investment(self, current_good_prices: np.ndarray) -> None:
         """Execute planned productivity investment and store the realized amounts.
 
         This method should be called after production and investment decisions
         are finalized to record the actual productivity investment made.
-        """
-        # Calculate actual productivity investment (net above replacement)
-        executed_investment = self.compute_productivity_investment()
 
-        # Store in time series
+        Args:
+            current_good_prices (np.ndarray): Price of each good (one per industry)
+        """
+        executed_investment = self.compute_productivity_investment(current_good_prices)
         self.ts.executed_productivity_investment.append(executed_investment)
 
-    def compute_tfp_growth(self) -> np.ndarray:
+    def compute_tfp_growth(self, current_good_prices: np.ndarray) -> np.ndarray:
         """Calculate TFP growth rates for all firms.
 
         Uses the configured productivity growth function to compute
@@ -2151,6 +2148,10 @@ class Firms(Agent):
         - Current production
         - Executed productivity investment (if available, otherwise computed)
         - Configuration parameters
+
+        Args:
+            current_good_prices (np.ndarray): Price of each good (one per industry), used only
+                when productivity investment has not yet been executed
 
         Returns:
             np.ndarray: TFP growth rates for each firm
@@ -2161,7 +2162,7 @@ class Firms(Agent):
             productivity_investment = self.ts.current("executed_productivity_investment")
         else:
             # Fallback for initial period or if execute_productivity_investment wasn't called
-            productivity_investment = self.compute_productivity_investment()
+            productivity_investment = self.compute_productivity_investment(current_good_prices)
 
         # Get configuration parameters, using defaults if not specified
         base_growth = getattr(self.configuration.parameters, "tfp_base_growth_rate", 0.0025)  # 0.25% quarterly
@@ -2180,12 +2181,15 @@ class Firms(Agent):
             # Simple base growth if no function configured
             return np.full_like(self.states["tfp_multiplier"], base_growth)
 
-    def update_tfp(self) -> None:
+    def update_tfp(self, current_good_prices: np.ndarray) -> None:
         """Update TFP multipliers based on computed growth rates.
 
         Computes TFP growth and updates the tfp_multiplier state variable.
+
+        Args:
+            current_good_prices (np.ndarray): Price of each good (one per industry)
         """
-        tfp_growth = self.compute_tfp_growth()
+        tfp_growth = self.compute_tfp_growth(current_good_prices)
         self.states["tfp_multiplier"] *= 1 + tfp_growth
 
     def update_technical_coefficients(self) -> None:
