@@ -981,7 +981,7 @@ class EuroStatReader:
         """
         if isinstance(country, Region):
             country = country.parent_country
-        df = self.data["real_estate_services"].set_index("freq,unit,stk_flow,induse,prod_na,geo\TIME_PERIOD")
+        df = self.data["real_estate_services"].set_index(r"freq,unit,stk_flow,induse,prod_na,geo\TIME_PERIOD")
         country_name_short = self.c_map.loc[self.c_map["Alpha-3 code"] == country, "Alpha-2 code"].values[0]
         return float(df.at["A,MIO_NAC,TOTAL,P3_S14,CPA_L68A," + country_name_short, str(year)]) / (
             float(df.at["A,MIO_NAC,TOTAL,P3_S14,CPA_L68A," + country_name_short, str(year)])

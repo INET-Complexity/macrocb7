@@ -228,6 +228,10 @@ class Firms(Agent):
         Returns:
             Firms: Initialized Firms instance
         """
+        # Planner arrays must match the synthetic firm count. Config n_firms is inferred
+        # from capital_inputs_delay (industry-length), which is wrong for multi-firm data.
+        n_firms = len(synthetic_firms.firm_data)
+        configuration.functions.productivity_investment_planner.parameters["n_firms"] = n_firms
         functions = functions_from_model(model=configuration.functions, loc="macromodel.agents.firms")
 
         intermediate_inputs_productivity_matrix = synthetic_firms.intermediate_inputs_productivity_matrix
@@ -299,7 +303,6 @@ class Firms(Agent):
         states["tfp_multiplier"] = np.ones(data.shape[0])
 
         # Initialize technical coefficient multipliers and cumulative improvements
-        n_firms = data.shape[0]
         n_industries = len(synthetic_firms.industries)
 
         # Multipliers start at 1.0 (no improvement initially)
@@ -676,6 +679,7 @@ class Firms(Agent):
             interest_on_overdraft_rates=-bank_overdraft_rate_on_firm_deposits[self.states["Corresponding Bank ID"]]
             * np.minimum(0.0, self.ts.current("deposits")),
             interest_paid_on_loans=self.ts.current("interest_paid_on_loans"),
+            previous_demand=self.ts.current("demand"),
         )
 
     def compute_target_intermediate_inputs_production(self) -> np.ndarray:
@@ -787,6 +791,7 @@ class Firms(Agent):
                 current_limiting_capital_inputs=self.ts.current("limiting_capital_inputs"),
                 labour_inputs_from_employees=labour_inputs_from_employees,
                 industry_labour_productivity_by_firm=industry_labour_productivity_by_firm,
+                previous_labour_productivity_factor=self.ts.current("labour_productivity_factor"),
             )
         )
         self.ts.labour_productivity.append(
@@ -2136,6 +2141,12 @@ class Firms(Agent):
         Args:
             current_good_prices (np.ndarray): Price of each good (one per industry)
         """
+        # Calculate actual productivity investment (net above replacement)
+        executed_investment = self.compute_productivity_investment(current_good_prices)
+
+        Args:
+            current_good_prices (np.ndarray): Price of each good (one per industry)
+        """
         executed_investment = self.compute_productivity_investment(current_good_prices)
         self.ts.executed_productivity_investment.append(executed_investment)
 
@@ -2192,11 +2203,14 @@ class Firms(Agent):
         tfp_growth = self.compute_tfp_growth(current_good_prices)
         self.states["tfp_multiplier"] *= 1 + tfp_growth
 
-    def update_technical_coefficients(self) -> None:
+    def update_technical_coefficients(self, current_good_prices: np.ndarray) -> None:
         """Update technical coefficient multipliers based on computed growth rates.
 
         Computes technical coefficient growth and updates the intermediate and capital
         tech multiplier state variables based on technical investment.
+
+        Args:
+            current_good_prices (np.ndarray): Industry-level average prices [n_industries]
         """
         if "technical_coefficients_growth" not in self.functions:
             return  # No technical growth configured
@@ -2224,7 +2238,7 @@ class Firms(Agent):
             firm_industries=self.states["Industry"],
             technical_investment=technical_investment,
             production=self.ts.current("production"),
-            prices=self.ts.current("price"),  # Use current firm prices as proxy for industry prices
+            prices=current_good_prices,
         )
 
         # Update capital coefficient multipliers
@@ -2237,7 +2251,7 @@ class Firms(Agent):
             firm_industries=self.states["Industry"],
             technical_investment=technical_investment,
             production=self.ts.current("production"),
-            prices=self.ts.current("price"),  # Use current firm prices as proxy for industry prices
+            prices=current_good_prices,
         )
 
         # Apply growth to multipliers

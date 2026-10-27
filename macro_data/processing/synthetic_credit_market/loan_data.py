@@ -288,7 +288,11 @@ class MortgageLoans(LoanData):
         Returns:
             MortgageLoans: Container with preprocessed loan data
         """
-        household_mortgage_debt = household_data["Outstanding Balance of HMR Mortgages"].values
+        # Main-residence and other-property mortgages, as in the banks' household loan totals
+        household_mortgage_debt = (
+            household_data["Outstanding Balance of HMR Mortgages"].fillna(0).values
+            + household_data["Outstanding Balance of Mortgages on other Properties"].fillna(0).values
+        )
         households_corresponding_bank = household_data["Corresponding Bank ID"].values
 
         principal = np.zeros((bank_data.shape[0], household_mortgage_debt.shape[0]))

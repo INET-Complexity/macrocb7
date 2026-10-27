@@ -3,8 +3,59 @@ import logging
 import numpy as np
 import pandas as pd
 
+from macro_data.readers.io_tables.mappings import ICIO_AGGREGATE_INV
 from macro_data.util.clean_data import remove_outliers
 from macro_data.util.imputation import apply_iterative_imputer
+
+# UK SIC 2007 coincides with NACE Rev. 2 at division (2-digit) level. (first, last, industry) ranges map
+# divisions to the model's ICIO industries, e.g. A01 covers A01-A02 and J62 covers J62-J63.
+SIC_DIVISION_RANGES = [
+    (1, 2, "A01"),
+    (3, 3, "A03"),
+    (5, 6, "B05"),
+    (7, 8, "B07"),
+    (9, 9, "B09"),
+    (10, 12, "C10T12"),
+    (13, 15, "C13T15"),
+    (16, 16, "C16"),
+    (17, 18, "C17"),
+    *[(d, d, f"C{d}") for d in range(19, 31)],
+    (31, 33, "C31T33"),
+    (35, 35, "D"),
+    (36, 39, "E"),
+    (41, 43, "F"),
+    (45, 47, "G"),
+    *[(d, d, f"H{d}") for d in range(49, 54)],
+    (55, 56, "I"),
+    (58, 60, "J58T60"),
+    (61, 61, "J61"),
+    (62, 63, "J62"),
+    (64, 66, "K"),
+    (68, 68, "L"),
+    (69, 75, "M"),
+    (77, 82, "N"),
+    (84, 84, "O"),
+    (85, 85, "P"),
+    (86, 88, "Q"),
+    (90, 99, "R_S"),  # includes T (households as employers) and U (extraterritorial), as for HFCS
+]
+SIC_DIVISION_TO_INDUSTRY = {
+    d: industry for first, last, industry in SIC_DIVISION_RANGES for d in range(first, last + 1)
+}
+
+
+def sic_to_industry(sic: pd.Series, industries: list[str]) -> pd.Series:
+    """Map WAS SIC 2007 codes to positions in ``industries`` (NaN where missing or unmapped).
+
+    WAS stores either the 2-digit division (1-99) or the full 5-digit code as an integer, which loses the
+    leading zero of divisions 01-09 (e.g. 01110 -> 1110), so codes of 1000 or more are divided by 1000.
+    Industries absent from ``industries`` (e.g. a model run on aggregate sectors) fall back to their section.
+    """
+    sic = pd.to_numeric(sic, errors="coerce")
+    division = sic.where(sic < 1000, sic // 1000).where(sic > 0)
+    industry = division.map(SIC_DIVISION_TO_INDUSTRY)
+    industry = industry.where(industry.isin(industries), industry.map(ICIO_AGGREGATE_INV))
+    return industry.map(dict(zip(industries, range(len(industries)))))
 
 
 def process_individual_data(
@@ -378,34 +429,14 @@ def fill_individual_nace(
         pd.DataFrame: DataFrame with missing values in the 'Employment Industry' column filled.
 
     """
-    # For WAS data, we need to map SIC codes to industry categories
-    # First, handle missing values (-9) and convert to NaN
-    individual_data.loc[
-        individual_data["Employment Industry"] == -9,
-        "Employment Industry",
-    ] = np.nan
-
-    # For WAS data, we'll assign industries randomly based on the available industries
-    # since we don't have a direct mapping from SIC codes to the model's industry categories
-    individual_data["Employment Industry"] = individual_data["Employment Industry"].astype(object)
-    individual_data.loc[
-        individual_data["Employment Industry"].isin(["R", "S"]),
-        "Employment Industry",
-    ] = "R_S"
-
-    # Convert to numbers
-    industry_map = dict(zip(industries, range(len(industries))))
-    individual_data["Employment Industry"] = individual_data["Employment Industry"].map(industry_map)
-
-    # Clean other missing value codes
-    individual_data.loc[
-        individual_data["Employment Industry"] == "-1",
-        "Employment Industry",
-    ] = np.nan
-    individual_data.loc[
-        individual_data["Employment Industry"] == "-2",
-        "Employment Industry",
-    ] = np.nan
+    # SIC 2007 codes -> industry positions; negative WAS codes (-9 not applicable, -8 don't know) become NaN
+    individual_data["Employment Industry"] = sic_to_industry(individual_data["Employment Industry"], industries)
+    unmapped = individual_data["Activity Status"].eq(1) & individual_data["Employment Industry"].isna()
+    logging.info(
+        "WAS industry: %d of %d employed individuals have no usable SIC code",
+        unmapped.sum(),
+        (individual_data["Activity Status"] == 1).sum(),
+    )
 
     # Assumption
     individual_data.loc[individual_data["Activity Status"] == 3, "Employment Industry"] = np.nan
@@ -442,19 +473,24 @@ def fill_individual_nace(
     #     ]
     # ).astype(float)
     # frequencies /= np.sum(frequencies)
+    # Labour-force members still without an industry (mostly the unemployed, who have no SIC code) are drawn
+    # in proportion to the industry mix of those with one (uniformly if nobody has one)
+    in_labour_force = individual_data["Activity Status"] < 3
     frequencies = (
-        individual_data.groupby("Employment Industry", group_keys=False)
-        .apply(lambda x: (x["Activity Status"] < 3).sum(), include_groups=False)
-        .values
+        individual_data.loc[in_labour_force, "Employment Industry"]
+        .value_counts()
+        .reindex(range(len(industries)), fill_value=0)
+        .to_numpy(dtype=float)
     )
-    freq_sum = np.sum(frequencies)
-    frequencies = frequencies / freq_sum if freq_sum > 0 else frequencies
+    frequencies = frequencies / frequencies.sum() if frequencies.sum() > 0 else None
 
     # fill in missing sector of unemployed people (use iloc: flatnonzero returns positions)
-    mask = np.logical_and(individual_data["Activity Status"] < 3, pd.isnull(individual_data["Employment Industry"]))
+    mask = np.logical_and(in_labour_force, pd.isnull(individual_data["Employment Industry"]))
     individuals_without_industry_pos = np.flatnonzero(mask)
 
-    new_industries = np.random.choice(range(len(industries)), len(individuals_without_industry_pos), replace=True)
+    new_industries = np.random.choice(
+        range(len(industries)), len(individuals_without_industry_pos), replace=True, p=frequencies
+    )
 
     individual_data.iloc[individuals_without_industry_pos, individual_data.columns.get_loc("Employment Industry")] = (
         new_industries
@@ -530,21 +566,21 @@ def reassign_industry(
             )
             individuals_without_industry = individual_data.index[mask]
 
-            # if we still have individuals to reassign, pick n_extra of them and assign them to the industry
-            if len(individuals_without_industry) > 0:
-                # Make sure we don't try to select more than available
-                n_to_select = min(n_extra, len(individuals_without_industry))
-                individuals_to_reassign = np.random.choice(individuals_without_industry, n_to_select, replace=False)
-                individual_data.loc[individuals_to_reassign, "Employment Industry"] = ind
+        # pick n_extra of the employed without an industry and assign them to this one, so every firm has a worker
+        if len(individuals_without_industry) > 0:
+            # Make sure we don't try to select more than available
+            n_to_select = min(n_extra, len(individuals_without_industry))
+            individuals_to_reassign = np.random.choice(individuals_without_industry, n_to_select, replace=False)
+            individual_data.loc[individuals_to_reassign, "Employment Industry"] = ind
 
-            # update the number of employees by industry
-            n_employees_by_industry_series = individual_data.groupby("Employment Industry").apply(
-                lambda x: (x["Activity Status"] == 1).sum()
-            )
-            # Ensure we have the correct size by reindexing to include all industries
-            n_employees_by_industry = (
-                n_employees_by_industry_series.reindex(range(len(n_firms_by_industry))).fillna(0).astype(int).values
-            )
+        # update the number of employees by industry
+        n_employees_by_industry_series = individual_data.groupby("Employment Industry").apply(
+            lambda x: (x["Activity Status"] == 1).sum()
+        )
+        # Ensure we have the correct size by reindexing to include all industries
+        n_employees_by_industry = (
+            n_employees_by_industry_series.reindex(range(len(n_firms_by_industry))).fillna(0).astype(int).values
+        )
 
     return individual_data, n_employees_by_industry
 
