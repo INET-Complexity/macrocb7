@@ -68,24 +68,27 @@ class TestFirms:
             assert ts_key in test_firms.ts.get_keys()
 
     def test__compute_labour_inputs(self, test_firms):
+        n_firms = int(test_firms.ts.current("n_firms"))
         assert np.allclose(
             test_firms.compute_labour_inputs(
-                corresponding_firm=np.arange(18),
-                current_labour_inputs=np.full(18, 1.0),
+                corresponding_firm=np.arange(n_firms),
+                current_labour_inputs=np.full(n_firms, 1.0),
             ),
-            np.full(18, 1.0),
+            np.full(n_firms, 1.0),
         )
 
     def test__compute_n_employees(self, test_firms):
+        n_firms = int(test_firms.ts.current("n_firms"))
         assert np.allclose(
-            test_firms.compute_n_employees(corresponding_firm=np.arange(18)),
-            np.full(18, 1),
+            test_firms.compute_n_employees(corresponding_firm=np.arange(n_firms)),
+            np.full(n_firms, 1),
         )
 
     def test__update_total_wages_paid(self, test_firms):
+        n_firms = int(test_firms.ts.current("n_firms"))
         test_firms.update_total_wages_paid(
-            corresponding_firm=np.arange(18),
-            individual_wages=np.full(18, 2.0),
+            corresponding_firm=np.arange(n_firms),
+            individual_wages=np.full(n_firms, 2.0),
             income_taxes=0.2,
             employee_social_insurance_tax=0.05,
             employer_social_insurance_tax=0.03,
@@ -93,34 +96,35 @@ class TestFirms:
         )
 
     def test__compute_inventory(self, test_firms):
-        test_firms.ts.real_amount_sold.append(np.full(18, 0.5))
+        n_firms = int(test_firms.ts.current("n_firms"))
+        sold = np.full(n_firms, 0.5)
+        test_firms.ts.real_amount_sold.append(sold)
         depreciation_rates = np.array(test_firms.depreciation_rates[test_firms.states["Industry"]])
         a = (1 - depreciation_rates) * (test_firms.ts.current("inventory") + test_firms.ts.current("production"))
         b = test_firms.compute_inventory()
-        assert np.allclose(
-            a - b,
-            np.full(18, 0.5),
-        )
+        assert np.allclose(a - b, (1 - depreciation_rates) * sold)
 
     def test__compute_profits(self, test_firms):
-        test_firms.ts.used_intermediate_inputs_costs.append(np.full(18, 10.0))
-        test_firms.ts.used_capital_inputs_costs.append(np.full(18, 10.0))
-        test_firms.ts.taxes_paid_on_production.append(np.full(18, 1.0))
-        test_firms.ts.interest_paid.append(np.full(18, 2.0))
-        test_firms.ts["interest_received"] = np.full(18, 3.0)
-        test_firms.ts.total_wage.append(np.full(18, 1.0))
+        n_firms = int(test_firms.ts.current("n_firms"))
+        test_firms.ts.used_intermediate_inputs_costs.append(np.full(n_firms, 10.0))
+        test_firms.ts.used_capital_inputs_costs.append(np.full(n_firms, 10.0))
+        test_firms.ts.taxes_paid_on_production.append(np.full(n_firms, 1.0))
+        test_firms.ts.interest_paid.append(np.full(n_firms, 2.0))
+        test_firms.ts["interest_received"] = np.full(n_firms, 3.0)
+        test_firms.ts.total_wage.append(np.full(n_firms, 1.0))
         assert np.allclose(
             test_firms.compute_profits() - test_firms.ts.current("production") * test_firms.ts.current("price"),
-            np.full(18, -24),
+            np.full(n_firms, -24),
         )
 
     def test__compute_deposits(self, test_firms):
         pass
 
     def test__compute_debt(self, test_firms):
-        test_firms.ts.debt.append(np.full(18, 10.0))
-        test_firms.ts.debt_installments.append(np.full(18, 0.5))
-        test_firms.ts.received_credit.append(np.full(18, 3.0))
-        test_firms.ts.short_term_loan_debt.append(np.full(18, 3.0))
-        test_firms.ts.long_term_loan_debt.append(np.full(18, 10.0))
-        assert np.allclose(test_firms.compute_debt(), np.full(18, 13.0))
+        n_firms = int(test_firms.ts.current("n_firms"))
+        test_firms.ts.debt.append(np.full(n_firms, 10.0))
+        test_firms.ts.debt_installments.append(np.full(n_firms, 0.5))
+        test_firms.ts.received_credit.append(np.full(n_firms, 3.0))
+        test_firms.ts.short_term_loan_debt.append(np.full(n_firms, 3.0))
+        test_firms.ts.long_term_loan_debt.append(np.full(n_firms, 10.0))
+        assert np.allclose(test_firms.compute_debt(), np.full(n_firms, 13.0))

@@ -152,3 +152,52 @@ class PolednaPolicyRate(PolicyRate):
                 + central_bank_states["xi_gamma"] * growth
             ),
         )
+
+
+class InflationOnlyPolicyRate(PolicyRate):
+    """Implementation of Poledna et al. monetary policy rule.
+
+    This class implements a Taylor-type rule that:
+    - Responds to inflation gaps
+    - No consideration of economic growth
+    - Smooths interest rates
+    - Maintains non-negative rates
+
+    The approach provides:
+    - Systematic policy responses
+    - Price stability focus
+    - Policy predictability
+
+    """
+
+    def compute_rate(
+        self,
+        prev_rate: float,
+        inflation: float,
+        growth: float,
+        central_bank_states: dict[str, float],
+    ) -> float:
+        """Calculate policy rate using Poledna et al. rule.
+
+        Implements a Taylor-type rule with:
+        - Interest rate smoothing (rho parameter)
+        - Inflation gap response (xi_pi parameter)
+        - Zero lower bound constraint
+
+        Args:
+            [same as parent class]
+
+        Returns:
+            float: New policy rate based on rule calculation,
+                constrained to be non-negative
+        """
+        return max(
+            0.0,
+            central_bank_states["rho"] * prev_rate
+            + (1 - central_bank_states["rho"])
+            * (
+                central_bank_states["r_star"]
+                + central_bank_states["targeted_inflation_rate"]
+                + central_bank_states["xi_pi"] * (inflation - central_bank_states["targeted_inflation_rate"])
+            ),
+        )

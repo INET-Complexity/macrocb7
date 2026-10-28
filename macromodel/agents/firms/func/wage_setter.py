@@ -353,15 +353,21 @@ class WorkEffortFirmWageSetter(FirmWageSetter):
             Callable[[int, float | np.ndarray], float | np.ndarray]: Function that
                 calculates appropriate wage offers given firm ID and labor inputs
         """
+        # Unemployed individuals have corresponding firm -1
+        employed = corresponding_firm >= 0
         total_real_wages = np.bincount(
-            corresponding_firm,
-            weights=previous_employee_income,
+            corresponding_firm[employed],
+            weights=previous_employee_income[employed],
             minlength=current_target_production.shape[0],
         )
         total_labour_inputs = np.bincount(
-            corresponding_firm,
-            weights=current_individual_labour_inputs,
+            corresponding_firm[employed],
+            weights=current_individual_labour_inputs[employed],
             minlength=current_target_production.shape[0],
+        )
+        # Firms without employees offer the unemployment-benefit floor
+        wage_per_labour_input = np.divide(
+            total_real_wages, total_labour_inputs, out=np.zeros_like(total_real_wages), where=total_labour_inputs > 0
         )
 
         # Include TFP multiplier if provided
@@ -375,8 +381,7 @@ class WorkEffortFirmWageSetter(FirmWageSetter):
             * tfp_factor  # Link wages to technological productivity
             * current_labour_productivity_factor
             / prev_labour_productivity_factor
-            * total_real_wages
-            / total_labour_inputs
+            * wage_per_labour_input
         )
 
         def f(firm_id: int, labour_inputs: float | np.ndarray) -> float | np.ndarray:

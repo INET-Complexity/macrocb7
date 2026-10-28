@@ -6,22 +6,86 @@ import pandas as pd
 
 from macromodel.simulation import Simulation
 
-# from pathlib import Path
 
-# def _r_gdp(c): return c.economy.gdp_output()
-# def _r_unemployment_rate(c): return c.economy.unemployment_rate()
-# def _r_imports(c): return c.economy.total_imports()
-# def _r_exports(c): return c.economy.total_exports()
-# def _r_ppi(c): return c.economy.total_ppi_inflation()
-# def _r_cpi(c): return c.economy.total_cpi_inflation()
-# def _r_cfpi(c): return c.economy.total_cfpi_inflation()
+def _safe_div(num, den):
+    """Elementwise num/den with NaN where den == 0."""
+    num = np.asarray(num, dtype=float)
+    den = np.asarray(den, dtype=float)
+    return np.divide(num, den, out=np.full_like(num, np.nan, dtype=float), where=den != 0)
 
-# def _r_firms_production(c): return c.firms.total_production()
-# def _r_firms_profits(c): return c.firms.total_profits()
+
+def _deflate(series, index):
+    """Deflate a nominal series by a price index."""
+    return _safe_div(series, index)
+
+
+def _cpi(c):
+    return np.asarray(c.economy.ts.get_aggregate("cpi"), dtype=float)
+
+
+def _hpi(c):
+    return np.asarray(c.economy.ts.get_aggregate("hpi"), dtype=float)
+
+
+def _sector_price_index(c, industry_code: str):
+    """Sector good_prices rebased to 1 at t0. NaN if industry missing."""
+    gp = np.asarray(c.economy.ts.historic("good_prices"), dtype=float)
+    industries = list(c.firms.industries)
+    if industry_code not in industries:
+        return np.full(len(gp), np.nan)
+    prices = gp[:, industries.index(industry_code)]
+    return _safe_div(prices, prices[0] if len(prices) else np.nan)
+
+
+def _hh_investment_price_index(c):
+    """Laspeyres HH investment price index from good_prices @ investment_weights."""
+    gp = np.asarray(c.economy.ts.historic("good_prices"), dtype=float)
+    weights = np.asarray(c.households.investment_weights, dtype=float).ravel()
+    total = weights.sum()
+    if total > 0:
+        weights = weights / total
+    levels = gp @ weights
+    return _safe_div(levels, levels[0] if len(levels) else np.nan)
+
+
+def _extra_investment_price_index(c):
+    """Paasche-style index from extra_investment industry mix; else HH investment PI."""
+    historic = c.households.ts.historic("extra_investment")
+    gp = np.asarray(c.economy.ts.historic("good_prices"), dtype=float)
+    hh_inv_pi = _hh_investment_price_index(c)
+    out = np.empty(len(historic), dtype=float)
+    for t, mat in enumerate(historic):
+        arr = np.asarray(mat, dtype=float)
+        industry_spend = arr.sum(axis=0) if arr.ndim > 1 else arr
+        total = float(np.asarray(industry_spend).sum())
+        if total <= 0 or t >= len(gp):
+            out[t] = hh_inv_pi[t] if t < len(hh_inv_pi) else np.nan
+            continue
+        w = industry_spend / total
+        level_t = float(np.dot(gp[t], w))
+        level_0 = float(np.dot(gp[0], w))
+        out[t] = level_t / level_0 if level_0 != 0 else np.nan
+    return out
+
+
+def _gdp_deflator(c):
+    return _safe_div(_r_gdp_nominal(c), _r_gdp_real(c))
+
+
+# --- Nominal getters ---
+
+
+def _r_gdp_nominal(c):
+    return np.asarray(c.economy.gdp_output(), dtype=float)
 
 
 def _r_gov_debt(c):
     return c.central_government.ts.get_aggregate("debt")
+
+
+def _r_gov_debt_to_gdp_nominal(c):
+    """Government debt as a percentage of nominal GDP."""
+    return _safe_div(np.asarray(_r_gov_debt(c), dtype=float) * 100.0, _r_gdp_nominal(c))
 
 
 def _r_gov_revenue(c):
@@ -53,13 +117,9 @@ def _r_hh_wealth_total(c):
 
 
 def _r_hh_wealth_property(c):
-    return [
-        sum(x)
-        for x in zip(
-            c.households.ts.get_aggregate("wealth_main_residence"),
-            c.households.ts.get_aggregate("wealth_other_properties"),
-        )
-    ]
+    return np.asarray(c.households.ts.get_aggregate("wealth_main_residence"), dtype=float) + np.asarray(
+        c.households.ts.get_aggregate("wealth_other_properties"), dtype=float
+    )
 
 
 def _r_hh_wealth_investment(c):
@@ -129,35 +189,162 @@ def _r_hh_consumption_b05(c):
     return _r_hh_industry_consumption(c, "B05")
 
 
+# --- Real getters ---
+
+
+def _r_gdp_real(c):
+    """Output-side double deflation at base-period sector good_prices; taxes/rent via CPI."""
+    production = np.asarray(c.firms.ts.historic("production"), dtype=float)
+    used_ii = np.asarray(c.firms.ts.historic("used_intermediate_inputs"), dtype=float)
+    good_prices = np.asarray(c.economy.ts.historic("good_prices"), dtype=float)
+    industries = np.asarray(c.firms.states["Industry"], dtype=int)
+    p0 = good_prices[0]
+    base_output_prices = p0[industries]
+    real_gross_output = (production * base_output_prices[np.newaxis, :]).sum(axis=1)
+    if used_ii.ndim == 3:
+        real_ii = (used_ii * p0[np.newaxis, np.newaxis, :]).sum(axis=(1, 2))
+    else:
+        real_ii = np.full(len(production), np.nan)
+    cpi = _cpi(c)
+    taxes_production = np.asarray(c.economy.ts.get_aggregate("total_taxes_on_production"), dtype=float)
+    taxes_products = np.asarray(c.economy.ts.get_aggregate("total_taxes_less_subsidies_on_products"), dtype=float)
+    rent_paid = np.asarray(c.economy.ts.get_aggregate("total_real_rent_paid"), dtype=float)
+    rent_imputed = np.asarray(c.economy.ts.get_aggregate("total_imp_rent_paid"), dtype=float)
+    return (
+        real_gross_output
+        - real_ii
+        - _deflate(taxes_production, cpi)
+        + _deflate(taxes_products, cpi)
+        + _deflate(rent_paid, cpi)
+        + _deflate(rent_imputed, cpi)
+    )
+
+
+def _r_gov_debt_real(c):
+    return _deflate(_r_gov_debt(c), _cpi(c))
+
+
+def _r_gov_revenue_real(c):
+    return _deflate(_r_gov_revenue(c), _cpi(c))
+
+
+def _r_gov_deficit_real(c):
+    return _deflate(_r_gov_deficit(c), _cpi(c))
+
+
+def _r_hh_income_real(c):
+    return _deflate(_r_hh_income(c), _cpi(c))
+
+
+def _r_hh_consumption_real(c):
+    return _deflate(_r_hh_consumption(c), _cpi(c))
+
+
+def _r_hh_target_consumption_real(c):
+    return _deflate(_r_hh_target_consumption(c), _cpi(c))
+
+
+def _r_hh_realised_consumption_real(c):
+    return _deflate(_r_hh_realised_consumption(c), _cpi(c))
+
+
+def _r_hh_investment_real(c):
+    return _deflate(_r_hh_investment(c), _hh_investment_price_index(c))
+
+
+def _r_hh_target_investment_real(c):
+    return _deflate(_r_hh_target_investment(c), _hh_investment_price_index(c))
+
+
+def _r_hh_realised_investment_real(c):
+    return _deflate(_r_hh_realised_investment(c), _hh_investment_price_index(c))
+
+
+def _r_hh_extra_investment_real(c):
+    return _deflate(_r_hh_extra_investment(c), _extra_investment_price_index(c))
+
+
+def _r_hh_consumption_d_real(c):
+    return _deflate(_r_hh_consumption_d(c), _sector_price_index(c, "D"))
+
+
+def _r_hh_consumption_b05_real(c):
+    return _deflate(_r_hh_consumption_b05(c), _sector_price_index(c, "B05"))
+
+
+def _r_hh_debt_total_real(c):
+    return _deflate(_r_hh_debt_total(c), _cpi(c))
+
+
+def _r_hh_wealth_total_real(c):
+    return _deflate(_r_hh_wealth_total(c), _cpi(c))
+
+
+def _r_hh_wealth_property_real(c):
+    return _deflate(_r_hh_wealth_property(c), _hpi(c))
+
+
+def _r_hh_wealth_investment_real(c):
+    return _deflate(_r_hh_wealth_investment(c), _hh_investment_price_index(c))
+
+
+def _r_hh_wealth_savings_real(c):
+    return _deflate(_r_hh_wealth_savings(c), _cpi(c))
+
+
 REPORTING_VARIABLES = {
-    # "GDP": _r_gdp,
-    # "Unemployment Rate": _r_unemployment_rate,
-    # "Imports": _r_imports,
-    # "Exports": _r_exports,
-    # "PPI": _r_ppi,
-    # "CPI": _r_cpi,
-    # "CFPI": _r_cfpi,
-    # "Firms Production": _r_firms_production,
-    # "Firms Profits": _r_firms_profits,
-    "Government Debt": _r_gov_debt,
-    "Government Revenue": _r_gov_revenue,
-    "Government Deficit": _r_gov_deficit,
-    "Household Income": _r_hh_income,
-    "Household Investment": _r_hh_investment,
-    "Household Consumption": _r_hh_consumption,
-    "Household Target Consumption": _r_hh_target_consumption,
-    "Household Realised Consumption": _r_hh_realised_consumption,
-    "Household Target Investment": _r_hh_target_investment,
-    "Household Realised Investment": _r_hh_realised_investment,
-    "Household Extra Investment": _r_hh_extra_investment,
-    "Household Consumption D": _r_hh_consumption_d,
-    "Household Consumption B05": _r_hh_consumption_b05,
+    # Price / deflator indices (unsuffixed)
+    "CPI Level": _cpi,
+    "HPI Level": _hpi,
+    "Sector Price Index D": lambda c: _sector_price_index(c, "D"),
+    "Sector Price Index B05": lambda c: _sector_price_index(c, "B05"),
+    "HH Investment Price Index": _hh_investment_price_index,
+    "GDP Deflator": _gdp_deflator,
+    # GDP
+    "GDP_nominal": _r_gdp_nominal,
+    "GDP_real": _r_gdp_real,
+    # Government
+    "Government Debt_nominal": _r_gov_debt,
+    "Government Debt_real": _r_gov_debt_real,
+    "Government Debt / GDP_nominal": _r_gov_debt_to_gdp_nominal,
+    "Government Revenue_nominal": _r_gov_revenue,
+    "Government Revenue_real": _r_gov_revenue_real,
+    "Government Deficit_nominal": _r_gov_deficit,
+    "Government Deficit_real": _r_gov_deficit_real,
+    # Household flows
+    "Household Income_nominal": _r_hh_income,
+    "Household Income_real": _r_hh_income_real,
+    "Household Consumption_nominal": _r_hh_consumption,
+    "Household Consumption_real": _r_hh_consumption_real,
+    "Household Target Consumption_nominal": _r_hh_target_consumption,
+    "Household Target Consumption_real": _r_hh_target_consumption_real,
+    "Household Realised Consumption_nominal": _r_hh_realised_consumption,
+    "Household Realised Consumption_real": _r_hh_realised_consumption_real,
+    "Household Investment_nominal": _r_hh_investment,
+    "Household Investment_real": _r_hh_investment_real,
+    "Household Target Investment_nominal": _r_hh_target_investment,
+    "Household Target Investment_real": _r_hh_target_investment_real,
+    "Household Realised Investment_nominal": _r_hh_realised_investment,
+    "Household Realised Investment_real": _r_hh_realised_investment_real,
+    "Household Extra Investment_nominal": _r_hh_extra_investment,
+    "Household Extra Investment_real": _r_hh_extra_investment_real,
+    "Household Consumption D_nominal": _r_hh_consumption_d,
+    "Household Consumption D_real": _r_hh_consumption_d_real,
+    "Household Consumption B05_nominal": _r_hh_consumption_b05,
+    "Household Consumption B05_real": _r_hh_consumption_b05_real,
+    # Household stocks
+    "Household Debt Total_nominal": _r_hh_debt_total,
+    "Household Debt Total_real": _r_hh_debt_total_real,
+    "Household Wealth Total_nominal": _r_hh_wealth_total,
+    "Household Wealth Total_real": _r_hh_wealth_total_real,
+    "Household Property Wealth_nominal": _r_hh_wealth_property,
+    "Household Property Wealth_real": _r_hh_wealth_property_real,
+    "Household Real Assets_nominal": _r_hh_wealth_investment,
+    "Household Real Assets_real": _r_hh_wealth_investment_real,
+    "Household Savings_nominal": _r_hh_wealth_savings,
+    "Household Savings_real": _r_hh_wealth_savings_real,
+    # Rates / shares (unsuffixed)
     "Retrofitted Housing Proportion": _r_retrofitted_housing_proportion,
-    "Household Debt Total": _r_hh_debt_total,
-    "Household Wealth Total": _r_hh_wealth_total,
-    "Household Property Wealth": _r_hh_wealth_property,
-    "Household Real Assets": _r_hh_wealth_investment,
-    "Household Savings": _r_hh_wealth_savings,
     "Household Insolvency Rate": _r_hh_insolvency_rate,
 }
 
@@ -176,7 +363,7 @@ def custom_shallow_output(
         - simulation: model simulation object to save outputs of
         - variables: Dictionary of variables in one of two formats:
             * {column_name: (agent_name, attribute_name)} for timeseries aggregates
-              Example: {"Household Real Assets": ("households", "wealth_real_assets")}
+              Example: {"Household Real Assets_nominal": ("households", "wealth_other_real_assets")}
             * {column_name: callable_function} for method calls or custom calculations
               Example: {"Production": lambda country: country.firms.total_production()}
         - file_path: where to save shallow output csv (directory path)
@@ -184,49 +371,32 @@ def custom_shallow_output(
 
     Creates a dataframe of specified model outputs and saves to csv.
 
-    Examples:
-        # Timeseries aggregates:
-        variables = {
-            "Household Real Assets": ("households", "wealth_real_assets"),
-            "Household Financial Wealth": ("households", "wealth_financial_assets"),
-            "Household Bankruptcy Rate": ("economy", "household_insolvency_rate"),
-            "Bank Consumption Loans": ("banks", "total_consumption_loans_to_households"),
-        }
-
-        # Or mix with method calls:
-        variables = {
-            "Production": lambda c: c.firms.total_production(),
-            "Household Real Assets": ("households", "wealth_real_assets"),
-        }
+    Money stocks/flows use ``_nominal`` / ``_real`` suffixes. Rates and price
+    indices are unsuffixed.
     """
-    # Convert file_path to Path object for better handling
-    # save_dir = Path(file_path)
-    # save_dir.mkdir(parents=True, exist_ok=True)
-
-    country = simulation.countries[country_code]  # Fixed: was simulation.country
+    country = simulation.countries[country_code]
 
     if include_defaults:
         shallow_df = simulation.get_country_shallow_output(country_code)
         debt_df = simulation.get_country_debt_debug_output(country_code)
-        shallow_df = pd.concat([shallow_df, debt_df], axis=1)
+        housing_df = simulation.get_country_housing_debug_output(country_code)
+        production_df = simulation.get_country_production_debug_output(country_code)
+        labour_df = simulation.get_country_labour_debug_output(country_code)
+        shallow_df = pd.concat([shallow_df, debt_df, production_df, labour_df, housing_df], axis=1)
     else:
         shallow_df = pd.DataFrame()
 
     for key, value in variables.items():
         try:
             if callable(value):
-                # If it's a callable, call it with the country object
                 shallow_df[key] = value(country)
             elif isinstance(value, tuple) and len(value) == 2:
-                # If it's a tuple, assume (agent_name, attribute_name) format
                 agent_name, attribute_name = value
                 agent_obj = getattr(country, agent_name)
 
-                # Check if agent has ts (timeseries) attribute
                 if hasattr(agent_obj, "ts"):
                     shallow_df[key] = agent_obj.ts.get_aggregate(attribute_name)
                 else:
-                    # If no ts attribute, try direct attribute access
                     shallow_df[key] = getattr(agent_obj, attribute_name)
             else:
                 raise ValueError(
@@ -242,7 +412,3 @@ def custom_shallow_output(
             raise RuntimeError(f"Error processing variable '{key}': {e}") from e
 
     return shallow_df
-    # Save to CSV
-    # output_file = save_dir / f"{country_name}_shallow_output.csv"
-    # shallow_df.to_csv(output_file, index=False)
-    # print(f"Saved shallow output for {country_name} to {output_file}")

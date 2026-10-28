@@ -488,8 +488,7 @@ class Country:
         # Changes in labour productivity
         self.firms.ts.wage_tightness_markup.append(self.firms.compute_wages_markup())
 
-        # Firms determine the wages they're willing to pay new employees
-        """
+        # Firms determine the wages they're willing to pay new employees (used by DefaultLabourMarketClearer)
         self.firms.states["offered_wage_function"] = self.firms.compute_offered_wage_function(
             corresponding_firm=self.individuals.states["Corresponding Firm ID"],
             current_individual_labour_inputs=self.individuals.ts.current("labour_inputs"),
@@ -501,7 +500,6 @@ class Country:
             employee_social_insurance_tax=self.central_government.states["Employee Social Insurance Tax"],
             employer_social_insurance_tax=self.central_government.states["Employer Social Insurance Tax"],
         )
-        """
 
         # Individuals set reservation wages
         self.individuals.ts.reservation_wages.append(
@@ -628,9 +626,9 @@ class Country:
 
         # Update TFP before production (only if TFP growth is configured)
         if not self.assume_zero_growth:
-            self.firms.update_tfp()
+            self.firms.update_tfp(current_good_prices=self.economy.ts.current("good_prices"))
             # Update technical coefficient multipliers
-            self.firms.update_technical_coefficients()
+            self.firms.update_technical_coefficients(current_good_prices=self.economy.ts.current("good_prices"))
 
         # Firm production
         if self.assume_zero_growth:
@@ -1081,7 +1079,7 @@ class Country:
         )
 
         # Execute and record productivity investment after capital purchases are known
-        self.firms.execute_productivity_investment()
+        self.firms.execute_productivity_investment(current_good_prices=self.economy.ts.current("good_prices"))
 
         self.firms.ts.demand.append(self.firms.compute_demand())
 
@@ -1137,7 +1135,7 @@ class Country:
         )
         self.firms.ts.capital_inputs_stock.append(self.firms.compute_capital_inputs_stock())
         self.firms.ts.capital_inputs_stock_value.append(
-            self.firms.compute_intermediate_inputs_stock_value(
+            self.firms.compute_capital_inputs_stock_value(
                 current_good_prices=self.economy.ts.current("good_prices"),
             )
         )
@@ -1642,6 +1640,7 @@ class Country:
             # Bank time series
             "Bank equity": self.banks.ts.get_aggregate("equity"),
             "Bank total outstanding loans": self.banks.ts.get_aggregate("total_outstanding_loans"),
+            "Firm deposits": self.firms.ts.get_aggregate("total_deposits"),
             "Bank new loans fraction firms": self.banks.ts.get_aggregate("new_loans_fraction_firms"),
             "Bank new loans fraction households consumption": self.banks.ts.get_aggregate("new_loans_fraction_hh_cons"),
             "Bank new loans fraction mortgages": self.banks.ts.get_aggregate("new_loans_fraction_mortgages"),
@@ -1702,6 +1701,90 @@ class Country:
         data_dict["CM effective supply fraction mortgages"] = cm_ts.get_aggregate("effective_supply_fraction_mortgages")
         data_dict["CM total capital adequacy headroom"] = cm_ts.get_aggregate("total_max_capital_adequacy_headroom")
 
+        return pd.DataFrame(data_dict)
+
+    def housing_debug_output(self) -> pd.DataFrame:
+        """Create detailed DataFrame of housing-market stocks and flows for debugging."""
+        hm_ts = self.housing_market.ts
+        economy_ts = self.economy.ts
+        households_ts = self.households.ts
+
+        houses_rented = hm_ts.get_aggregate("total_number_of_houses_rented")
+        houses_owner_occupied = hm_ts.get_aggregate("total_number_of_houses_owner_occupied")
+        houses_unoccupied = hm_ts.get_aggregate("total_number_of_houses_unoccupied")
+        housing_stock = houses_rented + houses_owner_occupied + houses_unoccupied
+
+        data_dict = {
+            "HM houses bought": hm_ts.get_aggregate("total_number_of_bought_houses"),
+            "HM houses newly rented": hm_ts.get_aggregate("total_number_of_newly_rented_houses"),
+            "HM houses rented": houses_rented,
+            "HM houses owner-occupied": houses_owner_occupied,
+            "HM houses unoccupied": houses_unoccupied,
+            "HM housing vacancy rate": np.divide(
+                houses_unoccupied,
+                housing_stock,
+                out=np.full_like(houses_unoccupied, np.nan, dtype=float),
+                where=housing_stock != 0,
+            ),
+            "HM total property value": hm_ts.get_aggregate("property_values"),
+            "HPI Level": economy_ts.get_aggregate("hpi"),
+            "HPI inflation": economy_ts.get_aggregate("hpi_inflation"),
+            "HM total rent paid": economy_ts.get_aggregate("total_real_rent_paid"),
+            "HM total imputed rent": economy_ts.get_aggregate("total_imp_rent_paid"),
+            "HM total rental income": economy_ts.get_aggregate("total_real_rent_rec"),
+            "HM household main residence wealth": households_ts.get_aggregate("wealth_main_residence"),
+            "HM household other property wealth": households_ts.get_aggregate("wealth_other_properties"),
+            "HM target mortgages": households_ts.get_aggregate("target_mortgage"),
+            "HM received mortgages": households_ts.get_aggregate("received_mortgages"),
+        }
+        return pd.DataFrame(data_dict)
+
+    def production_debug_output(self) -> pd.DataFrame:
+        """Create detailed DataFrame of firm production targets, constraints and outcomes for debugging."""
+        firms_ts = self.firms.ts
+        data_dict = {
+            "Firm target production": firms_ts.get_aggregate("target_production"),
+            "Firm realised production": firms_ts.get_aggregate("production"),
+            "Firm estimated demand": firms_ts.get_aggregate("estimated_demand"),
+            "Firm realised demand": firms_ts.get_aggregate("demand"),
+            "Firm inventory": firms_ts.get_aggregate("inventory"),
+            "Firm desired labour inputs": firms_ts.get_aggregate("desired_labour_inputs"),
+            "Firm unconstrained target capital inputs": firms_ts.get_aggregate("unconstrained_target_capital_inputs"),
+            "Firm unconstrained target intermediate inputs": firms_ts.get_aggregate(
+                "unconstrained_target_intermediate_inputs"
+            ),
+            "Firm limiting labour inputs": firms_ts.get_aggregate("labour_inputs"),
+            "Firm limiting intermediate inputs": firms_ts.get_aggregate("limiting_intermediate_inputs"),
+            "Firm limiting capital inputs": firms_ts.get_aggregate("limiting_capital_inputs"),
+            "Firm target capital inputs": firms_ts.get_aggregate("target_capital_inputs_production"),
+            "Firm target intermediate inputs": firms_ts.get_aggregate("target_intermediate_inputs_production"),
+        }
+        return pd.DataFrame(data_dict)
+
+    def labour_debug_output(self) -> pd.DataFrame:
+        """Create detailed DataFrame of labour market hiring and separations for debugging."""
+        lm_ts = self.labour_market.ts
+        firms_ts = self.firms.ts
+        labour_inputs = firms_ts.get_aggregate("labour_inputs")
+        normalised_labour_inputs = firms_ts.get_aggregate("normalised_labour_inputs")
+        n_employees = firms_ts.get_aggregate("number_of_employees")
+        data_dict = {
+            "LM desired hires": lm_ts.get_aggregate("num_individuals_desired_hires"),
+            "LM realised hires": lm_ts.get_aggregate("num_individuals_newly_joining"),
+            "LM regular firings": lm_ts.get_aggregate("num_individuals_newly_fired"),
+            "LM total separations": lm_ts.get_aggregate("num_individuals_newly_leaving"),
+            "LM employed before clearing": lm_ts.get_aggregate("num_employed_individuals_before_clearing"),
+            "Firm number of employees": n_employees,
+            "Firm desired labour inputs": firms_ts.get_aggregate("desired_labour_inputs"),
+            "Firm realised labour inputs": labour_inputs,
+            # Labour inputs excluding the work-effort factor
+            "Firm normalised labour inputs": normalised_labour_inputs,
+            # Average work-effort factor weighted by normalised labour inputs (1.0 = no extra effort)
+            "Firm average work effort": labour_inputs / normalised_labour_inputs,
+            "Firm labour inputs per employee": labour_inputs / n_employees,
+            "Unemployment rate": self.economy.ts.get_aggregate("unemployment_rate"),
+            "Vacancy rate": self.economy.ts.get_aggregate("vacancy_rate"),
+        }
         return pd.DataFrame(data_dict)
 
     @property
