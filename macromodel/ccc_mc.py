@@ -169,18 +169,19 @@ def model_run_worker(seed):
         data.append(df_global)  # add to list for combined df
 
         # For each key industry level variable extract firm data.
-        # is_insolvent is a 0/1 flag, so the industry mean is the insolvency rate.
-        industry_vars = {
-            "real_amount_bought_as_capital_goods": "sum",
-            "demand": "sum",
-            "production": "sum",
-            "nominal_amount_sold_in_lcu": "sum",
-            "is_insolvent": "mean",
-        }
-        for var, aggregation in industry_vars.items():
+        # is_insolvent is a 0/1 flag for firms that go bankrupt this period:
+        # the industry mean is the insolvency rate, and the sum is the count.
+        industry_vars = [
+            ("real_amount_bought_as_capital_goods", "sum", "real_amount_bought_as_capital_goods"),
+            ("demand", "sum", "demand"),
+            ("production", "sum", "production"),
+            ("nominal_amount_sold_in_lcu", "sum", "nominal_amount_sold_in_lcu"),
+            ("is_insolvent", "mean", "firm_insolvency_rate"),
+            ("is_insolvent", "sum", "n_bankruptcies"),
+        ]
+        for var, aggregation, output_name in industry_vars:
             # Extract data for each variable with multiindex (industry, variable)
             df_var = extract_from_simulation(sim, "GBR", var, aggregation_method=aggregation)
-            output_name = "firm_insolvency_rate" if var == "is_insolvent" else var
             df_var.columns = pd.MultiIndex.from_tuples(
                 [(ind, output_name) for ind in df_var.columns],
                 names=["var_level", "var_name"],

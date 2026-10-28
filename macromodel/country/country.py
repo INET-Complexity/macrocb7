@@ -1640,6 +1640,7 @@ class Country:
             # Bank time series
             "Bank equity": self.banks.ts.get_aggregate("equity"),
             "Bank total outstanding loans": self.banks.ts.get_aggregate("total_outstanding_loans"),
+            "Firm deposits": self.firms.ts.get_aggregate("total_deposits"),
             "Bank new loans fraction firms": self.banks.ts.get_aggregate("new_loans_fraction_firms"),
             "Bank new loans fraction households consumption": self.banks.ts.get_aggregate("new_loans_fraction_hh_cons"),
             "Bank new loans fraction mortgages": self.banks.ts.get_aggregate("new_loans_fraction_mortgages"),
