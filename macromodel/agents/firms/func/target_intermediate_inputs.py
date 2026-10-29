@@ -17,27 +17,43 @@ class TargetIntermediateInputsSetter(ABC):
     2. Adjusting targets based on financial constraints
 
     Attributes:
-        target_intermediate_inputs_fraction (float): Fraction of existing stock
-            considered available for future production
+        target_intermediate_inputs_fraction (float): Retained for the setter
+            interface. The purchase formula does not apply it.
         credit_gap_fraction (float): How much to reduce input targets when
             facing credit constraints (between 0 and 1)
+        adjustment_speed (float): Speed at which a short stock pulls the
+            planning target toward the output that stock can support
+        spare_capacity_fraction (float): Share of intermediate capacity kept
+            idle when sizing the required stock
     """
 
     def __init__(
         self,
         target_intermediate_inputs_fraction: float,
         credit_gap_fraction: float,
+        adjustment_speed: float = 0.2,
+        spare_capacity_fraction: float = 0.1,
     ) -> None:
         """Initialize the target intermediate inputs setter.
 
         Args:
-            target_intermediate_inputs_fraction (float): Fraction of existing stock
-                considered available for future production
+            target_intermediate_inputs_fraction (float): Retained for the setter
+                interface. The purchase formula does not apply it.
             credit_gap_fraction (float): How much to reduce input targets when
                 facing credit constraints (between 0 and 1)
+            adjustment_speed (float): When the current intermediate stock cannot
+                support the production target, fraction of the gap by which the
+                target used for purchases moves from that target toward the
+                output the stock can support. Defaults to 0.2.
+            spare_capacity_fraction (float): Share of intermediate capacity kept
+                idle when sizing purchases. A value of 0.1 means the stock is
+                large enough that the planning target uses 90 percent of
+                capacity. Defaults to 0.1.
         """
         self.target_intermediate_inputs_fraction = target_intermediate_inputs_fraction
         self.credit_gap_fraction = credit_gap_fraction
+        self.adjustment_speed = adjustment_speed
+        self.spare_capacity_fraction = spare_capacity_fraction
 
     @abstractmethod
     def compute_unconstrained_target_intermediate_inputs(
@@ -50,12 +66,15 @@ class TargetIntermediateInputsSetter(ABC):
         initial_production: np.ndarray,
         previous_good_prices: np.ndarray,
         substitution_bundle_matrix: np.ndarray,
+        intermediate_inputs_used_this_period: np.ndarray,
         extra_taxes: Optional[np.ndarray] = None,
     ) -> np.ndarray:
         """Calculate unconstrained target intermediate inputs for each firm.
 
         This represents the ideal amount of intermediate inputs needed,
-        before considering financial constraints.
+        before considering financial constraints. The quantity is the stock
+        required for the planning target minus the stock remaining after this
+        period's use.
 
         Args:
             current_target_production (np.ndarray): Target production levels
@@ -70,6 +89,8 @@ class TargetIntermediateInputsSetter(ABC):
             previous_good_prices (np.ndarray): Previous period's input prices
             substitution_bundle_matrix (np.ndarray): Matrix defining substitution
                 bundles for inputs (not used in Leontief technology)
+            intermediate_inputs_used_this_period (np.ndarray): Intermediate goods
+                removed from the stock by this period's production
             extra_taxes (Optional[np.ndarray], optional): Additional taxes on inputs
                 that may affect input decisions. Defaults to None.
 
@@ -110,8 +131,10 @@ class FinancialTargetIntermediateInputsSetter(TargetIntermediateInputsSetter):
     """Implementation of intermediate input targeting with financial considerations.
 
     This class implements a strategy that:
-    1. Calculates base input needs from production targets and productivity
-    2. Adjusts for existing stock levels relative to historical usage
+    1. Converts the production target into the intermediate stock required to meet it
+    2. Orders replacement of inputs used this period plus any extra stock needed
+       to close the gap between that required stock and the stock remaining
+       after use
     3. Further adjusts based on credit constraints and price expectations
 
     The approach ensures that input targets are:
@@ -130,61 +153,82 @@ class FinancialTargetIntermediateInputsSetter(TargetIntermediateInputsSetter):
         initial_production: np.ndarray,
         previous_good_prices: np.ndarray,
         substitution_bundle_matrix: np.ndarray,
+        intermediate_inputs_used_this_period: np.ndarray,
         extra_taxes: Optional[np.ndarray] = None,
     ) -> np.ndarray:
-        """Calculate unconstrained intermediate input targets with stock adjustment.
+        """Calculate unconstrained intermediate purchases as replacement plus restocking.
 
         The method:
-        1. Converts production targets to input needs using productivity matrix
-        2. Adjusts for current stock levels relative to historical usage
-        3. Ensures non-negative targets
+        1. If the current stock cannot support the production target, moves the
+           target used for purchases ``adjustment_speed`` of the way from that
+           target toward the output the stock can support.
+        2. Converts that target into the stock of each good required to support
+           it with ``spare_capacity_fraction`` of capacity left idle.
+        3. Subtracts this period's use from the current stock.
+        4. Orders the gap between required stock and that remaining stock.
+
+        The gap is replacement of inputs removed this period plus extra stock
+        when the pre-use stock is below the stock the target requires. A good
+        whose remaining stock already covers the target is not ordered. Use
+        above the stock on hand cannot be replaced beyond buying the required
+        stock.
 
         Args:
             current_target_production (np.ndarray): Target production levels
-            intermediate_inputs_productivity_matrix (np.ndarray): Input-output
-                coefficients matrix
+            intermediate_inputs_productivity_matrix (np.ndarray): Output per unit
+                of each intermediate good
             prev_intermediate_inputs_stock (np.ndarray): Current stock levels
-            initial_intermediate_inputs_stock (np.ndarray): Reference stock levels
-            prev_production (np.ndarray): Current production levels
-            initial_production (np.ndarray): Reference production levels
+            initial_intermediate_inputs_stock (np.ndarray): Reference stock levels.
+                Retained for the setter interface.
+            prev_production (np.ndarray): Production in the current period.
+                Retained for the setter interface.
+            initial_production (np.ndarray): Reference production levels.
+                Retained for the setter interface.
             previous_good_prices (np.ndarray): Previous period's input prices
             substitution_bundle_matrix (np.ndarray): Matrix defining substitution
                 bundles for inputs (not used in Leontief technology)
+            intermediate_inputs_used_this_period (np.ndarray): Intermediate goods
+                removed from the stock by this period's production
             extra_taxes (Optional[np.ndarray], optional): Additional taxes on inputs
                 that may affect input decisions. Defaults to None.
 
         Returns:
             np.ndarray: Unconstrained target intermediate inputs by firm and type
         """
-        target_intermediate_inputs = np.divide(
-            current_target_production[:, None],
-            intermediate_inputs_productivity_matrix,
-            out=np.zeros(intermediate_inputs_productivity_matrix.shape),
-            where=intermediate_inputs_productivity_matrix != 0.0,
+        del (
+            initial_intermediate_inputs_stock,
+            prev_production,
+            initial_production,
+            previous_good_prices,
+            substitution_bundle_matrix,
+            extra_taxes,
         )
 
-        # Take current stock of intermediate inputs into accounts
-        target_intermediate_inputs = np.maximum(
-            0.0,
-            target_intermediate_inputs
-            - self.target_intermediate_inputs_fraction
-            * (
-                prev_intermediate_inputs_stock
-                - (
-                    (
-                        np.divide(
-                            prev_production,
-                            initial_production,
-                            out=np.zeros(prev_production.shape),
-                            where=initial_production != 0.0,
-                        )
-                    )[:, None]
-                    * initial_intermediate_inputs_stock
-                )
-            ),
-        )
+        productivity = np.asarray(intermediate_inputs_productivity_matrix, dtype=float)
+        stock = np.asarray(prev_intermediate_inputs_stock, dtype=float)
+        used = np.asarray(intermediate_inputs_used_this_period, dtype=float)
+        target = np.asarray(current_target_production, dtype=float)
 
-        return target_intermediate_inputs
+        output_stock_can_support = np.multiply(
+            productivity,
+            stock,
+            out=np.full(productivity.shape, np.inf, dtype=float),
+            where=np.isfinite(productivity),
+        ).min(axis=1)
+        planning_target = target.copy()
+        stock_constrains_target = np.isfinite(output_stock_can_support) & (output_stock_can_support < target)
+        planning_target[stock_constrains_target] = target[stock_constrains_target] + (
+            self.adjustment_speed * (output_stock_can_support[stock_constrains_target] - target[stock_constrains_target])
+        )
+        utilised_share = 1.0 - min(max(self.spare_capacity_fraction, 0.0), 0.99)
+        intermediate_required = np.divide(
+            planning_target[:, None],
+            productivity * utilised_share,
+            out=np.zeros(productivity.shape, dtype=float),
+            where=np.isfinite(productivity) & (productivity != 0.0),
+        )
+        stock_after_use = np.maximum(0.0, stock - used)
+        return np.maximum(0.0, intermediate_required - stock_after_use)
 
     def compute_target_intermediate_inputs(
         self,
@@ -240,18 +284,31 @@ class BundleWeightedTargetIntermediateInputsSetter(FinancialTargetIntermediateIn
         target_intermediate_inputs_fraction: float,
         credit_gap_fraction: float,
         beta: float = 1.0,
+        adjustment_speed: float = 0.2,
+        spare_capacity_fraction: float = 0.1,
     ) -> None:
         """Initialize the bundle-weighted target intermediate inputs setter.
 
         Args:
-            target_intermediate_inputs_fraction (float): Fraction of existing stock
-                considered available for future production
+            target_intermediate_inputs_fraction (float): Retained for the setter
+                interface. The purchase formula does not apply it.
             credit_gap_fraction (float): How much to reduce input targets when
                 facing credit constraints (between 0 and 1)
             beta (float, optional): Parameter controlling the sensitivity of weights
                 to price and productivity differences. Defaults to 1.0.
+            adjustment_speed (float): When the current intermediate stock cannot
+                support the production target, fraction of the gap by which the
+                target used for purchases moves toward the output the stock can
+                support. Defaults to 0.2.
+            spare_capacity_fraction (float): Share of intermediate capacity kept
+                idle when sizing purchases. Defaults to 0.1.
         """
-        super().__init__(target_intermediate_inputs_fraction, credit_gap_fraction)
+        super().__init__(
+            target_intermediate_inputs_fraction,
+            credit_gap_fraction,
+            adjustment_speed=adjustment_speed,
+            spare_capacity_fraction=spare_capacity_fraction,
+        )
         self.beta = beta
 
     def compute_unconstrained_target_intermediate_inputs(
@@ -264,6 +321,7 @@ class BundleWeightedTargetIntermediateInputsSetter(FinancialTargetIntermediateIn
         initial_production: np.ndarray,
         previous_good_prices: np.ndarray,
         substitution_bundle_matrix: np.ndarray,
+        intermediate_inputs_used_this_period: np.ndarray,
         extra_taxes: Optional[np.ndarray] = None,
     ) -> np.ndarray:
         """Calculate bundle-weighted unconstrained intermediate input targets.
@@ -284,6 +342,8 @@ class BundleWeightedTargetIntermediateInputsSetter(FinancialTargetIntermediateIn
             previous_good_prices (np.ndarray): Previous period's input prices
             substitution_bundle_matrix (np.ndarray): Matrix defining substitution
                 bundles for inputs
+            intermediate_inputs_used_this_period (np.ndarray): Intermediate goods
+                removed from the stock by this period's production
             extra_taxes (Optional[np.ndarray], optional): Additional taxes on inputs
                 that may affect input decisions. Defaults to None.
 
@@ -304,6 +364,7 @@ class BundleWeightedTargetIntermediateInputsSetter(FinancialTargetIntermediateIn
             initial_production,
             previous_good_prices,
             substitution_bundle_matrix,
+            intermediate_inputs_used_this_period,
             extra_taxes,
         )
 
