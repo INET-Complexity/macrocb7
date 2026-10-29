@@ -186,16 +186,21 @@ class OfferedWageSetter(BaseModel):
 class Prices(BaseModel):
     """
     The function used to set prices.
-    Options: ConstantPriceSetter, SupplyDemandPriceSetter, CANVASPriceSetter
+    Options: DefaultPriceSetter, ExogenousPriceSetter
+
+    ``price_setting_speed_cp`` is the fraction of the gap between the
+    inflation-indexed price and the desired markup price closed each quarter.
+    Omit ``desired_markup`` to keep each firm's initial margin. Set it to a
+    number to give every firm the same target margin over unit cost.
     """
 
     name: Literal["DefaultPriceSetter", "ExogenousPriceSetter"] = "DefaultPriceSetter"
     path_name: str = "prices"
     parameters: dict[str, Any] = {
-        "price_setting_noise_std": 0.05,
+        "price_setting_noise_std": 0.01,
         "price_setting_speed_gf": 1.0,
         "price_setting_speed_dp": 0.0,
-        "price_setting_speed_cp": 0.0,
+        "price_setting_speed_cp": 0.3,
     }
 
 
