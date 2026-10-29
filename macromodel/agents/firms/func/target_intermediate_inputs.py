@@ -32,7 +32,7 @@ class TargetIntermediateInputsSetter(ABC):
         target_intermediate_inputs_fraction: float,
         credit_gap_fraction: float,
         adjustment_speed: float = 0.2,
-        spare_capacity_fraction: float = 0.1,
+        spare_capacity_fraction: float = 0.0,
     ) -> None:
         """Initialize the target intermediate inputs setter.
 
@@ -48,7 +48,7 @@ class TargetIntermediateInputsSetter(ABC):
             spare_capacity_fraction (float): Share of intermediate capacity kept
                 idle when sizing purchases. A value of 0.1 means the stock is
                 large enough that the planning target uses 90 percent of
-                capacity. Defaults to 0.1.
+                capacity. Defaults to 0.0.
         """
         self.target_intermediate_inputs_fraction = target_intermediate_inputs_fraction
         self.credit_gap_fraction = credit_gap_fraction
@@ -159,9 +159,8 @@ class FinancialTargetIntermediateInputsSetter(TargetIntermediateInputsSetter):
         """Calculate unconstrained intermediate purchases as replacement plus restocking.
 
         The method:
-        1. If the current stock cannot support the production target, moves the
-           target used for purchases ``adjustment_speed`` of the way from that
-           target toward the output the stock can support.
+        1. Treats ``current_target_production`` as the shared input planning
+           target. That target already applies ``adjustment_speed``.
         2. Converts that target into the stock of each good required to support
            it with ``spare_capacity_fraction`` of capacity left idle.
         3. Subtracts this period's use from the current stock.
@@ -207,19 +206,7 @@ class FinancialTargetIntermediateInputsSetter(TargetIntermediateInputsSetter):
         productivity = np.asarray(intermediate_inputs_productivity_matrix, dtype=float)
         stock = np.asarray(prev_intermediate_inputs_stock, dtype=float)
         used = np.asarray(intermediate_inputs_used_this_period, dtype=float)
-        target = np.asarray(current_target_production, dtype=float)
-
-        output_stock_can_support = np.multiply(
-            productivity,
-            stock,
-            out=np.full(productivity.shape, np.inf, dtype=float),
-            where=np.isfinite(productivity),
-        ).min(axis=1)
-        planning_target = target.copy()
-        stock_constrains_target = np.isfinite(output_stock_can_support) & (output_stock_can_support < target)
-        planning_target[stock_constrains_target] = target[stock_constrains_target] + (
-            self.adjustment_speed * (output_stock_can_support[stock_constrains_target] - target[stock_constrains_target])
-        )
+        planning_target = np.asarray(current_target_production, dtype=float)
         utilised_share = 1.0 - min(max(self.spare_capacity_fraction, 0.0), 0.99)
         intermediate_required = np.divide(
             planning_target[:, None],
@@ -285,7 +272,7 @@ class BundleWeightedTargetIntermediateInputsSetter(FinancialTargetIntermediateIn
         credit_gap_fraction: float,
         beta: float = 1.0,
         adjustment_speed: float = 0.2,
-        spare_capacity_fraction: float = 0.1,
+        spare_capacity_fraction: float = 0.0,
     ) -> None:
         """Initialize the bundle-weighted target intermediate inputs setter.
 
@@ -301,7 +288,7 @@ class BundleWeightedTargetIntermediateInputsSetter(FinancialTargetIntermediateIn
                 target used for purchases moves toward the output the stock can
                 support. Defaults to 0.2.
             spare_capacity_fraction (float): Share of intermediate capacity kept
-                idle when sizing purchases. Defaults to 0.1.
+                idle when sizing purchases. Defaults to 0.0.
         """
         super().__init__(
             target_intermediate_inputs_fraction,

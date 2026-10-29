@@ -32,7 +32,7 @@ class TargetCapitalInputsSetter(ABC):
         target_capital_inputs_fraction: float,
         credit_gap_fraction: float,
         adjustment_speed: float = 0.2,
-        spare_capacity_fraction: float = 0.1,
+        spare_capacity_fraction: float = 0.0,
     ):
         """Initialize the target capital inputs setter.
 
@@ -48,7 +48,7 @@ class TargetCapitalInputsSetter(ABC):
             spare_capacity_fraction (float): Share of capital capacity kept idle
                 when sizing purchases. A value of 0.2 means the stock is large
                 enough that the planning target uses 80 percent of capacity.
-                Defaults to 0.1.
+                Defaults to 0.0.
         """
         self.target_capital_inputs_fraction = target_capital_inputs_fraction
         self.credit_gap_fraction = credit_gap_fraction
@@ -168,9 +168,8 @@ class FinancialTargetCapitalInputsSetter(TargetCapitalInputsSetter):
         """Calculate unconstrained capital purchases as replacement plus expansion.
 
         The method:
-        1. If the current stock cannot support the production target, moves the
-           target used for purchases ``adjustment_speed`` of the way from that
-           target toward the output the stock can support.
+        1. Treats ``current_target_production`` as the shared input planning
+           target. That target already applies ``adjustment_speed``.
         2. Converts that target into the capital stock of each good required to
            support it with ``spare_capacity_fraction`` of capacity left idle.
         3. Subtracts this period's depreciation from the current stock.
@@ -214,23 +213,7 @@ class FinancialTargetCapitalInputsSetter(TargetCapitalInputsSetter):
             extra_taxes,
         )
 
-        output_stock_can_support = np.multiply(
-            capital_inputs_productivity_matrix,
-            prev_capital_inputs_stock,
-            out=np.full(capital_inputs_productivity_matrix.shape, np.inf, dtype=float),
-            where=np.isfinite(capital_inputs_productivity_matrix),
-        ).min(axis=1)
-        planning_target = current_target_production.copy()
-        stock_constrains_target = np.isfinite(output_stock_can_support) & (
-            output_stock_can_support < current_target_production
-        )
-        planning_target[stock_constrains_target] = current_target_production[stock_constrains_target] + (
-            self.adjustment_speed
-            * (
-                output_stock_can_support[stock_constrains_target]
-                - current_target_production[stock_constrains_target]
-            )
-        )
+        planning_target = np.asarray(current_target_production, dtype=float)
         utilised_share = 1.0 - min(max(self.spare_capacity_fraction, 0.0), 0.99)
         capital_required = np.divide(
             planning_target[:, None],
