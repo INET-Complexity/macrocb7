@@ -60,6 +60,7 @@ class TargetProductionSetter(ABC):
         capital_inputs_target_considers_capital_inputs: float,
         growth_rate: float = 0.0,
         demand_tolerance: float = 0.0,
+        beta: float = 0.8,
     ):
         """Initialize the target production setter with configuration parameters.
 
@@ -78,9 +79,13 @@ class TargetProductionSetter(ABC):
                 other setters. Defaults to 0.0.
             demand_tolerance (float, optional): Minimum unmet-demand ratio for growth-seeking
                 firms; unused by other setters. Defaults to 0.0.
+            beta (float, optional): Weight on previous-quarter demand when updating the
+                production target. The previous target keeps weight ``1 - beta``.
+                Defaults to 0.8.
         """
         self.growth_rate = growth_rate
         self.demand_tolerance = demand_tolerance
+        self.beta = clip(beta)
         self.existing_inventory_fraction = existing_inventory_fraction
         self.target_inventory_to_production_fraction = target_inventory_to_production_fraction
         self.financial_constrains_fraction = financial_constrains_fraction
@@ -374,39 +379,32 @@ class DefaultTargetProductionSetter(TargetProductionSetter):
 
 
 class GrowthSeekingTargetProductionSetter(DefaultTargetProductionSetter):
-    """Target production setting in which firms raise output only to meet unmet demand.
+    """Production target as a weighted average of the previous target and previous demand.
 
-    A firm may raise production only when last period's realised demand exceeded
-    production by more than `demand_tolerance`. Those firms target at least
-    `(1 + growth_rate)` times last period's production. Every other firm keeps the
-    default target, capped at last period's production. `growth_rate` and
-    `demand_tolerance` are set in the TargetProduction configuration.
+    The target for this quarter is ``(1 - beta)`` times the previous quarter's
+    production target plus ``beta`` times observed demand from the previous quarter.
+    ``beta`` is set in the TargetProduction configuration and defaults to 0.8.
+    When no previous target exists, the target is previous demand.
     """
 
     def compute_target_production(self, previous_demand: Optional[np.ndarray] = None, **kwargs) -> np.ndarray:
-        """Calculate target production, raising it only when unmet demand is large.
-
-        Unmet demand is realised demand minus production. Production is allowed to
-        rise only when that gap is strictly larger than `demand_tolerance` times
-        previous production.
+        """Update the production target from the previous target and previous demand.
 
         Args:
-            previous_demand (np.ndarray, optional): Previous period realised demand
-            **kwargs: Same arguments as DefaultTargetProductionSetter.compute_target_production
+            previous_demand (np.ndarray, optional): Observed demand from the previous quarter.
+                Falls back to the default demand-based target when omitted.
+            **kwargs: Same arguments as DefaultTargetProductionSetter.compute_target_production.
+                ``current_target_production`` is the previous quarter's production target.
 
         Returns:
             np.ndarray: Target production quantities for each firm
         """
-        target = super().compute_target_production(**kwargs)
         if previous_demand is None:
-            return target
+            return super().compute_target_production(**kwargs)
 
-        previous_production = kwargs["previous_production"]
-        unmet_demand_exceeds_tolerance = (previous_demand - previous_production) > (
-            self.demand_tolerance * previous_production
-        )
-        return np.where(
-            unmet_demand_exceeds_tolerance,
-            np.maximum(target, (1 + self.growth_rate) * previous_production),
-            np.minimum(target, previous_production),
+        previous_target = kwargs["current_target_production"]
+        usable_previous_target = np.where(np.isfinite(previous_target), previous_target, previous_demand)
+        return np.maximum(
+            1e-12,
+            (1.0 - self.beta) * usable_previous_target + self.beta * previous_demand,
         )
