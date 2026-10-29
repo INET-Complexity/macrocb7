@@ -3,10 +3,11 @@ import numpy as np
 from macromodel.agents.firms.func.target_capital_inputs import FinancialTargetCapitalInputsSetter
 
 
-def _setter() -> FinancialTargetCapitalInputsSetter:
+def _setter(adjustment_speed: float = 0.0) -> FinancialTargetCapitalInputsSetter:
     return FinancialTargetCapitalInputsSetter(
         target_capital_inputs_fraction=0.0,
         credit_gap_fraction=0.0,
+        adjustment_speed=adjustment_speed,
     )
 
 
@@ -68,6 +69,32 @@ def test_depreciation_above_the_stock_is_not_bought_back_beyond_the_required_sto
     )
     # Remaining stock is 0. The firm buys the required stock of 10, not the depreciation of 5.
     np.testing.assert_allclose(purchase, np.array([[10.0]]))
+
+
+def test_adjustment_speed_moves_the_purchase_target_toward_stock_capacity():
+    """Stock supports 60 and the headline target is 100, so speed 0.2 plans for 92."""
+    setter = _setter(adjustment_speed=0.2)
+    purchase = _purchase(
+        setter,
+        target_production=np.array([100.0]),
+        productivity=np.array([[1.0]]),
+        stock=np.array([[60.0]]),
+        depreciation=np.array([[0.0]]),
+    )
+    # Required stock at the adjusted target is 92. The firm already holds 60.
+    np.testing.assert_allclose(purchase, np.array([[32.0]]))
+
+
+def test_adjustment_speed_leaves_the_target_unchanged_when_stock_can_support_it():
+    setter = _setter(adjustment_speed=0.2)
+    purchase = _purchase(
+        setter,
+        target_production=np.array([50.0]),
+        productivity=np.array([[1.0]]),
+        stock=np.array([[80.0]]),
+        depreciation=np.array([[0.0]]),
+    )
+    np.testing.assert_allclose(purchase, np.array([[0.0]]))
 
 
 def test_infinite_productivity_requires_no_capital():
