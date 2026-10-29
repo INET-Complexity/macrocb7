@@ -72,8 +72,8 @@ def test_use_above_the_stock_is_not_bought_back_beyond_the_required_stock():
     np.testing.assert_allclose(purchase, np.array([[10.0]]))
 
 
-def test_adjustment_speed_moves_the_purchase_target_toward_stock_capacity():
-    """Stock supports 60 and the headline target is 100, so speed 0.2 plans for 92."""
+def test_purchase_uses_the_supplied_planning_target():
+    """The capacity blend is applied before this setter. A target of 100 is ordered in full."""
     setter = _setter(adjustment_speed=0.2)
     purchase = _purchase(
         setter,
@@ -82,8 +82,7 @@ def test_adjustment_speed_moves_the_purchase_target_toward_stock_capacity():
         stock=np.array([[60.0]]),
         used=np.array([[0.0]]),
     )
-    # Required stock at the adjusted target is 92. The firm already holds 60.
-    np.testing.assert_allclose(purchase, np.array([[32.0]]))
+    np.testing.assert_allclose(purchase, np.array([[40.0]]))
 
 
 def test_adjustment_speed_leaves_the_target_unchanged_when_stock_can_support_it():
