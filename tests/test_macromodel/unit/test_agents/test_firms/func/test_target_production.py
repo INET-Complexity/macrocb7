@@ -1,6 +1,7 @@
 import numpy as np
 
 from macromodel.agents.firms.func.target_production import (
+    DefaultTargetProductionSetter,
     GrowthSeekingTargetProductionSetter,
 )
 from macromodel.configurations.firms_configuration import (
@@ -65,8 +66,52 @@ def test_target_is_a_weighted_average_of_previous_target_and_previous_demand():
         previous_target=np.array([100.0]),
         previous_demand=np.array([150.0]),
     )
-    # Default beta is 0.8: 0.2 * 100 + 0.8 * 150 = 140.
-    assert result[0] == 140.0
+    # Default weight_B is 0.5: 0.5 * 100 + 0.5 * 150 = 125.
+    assert result[0] == 125.0
+
+
+def _planning_setter(adjustment_speed: float = 0.2) -> DefaultTargetProductionSetter:
+    return DefaultTargetProductionSetter(
+        existing_inventory_fraction=0.0,
+        target_inventory_to_production_fraction=0.0,
+        financial_constrains_fraction=0.0,
+        maximum_debt_to_equity_ratio=2.0,
+        intermediate_inputs_target_considers_labour_inputs=0.2,
+        intermediate_inputs_target_considers_intermediate_inputs=0.2,
+        intermediate_inputs_target_considers_capital_inputs=0.2,
+        capital_inputs_target_considers_labour_inputs=0.2,
+        capital_inputs_target_considers_intermediate_inputs=0.2,
+        capital_inputs_target_considers_capital_inputs=0.2,
+        adjustment_speed=adjustment_speed,
+    )
+
+
+def _planning_target(setter, headline, labour, intermediate, capital):
+    return setter.compute_input_planning_target(
+        current_target_production=np.asarray(headline, dtype=float),
+        current_limiting_labour_inputs=np.asarray(labour, dtype=float),
+        current_limiting_intermediate_inputs=np.asarray(intermediate, dtype=float),
+        current_limiting_capital_inputs=np.asarray(capital, dtype=float),
+    )
+
+
+def test_planning_target_keeps_the_lowest_adjustment_toward_binding_capacity():
+    setter = _planning_setter(adjustment_speed=0.2)
+    # Labour pull is 94, capital pull is 92, intermediates are above the headline.
+    result = _planning_target(setter, headline=[100.0], labour=[70.0], intermediate=[150.0], capital=[60.0])
+    assert result[0] == 92.0
+
+
+def test_planning_target_is_unchanged_when_every_input_can_support_the_headline():
+    setter = _planning_setter(adjustment_speed=0.2)
+    result = _planning_target(setter, headline=[50.0], labour=[80.0], intermediate=[90.0], capital=[70.0])
+    assert result[0] == 50.0
+
+
+def test_planning_target_ignores_non_finite_capacity():
+    setter = _planning_setter(adjustment_speed=0.2)
+    result = _planning_target(setter, headline=[100.0], labour=[np.nan], intermediate=[np.inf], capital=[60.0])
+    assert result[0] == 92.0
 
 
 def test_missing_previous_target_uses_previous_demand():
