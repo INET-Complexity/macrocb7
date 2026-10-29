@@ -225,8 +225,7 @@ class TargetCapitalInputs(BaseModel):
     parameters: dict[str, Any] = {
         "target_capital_inputs_fraction": 0.0,
         "credit_gap_fraction": 0.0,
-        "adjustment_speed": 0.2,
-        "spare_capacity_fraction": 0.1,
+        "spare_capacity_fraction": 0.0,
     }
 
 
@@ -254,8 +253,7 @@ class TargetIntermediateInputs(BaseModel):
     parameters: dict[str, Any] = {
         "target_intermediate_inputs_fraction": 0.0,
         "credit_gap_fraction": 0.0,
-        "adjustment_speed": 0.2,
-        "spare_capacity_fraction": 0.1,
+        "spare_capacity_fraction": 0.0,
     }
 
 
@@ -298,7 +296,9 @@ class TargetProduction(BaseModel):
         # Only used by GrowthSeekingTargetProductionSetter
         "growth_rate": 0.05,
         "demand_tolerance": 0.05,
-        "beta": 0.8,
+        "weight_B": 0.5,
+        # Shared planning target for hiring, intermediate purchases, and capital purchases
+        "adjustment_speed": 0.2,
     }
 
 
