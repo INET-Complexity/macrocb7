@@ -296,7 +296,7 @@ class TargetProduction(BaseModel):
         # Only used by GrowthSeekingTargetProductionSetter
         "growth_rate": 0.05,
         "demand_tolerance": 0.05,
-        "weight_B": 0.5,
+        "weight_B": 0.2,
         # Shared planning target for hiring, intermediate purchases, and capital purchases
         "adjustment_speed": 0.2,
     }

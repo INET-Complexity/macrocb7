@@ -60,7 +60,7 @@ class TargetProductionSetter(ABC):
         capital_inputs_target_considers_capital_inputs: float,
         growth_rate: float = 0.0,
         demand_tolerance: float = 0.0,
-        weight_B: float = 0.5,
+        weight_B: float = 0.2,
         adjustment_speed: float = 0.2,
     ):
         """Initialize the target production setter with configuration parameters.
@@ -82,7 +82,7 @@ class TargetProductionSetter(ABC):
                 firms; unused by other setters. Defaults to 0.0.
             weight_B (float, optional): Weight on previous-quarter demand when updating the
                 production target. The previous target keeps weight ``1 - weight_B``.
-                Defaults to 0.5.
+                Defaults to 0.2.
             adjustment_speed (float, optional): When an input can support less than the
                 headline production target, fraction of that gap by which the shared
                 input planning target moves toward that input's capacity. The lowest
@@ -408,7 +408,7 @@ class GrowthSeekingTargetProductionSetter(DefaultTargetProductionSetter):
 
     The target for this quarter is ``(1 - weight_B)`` times the previous quarter's
     production target plus ``weight_B`` times observed demand from the previous quarter.
-    ``weight_B`` is set in the TargetProduction configuration and defaults to 0.5.
+    ``weight_B`` is set in the TargetProduction configuration and defaults to 0.2.
     When no previous target exists, the target is previous demand.
     """
 
