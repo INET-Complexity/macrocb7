@@ -115,6 +115,8 @@ class TestProductionSetter:
             target_intermediate_inputs_fraction=0.8,
             credit_gap_fraction=0.5,
             beta=2.0,  # Higher sensitivity to price/productivity differences
+            adjustment_speed=0.0,
+            spare_capacity_fraction=0.0,
         )
 
         result = setter.compute_unconstrained_target_intermediate_inputs(
@@ -126,6 +128,7 @@ class TestProductionSetter:
             initial_production,
             previous_good_prices,
             substitution_bundle_matrix,
+            prev_intermediate_inputs_stock,
             extra_taxes,
         )
 
