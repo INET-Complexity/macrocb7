@@ -27,7 +27,12 @@ class TargetCapitalInputsSetter(ABC):
             when facing credit constraints (between 0 and 1)
     """
 
-    def __init__(self, target_capital_inputs_fraction: float, credit_gap_fraction: float):
+    def __init__(
+        self,
+        target_capital_inputs_fraction: float,
+        credit_gap_fraction: float,
+        adjustment_speed: float = 0.2,
+    ):
         """Initialize the target capital inputs setter.
 
         Args:
@@ -35,9 +40,14 @@ class TargetCapitalInputsSetter(ABC):
                 stock considered available for future production
             credit_gap_fraction (float): How much to reduce capital targets
                 when facing credit constraints (between 0 and 1)
+            adjustment_speed (float): When the current capital stock cannot
+                support the production target, fraction of the gap by which the
+                target used for capital purchases moves from that target toward
+                the output the stock can support. Defaults to 0.2.
         """
         self.target_capital_inputs_fraction = target_capital_inputs_fraction
         self.credit_gap_fraction = credit_gap_fraction
+        self.adjustment_speed = adjustment_speed
 
     @abstractmethod
     def compute_unconstrained_target_capital_inputs(
@@ -152,11 +162,13 @@ class FinancialTargetCapitalInputsSetter(TargetCapitalInputsSetter):
         """Calculate unconstrained capital purchases as replacement plus expansion.
 
         The method:
-        1. Converts the production target into the capital stock of each good
-           required to support it, using the reciprocal of the productivity
-           coefficient.
-        2. Subtracts this period's depreciation from the current stock.
-        3. Orders the gap between required stock and that remaining stock.
+        1. If the current stock cannot support the production target, moves the
+           target used for purchases ``adjustment_speed`` of the way from that
+           target toward the output the stock can support.
+        2. Converts that target into the capital stock of each good required to
+           support it, using the reciprocal of the productivity coefficient.
+        3. Subtracts this period's depreciation from the current stock.
+        4. Orders the gap between required stock and that remaining stock.
 
         The gap is replacement of capital removed this period plus expansion
         when the pre-depreciation stock is below the stock the target requires.
@@ -196,8 +208,25 @@ class FinancialTargetCapitalInputsSetter(TargetCapitalInputsSetter):
             extra_taxes,
         )
 
+        output_stock_can_support = np.multiply(
+            capital_inputs_productivity_matrix,
+            prev_capital_inputs_stock,
+            out=np.full(capital_inputs_productivity_matrix.shape, np.inf, dtype=float),
+            where=np.isfinite(capital_inputs_productivity_matrix),
+        ).min(axis=1)
+        planning_target = current_target_production.copy()
+        stock_constrains_target = np.isfinite(output_stock_can_support) & (
+            output_stock_can_support < current_target_production
+        )
+        planning_target[stock_constrains_target] = current_target_production[stock_constrains_target] + (
+            self.adjustment_speed
+            * (
+                output_stock_can_support[stock_constrains_target]
+                - current_target_production[stock_constrains_target]
+            )
+        )
         capital_required = np.divide(
-            current_target_production[:, None],
+            planning_target[:, None],
             capital_inputs_productivity_matrix,
             out=np.zeros_like(capital_inputs_productivity_matrix),
             where=np.isfinite(capital_inputs_productivity_matrix) & (capital_inputs_productivity_matrix != 0.0),
