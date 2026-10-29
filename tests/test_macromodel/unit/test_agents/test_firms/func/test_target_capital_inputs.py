@@ -3,11 +3,15 @@ import numpy as np
 from macromodel.agents.firms.func.target_capital_inputs import FinancialTargetCapitalInputsSetter
 
 
-def _setter(adjustment_speed: float = 0.0) -> FinancialTargetCapitalInputsSetter:
+def _setter(
+    adjustment_speed: float = 0.0,
+    spare_capacity_fraction: float = 0.0,
+) -> FinancialTargetCapitalInputsSetter:
     return FinancialTargetCapitalInputsSetter(
         target_capital_inputs_fraction=0.0,
         credit_gap_fraction=0.0,
         adjustment_speed=adjustment_speed,
+        spare_capacity_fraction=spare_capacity_fraction,
     )
 
 
@@ -95,6 +99,20 @@ def test_adjustment_speed_leaves_the_target_unchanged_when_stock_can_support_it(
         depreciation=np.array([[0.0]]),
     )
     np.testing.assert_allclose(purchase, np.array([[0.0]]))
+
+
+def test_spare_capacity_raises_the_stock_required_for_the_planning_target():
+    """20 percent spare capacity means the target uses 80 percent of the stock."""
+    setter = _setter(spare_capacity_fraction=0.2)
+    purchase = _purchase(
+        setter,
+        target_production=np.array([100.0]),
+        productivity=np.array([[4.0]]),
+        stock=np.array([[25.0]]),
+        depreciation=np.array([[0.0]]),
+    )
+    # Minimum stock for 100 units is 25. With 20 percent idle, required stock is 31.25.
+    np.testing.assert_allclose(purchase, np.array([[6.25]]))
 
 
 def test_infinite_productivity_requires_no_capital():

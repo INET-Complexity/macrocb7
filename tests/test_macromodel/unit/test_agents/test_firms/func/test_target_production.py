@@ -35,15 +35,17 @@ def _growth_seeking_setter() -> GrowthSeekingTargetProductionSetter:
     )
 
 
-def _target(setter, previous_production, previous_demand, estimated_demand):
-    shape = np.shape(previous_production)
+def _target(setter, previous_target, previous_demand, estimated_demand=None):
+    shape = np.shape(previous_demand)
     zeros = np.zeros(shape)
+    if estimated_demand is None:
+        estimated_demand = previous_demand
     return setter.compute_target_production(
         current_estimated_demand=np.asarray(estimated_demand, dtype=float),
         initial_inventory=zeros,
         previous_inventory=zeros,
-        previous_production=np.asarray(previous_production, dtype=float),
-        current_target_production=zeros,
+        previous_production=zeros,
+        current_target_production=np.asarray(previous_target, dtype=float),
         current_limiting_intermediate_inputs=zeros,
         current_limiting_capital_inputs=zeros,
         current_firm_equity=zeros,
@@ -56,29 +58,22 @@ def _target(setter, previous_production, previous_demand, estimated_demand):
     )
 
 
-def test_production_rises_only_when_unmet_demand_exceeds_tolerance():
+def test_target_is_a_weighted_average_of_previous_target_and_previous_demand():
     setter = _growth_seeking_setter()
-    previous_production = np.array([100.0, 100.0, 100.0, 100.0])
-    # 6% unmet, exactly 5%, 4% unmet, and demand below production.
-    previous_demand = np.array([106.0, 105.0, 104.0, 90.0])
-    estimated_demand = np.array([100.0, 110.0, 108.0, 120.0])
-
-    result = _target(setter, previous_production, previous_demand, estimated_demand)
-
-    assert result[0] == 105.0
-    assert result[1] == 100.0
-    assert result[2] == 100.0
-    assert result[3] == 100.0
-
-
-def test_large_unmet_demand_keeps_a_higher_demand_based_target():
-    setter = _growth_seeking_setter()
-
     result = _target(
         setter,
-        previous_production=np.array([100.0]),
-        previous_demand=np.array([120.0]),
-        estimated_demand=np.array([130.0]),
+        previous_target=np.array([100.0]),
+        previous_demand=np.array([150.0]),
     )
+    # Default beta is 0.8: 0.2 * 100 + 0.8 * 150 = 140.
+    assert result[0] == 140.0
 
-    assert result[0] == 130.0
+
+def test_missing_previous_target_uses_previous_demand():
+    setter = _growth_seeking_setter()
+    result = _target(
+        setter,
+        previous_target=np.array([np.nan]),
+        previous_demand=np.array([80.0]),
+    )
+    assert result[0] == 80.0
