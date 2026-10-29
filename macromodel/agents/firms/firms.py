@@ -1119,12 +1119,10 @@ class Firms(Agent):
     ) -> np.ndarray:
         """Calculate unconstrained demand for intermediate inputs.
 
-        Determines optimal intermediate input requirements without
-        considering financial or supply constraints, based on:
-        - Target production
-        - Input-output coefficients
-        - Current stocks
-        - Production history
+        Orders the intermediate stock required by the intermediate-input
+        production target, minus the stock that remains after this period's
+        use. That gap is replacement of inputs used this period plus extra
+        stock when the current stock cannot support the target.
 
         Args:
             good_prices (np.ndarray): Current prices for inputs
@@ -1133,6 +1131,13 @@ class Firms(Agent):
         Returns:
             np.ndarray: Unconstrained intermediate input demand for each firm
         """
+        intermediate_inputs_used_this_period = self.functions["production"].compute_intermediate_inputs_used(
+            realised_production=self.ts.current("production"),
+            intermediate_inputs_productivity_matrix=self.get_effective_intermediate_coefficients(),
+            intermediate_inputs_stock=self.ts.current("intermediate_inputs_stock"),
+            goods_criticality_matrix=self.goods_criticality_matrix,
+            substitution_bundle_matrix=self.substitution_bundles,
+        )
         return self.functions["target_intermediate_inputs"].compute_unconstrained_target_intermediate_inputs(
             current_target_production=self.ts.current("target_intermediate_inputs_production"),
             intermediate_inputs_productivity_matrix=self.get_effective_intermediate_coefficients_for_planning(),
@@ -1142,6 +1147,7 @@ class Firms(Agent):
             initial_production=self.ts.initial("production"),
             previous_good_prices=good_prices,
             substitution_bundle_matrix=self.substitution_bundles,
+            intermediate_inputs_used_this_period=intermediate_inputs_used_this_period,
             extra_taxes=extra_taxes,
         )
 
