@@ -50,6 +50,8 @@ class TargetCapitalInputsSetter(ABC):
         initial_production: np.ndarray,
         previous_good_prices: np.ndarray,
         substitution_bundle_matrix: np.ndarray,
+        capital_inputs_productivity_matrix: np.ndarray,
+        capital_depreciated_this_period: np.ndarray,
         extra_taxes: Optional[np.ndarray] = None,
     ) -> np.ndarray:
         """Calculate unconstrained target capital inputs for each firm.
@@ -57,23 +59,28 @@ class TargetCapitalInputsSetter(ABC):
         Determines ideal capital input needs before considering
         financial constraints, based on:
         - Production targets
-        - Depreciation rates
+        - Capital productivity coefficients
+        - Depreciation of the current capital stock
         - Current stock levels
-        - Historical usage patterns
 
         Args:
             current_target_production (np.ndarray): Target production levels
             capital_inputs_depreciation_matrix (np.ndarray): Depreciation
-                rates for different capital types
+                coefficients for different capital types
             prev_capital_inputs_stock (np.ndarray): Current capital stock
                 by type
             initial_capital_inputs_stock (np.ndarray): Initial capital stock
                 levels by type
-            prev_production (np.ndarray): Previous production levels
+            prev_production (np.ndarray): Production that depreciates the
+                stock in the current period
             initial_production (np.ndarray): Initial production levels
             previous_good_prices (np.ndarray): Previous period's input prices
             substitution_bundle_matrix (np.ndarray): Matrix defining substitution
                 bundles for inputs (not used in Leontief technology)
+            capital_inputs_productivity_matrix (np.ndarray): Output per unit of
+                each capital good. Capital required is the reciprocal.
+            capital_depreciated_this_period (np.ndarray): Capital goods removed
+                from the stock by this period's production
             extra_taxes (Optional[np.ndarray], optional): Additional taxes on inputs
                 that may affect input decisions. Defaults to None.
 
@@ -116,8 +123,10 @@ class FinancialTargetCapitalInputsSetter(TargetCapitalInputsSetter):
     """Implementation of capital input targeting with financial considerations.
 
     This class implements a strategy that:
-    1. Calculates base capital needs from production and depreciation
-    2. Adjusts for existing stock levels relative to historical usage
+    1. Converts the production target into the capital stock required to meet it
+    2. Orders replacement of this period's depreciation plus any expansion needed
+       to close the gap between that required stock and the stock remaining
+       after depreciation
     3. Further adjusts based on credit constraints and price expectations
 
     The approach ensures that capital targets are:
@@ -136,59 +145,68 @@ class FinancialTargetCapitalInputsSetter(TargetCapitalInputsSetter):
         initial_production: np.ndarray,
         previous_good_prices: np.ndarray,
         substitution_bundle_matrix: np.ndarray,
+        capital_inputs_productivity_matrix: np.ndarray,
+        capital_depreciated_this_period: np.ndarray,
         extra_taxes: Optional[np.ndarray] = None,
     ) -> np.ndarray:
-        """Calculate unconstrained capital input targets with stock adjustment.
+        """Calculate unconstrained capital purchases as replacement plus expansion.
 
         The method:
-        1. Calculates base capital needs from production and depreciation
-        2. Adjusts for current stock levels relative to historical usage
-        3. Ensures non-negative targets
+        1. Converts the production target into the capital stock of each good
+           required to support it, using the reciprocal of the productivity
+           coefficient.
+        2. Subtracts this period's depreciation from the current stock.
+        3. Orders the gap between required stock and that remaining stock.
+
+        The gap is replacement of capital removed this period plus expansion
+        when the pre-depreciation stock is below the stock the target requires.
+        A good whose remaining stock already covers the target is not ordered.
+        Depreciation above the stock on hand cannot be replaced beyond buying
+        the required stock.
 
         Args:
             current_target_production (np.ndarray): Target production levels
-            capital_inputs_depreciation_matrix (np.ndarray): Depreciation rates
+            capital_inputs_depreciation_matrix (np.ndarray): Depreciation
+                coefficients. Retained for the setter interface; the depreciated
+                quantity is ``capital_depreciated_this_period``.
             prev_capital_inputs_stock (np.ndarray): Current stock levels
             initial_capital_inputs_stock (np.ndarray): Reference stock levels
-            prev_production (np.ndarray): Current production levels
+            prev_production (np.ndarray): Production in the current period
             initial_production (np.ndarray): Reference production levels
             previous_good_prices (np.ndarray): Previous period's input prices
             substitution_bundle_matrix (np.ndarray): Matrix defining substitution
                 bundles for inputs (not used in Leontief technology)
+            capital_inputs_productivity_matrix (np.ndarray): Output per unit of
+                each capital good
+            capital_depreciated_this_period (np.ndarray): Capital goods removed
+                from the stock by this period's production
             extra_taxes (Optional[np.ndarray], optional): Additional taxes on inputs
                 that may affect input decisions. Defaults to None.
 
         Returns:
             np.ndarray: Unconstrained target capital inputs by firm and type
         """
-        target_capital_inputs = np.multiply(
-            current_target_production[:, None],
+        del (
             capital_inputs_depreciation_matrix,
-            out=np.zeros_like(capital_inputs_depreciation_matrix),
+            initial_capital_inputs_stock,
+            prev_production,
+            initial_production,
+            previous_good_prices,
+            substitution_bundle_matrix,
+            extra_taxes,
         )
 
-        # Take current stock of capital inputs into accounts
-        target_capital_inputs = np.maximum(
+        capital_required = np.divide(
+            current_target_production[:, None],
+            capital_inputs_productivity_matrix,
+            out=np.zeros_like(capital_inputs_productivity_matrix),
+            where=np.isfinite(capital_inputs_productivity_matrix) & (capital_inputs_productivity_matrix != 0.0),
+        )
+        stock_after_depreciation = np.maximum(
             0.0,
-            target_capital_inputs
-            - self.target_capital_inputs_fraction
-            * (
-                prev_capital_inputs_stock
-                - (
-                    (
-                        np.divide(
-                            prev_production,
-                            initial_production,
-                            out=np.zeros_like(prev_production),
-                            where=initial_production != 0.0,
-                        )
-                    )[:, None]
-                    * initial_capital_inputs_stock
-                )
-            ),
+            prev_capital_inputs_stock - capital_depreciated_this_period,
         )
-
-        return target_capital_inputs
+        return np.maximum(0.0, capital_required - stock_after_depreciation)
 
     def compute_target_capital_inputs(
         self,
@@ -268,6 +286,8 @@ class BundleWeightedTargetCapitalInputsSetter(FinancialTargetCapitalInputsSetter
         initial_production: np.ndarray,
         previous_good_prices: np.ndarray,
         substitution_bundle_matrix: np.ndarray,
+        capital_inputs_productivity_matrix: np.ndarray,
+        capital_depreciated_this_period: np.ndarray,
         extra_taxes: Optional[np.ndarray] = None,
     ) -> np.ndarray:
         """Calculate bundle-weighted unconstrained capital input targets.
@@ -287,6 +307,10 @@ class BundleWeightedTargetCapitalInputsSetter(FinancialTargetCapitalInputsSetter
             previous_good_prices (np.ndarray): Previous period's input prices
             substitution_bundle_matrix (np.ndarray): Matrix defining substitution
                 bundles for inputs
+            capital_inputs_productivity_matrix (np.ndarray): Output per unit of
+                each capital good
+            capital_depreciated_this_period (np.ndarray): Capital goods removed
+                from the stock by this period's production
             extra_taxes (Optional[np.ndarray], optional): Additional taxes on inputs
                 that may affect input decisions. Defaults to None.
 
@@ -307,6 +331,8 @@ class BundleWeightedTargetCapitalInputsSetter(FinancialTargetCapitalInputsSetter
             initial_production,
             previous_good_prices,
             substitution_bundle_matrix,
+            capital_inputs_productivity_matrix,
+            capital_depreciated_this_period,
             extra_taxes,
         )
 

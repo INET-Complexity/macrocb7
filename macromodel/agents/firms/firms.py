@@ -1118,12 +1118,11 @@ class Firms(Agent):
     ) -> np.ndarray:
         """Calculate unconstrained demand for capital inputs.
 
-        Determines optimal capital input requirements without
-        considering financial or supply constraints, based on:
-        - Target production
-        - Capital productivity coefficients
-        - Current capital stock
-        - Production history
+        Orders the capital stock required by the capital-input production
+        target, minus the stock that remains after this period's depreciation.
+        That gap is replacement of depreciated capital plus expansion when the
+        current stock cannot support the target. Additional depreciation set by
+        pre-hooks is added afterwards.
 
         Args:
             good_prices: np.ndarray
@@ -1132,19 +1131,27 @@ class Firms(Agent):
         Returns:
             np.ndarray: Unconstrained capital input demand for each firm
         """
+        depreciation_matrix = self.base_capital_inputs_depreciation_matrix[:, self.states["Industry"]].T
+        capital_depreciated_this_period = self.functions["production"].compute_capital_inputs_used(
+            realised_production=self.ts.current("production"),
+            capital_inputs_depreciation_matrix=depreciation_matrix,
+            capital_inputs_stock=self.ts.current("capital_inputs_stock"),
+            goods_criticality_matrix=self.goods_criticality_matrix,
+            substitution_bundle_matrix=self.substitution_bundles,
+        )
         base_target_capital_inputs = self.functions[
             "target_capital_inputs"
         ].compute_unconstrained_target_capital_inputs(
             current_target_production=self.ts.current("target_capital_inputs_production"),
-            capital_inputs_depreciation_matrix=self.base_capital_inputs_depreciation_matrix[
-                :, self.states["Industry"]
-            ].T,
+            capital_inputs_depreciation_matrix=depreciation_matrix,
             prev_capital_inputs_stock=self.ts.current("capital_inputs_stock"),
             initial_capital_inputs_stock=self.ts.initial("capital_inputs_stock"),
             prev_production=self.ts.current("production"),
             initial_production=self.ts.initial("production"),
             substitution_bundle_matrix=self.substitution_bundles,
             previous_good_prices=good_prices,
+            capital_inputs_productivity_matrix=self.get_effective_capital_coefficients(),
+            capital_depreciated_this_period=capital_depreciated_this_period,
             extra_taxes=extra_taxes,
         )
 
