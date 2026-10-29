@@ -226,6 +226,7 @@ class TargetCapitalInputs(BaseModel):
         "target_capital_inputs_fraction": 0.0,
         "credit_gap_fraction": 0.0,
         "adjustment_speed": 0.2,
+        "spare_capacity_fraction": 0.1,
     }
 
 
@@ -292,6 +293,7 @@ class TargetProduction(BaseModel):
         # Only used by GrowthSeekingTargetProductionSetter
         "growth_rate": 0.05,
         "demand_tolerance": 0.05,
+        "beta": 0.8,
     }
 
 
