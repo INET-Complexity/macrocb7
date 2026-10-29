@@ -592,9 +592,10 @@ class Firms(Agent):
                 bank_overdraft_rate_on_firm_deposits=bank_overdraft_rate_on_firm_deposits,
             )
         )
-        self.ts.desired_labour_inputs.append(self.compute_desired_labour_inputs())
-        self.ts.target_intermediate_inputs_production.append(self.compute_target_intermediate_inputs_production())
-        self.ts.target_capital_inputs_production.append(self.compute_target_capital_inputs_production())
+        planning_target = fillna(self.compute_input_planning_target())
+        self.ts.desired_labour_inputs.append(planning_target)
+        self.ts.target_intermediate_inputs_production.append(planning_target.copy())
+        self.ts.target_capital_inputs_production.append(planning_target.copy())
 
         # Plan productivity investment using industry-level prices
         total_investment, tfp_investment, technical_investment = self.plan_productivity_investment(
@@ -724,84 +725,31 @@ class Firms(Agent):
             previous_demand=self.ts.current("demand"),
         )
 
-    def compute_target_intermediate_inputs_production(self) -> np.ndarray:
-        """Calculate target intermediate input production levels.
+    def compute_input_planning_target(self) -> np.ndarray:
+        """Calculate the shared planning target for hiring and input purchases.
 
-        Determines constrained intermediate input targets based on:
-        - Previous production
-        - Target production
-        - Input constraints (labor, intermediate, capital)
-        - Financial constraints (equity, debt)
+        For every input whose capacity is below the headline production target,
+        move ``adjustment_speed`` of the way toward that capacity and keep the
+        lowest result. Hiring, intermediate purchases, and capital purchases
+        all use this target.
 
         Returns:
-            np.ndarray: Target intermediate input production for each firm
+            np.ndarray: Shared planning target for each firm
         """
-
-        target_intermediate_inputs = self.functions[
-            "target_production"
-        ].compute_constrained_intermediate_inputs_target_production(
-            previous_production=self.ts.current("production"),
+        return self.functions["target_production"].compute_input_planning_target(
             current_target_production=self.ts.current("target_production"),
             current_limiting_labour_inputs=self.ts.current("labour_inputs"),
             current_limiting_intermediate_inputs=self.ts.current("limiting_intermediate_inputs"),
             current_limiting_capital_inputs=self.ts.current("limiting_capital_inputs"),
-            current_firm_equity=self.ts.current("equity"),
-            current_firm_debt=self.ts.current("debt"),
-            previous_loans_applied_for=self.ts.current("target_short_term_credit")
-            + self.ts.current("target_long_term_credit"),
         )
-
-        target_intermediate_inputs = fillna(target_intermediate_inputs)
-
-        return target_intermediate_inputs
-
-    def compute_target_capital_inputs_production(self) -> np.ndarray:
-        """Calculate target capital input production levels.
-
-        Determines constrained capital input targets based on:
-        - Previous production
-        - Target production
-        - Input constraints (labor, intermediate, capital)
-        - Financial constraints (equity, debt)
-
-        Returns:
-            np.ndarray: Target capital input production for each firm
-        """
-
-        target_capital_inputs = self.functions[
-            "target_production"
-        ].compute_constrained_capital_inputs_target_production(
-            previous_production=self.ts.current("production"),
-            current_target_production=self.ts.current("target_production"),
-            current_limiting_labour_inputs=self.ts.current("labour_inputs"),
-            current_limiting_intermediate_inputs=self.ts.current("limiting_intermediate_inputs"),
-            current_limiting_capital_inputs=self.ts.current("limiting_capital_inputs"),
-            current_firm_equity=self.ts.current("equity"),
-            current_firm_debt=self.ts.current("debt"),
-            previous_loans_applied_for=self.ts.current("target_short_term_credit")
-            + self.ts.current("target_long_term_credit"),
-        )
-
-        target_capital_inputs = fillna(target_capital_inputs)
-
-        return target_capital_inputs
 
     def compute_desired_labour_inputs(self) -> np.ndarray:
-        """Calculate desired labor inputs for production.
-
-        Determines optimal labor requirements based on:
-        - Target production levels
-        - Intermediate input constraints
-        - Capital input constraints
+        """Return the shared planning target used as the hiring target.
 
         Returns:
-            np.ndarray: Desired labor inputs for each firm
+            np.ndarray: Desired labour input, in units of output, for each firm
         """
-        return self.functions["desired_labour"].compute_desired_labour(
-            current_target_production=self.ts.current("target_production"),
-            current_limiting_intermediate_inputs=self.ts.current("limiting_intermediate_inputs"),
-            current_limiting_capital_inputs=self.ts.current("limiting_capital_inputs"),
-        )
+        return self.compute_input_planning_target()
 
     def compute_labour_inputs(self, corresponding_firm: np.ndarray, current_labour_inputs: np.ndarray) -> np.ndarray:
         """Calculate effective labor inputs for each firm.
