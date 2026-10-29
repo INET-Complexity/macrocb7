@@ -15,7 +15,7 @@ class PriceSetter(ABC):
     The price setting process considers:
     - General inflation expectations
     - Demand-pull inflation pressures
-    - Cost-push inflation pressures
+    - A partial adjustment toward a markup on the firm's own unit cost
     - Random price variations
 
     Attributes:
@@ -25,8 +25,12 @@ class PriceSetter(ABC):
             pass-through (0 to 1)
         price_setting_speed_dp (float): Speed of demand-pull inflation
             adjustments (0 to 1)
-        price_setting_speed_cp (float): Speed of cost-push inflation
-            adjustments (0 to 1)
+        price_setting_speed_cp (float): Fraction of the gap between the
+            inflation-indexed price and the desired markup price that is
+            closed each quarter (0 to 1)
+        desired_markup (float | None): Target margin over unit cost. None
+            anchors each firm to the margin implied by its first positive
+            price and unit cost.
     """
 
     def __init__(
@@ -35,6 +39,7 @@ class PriceSetter(ABC):
         price_setting_speed_gf: float,
         price_setting_speed_dp: float,
         price_setting_speed_cp: float,
+        desired_markup: float | None = None,
     ):
         """Initialize the price setter with adjustment parameters.
 
@@ -45,16 +50,19 @@ class PriceSetter(ABC):
                 pass-through (clipped to [0,1])
             price_setting_speed_dp (float): Speed of demand-pull inflation
                 adjustments (clipped to [0,1])
-            price_setting_speed_cp (float): Speed of cost-push inflation
-                adjustments (clipped to [0,1])
+            price_setting_speed_cp (float): Fraction of the markup gap closed
+                each quarter (clipped to [0,1])
+            desired_markup (float | None): Common target markup. None keeps
+                each firm's own initial margin.
         """
         self.price_setting_noise_std = price_setting_noise_std
         self.price_setting_speed_gf = max(0.0, min(1.0, price_setting_speed_gf))
         self.price_setting_speed_gf = price_setting_speed_gf
         self.price_setting_speed_dp = max(0.0, min(1.0, price_setting_speed_dp))
         self.price_setting_speed_dp = price_setting_speed_dp
-        self.price_setting_speed_cp = max(0.0, min(1.0, price_setting_speed_cp))
-        self.price_setting_speed_cp = price_setting_speed_cp
+        self.price_setting_speed_cp = min(1.0, max(0.0, price_setting_speed_cp))
+        self.desired_markup = desired_markup
+        self._anchored_markup: np.ndarray | None = None
 
     @abstractmethod
     def compute_price(
@@ -105,19 +113,17 @@ class PriceSetter(ABC):
 
 
 class DefaultPriceSetter(PriceSetter):
-    """Default implementation of price setting with multiple inflation sources.
+    """Price setting from inflation expectations and a target markup.
 
-    This class implements a strategy that adjusts prices based on:
-    1. General inflation expectations
-    2. Demand-pull inflation from market conditions
-    3. Cost-push inflation from unit cost changes
-    4. Random variations
+    Each quarter the firm:
+    1. Indexes last quarter's price by expected PPI inflation, demand pressure,
+       and a small idiosyncratic shock
+    2. Sets a desired price equal to its unit cost times one plus the target markup
+    3. Closes a fixed fraction of the gap between those two prices
 
-    The approach ensures that:
-    - Prices respond to market imbalances
-    - Cost changes are passed through
-    - Competitive positioning is maintained
-    - Prices remain positive
+    Expected inflation is applied only to the inherited price. The desired
+    price uses realised unit cost and is not inflated again, so the same
+    expected cost increase is not passed through twice.
     """
 
     def compute_price(
@@ -139,23 +145,18 @@ class DefaultPriceSetter(PriceSetter):
         min_inflation: float = -0.1,
         max_inflation: float = 0.1,
     ) -> np.ndarray:
-        """Calculate prices using the default multi-factor strategy.
+        """Calculate prices from inflation indexation and partial markup adjustment.
 
         The method:
-        1. Maps sector average prices to firms
-        2. Calculates demand-pull inflation based on market position
-        3. Calculates cost-push inflation from unit costs
-        4. Combines all factors with random noise
-
-        Price changes are allowed when either:
-        - High price (>= sector avg) and excess supply
-        - Low price (< sector avg) and excess demand
+        1. Maps sector average prices to firms for the demand-pull term
+        2. Indexes the previous price by expected PPI inflation, demand pressure, and noise
+        3. Moves part of the way from that indexed price to unit cost times (1 + markup)
 
         Args:
             [same as parent class]
-            min_inflation (float, optional): Lower bound on inflation rates.
+            min_inflation (float, optional): Lower bound on the demand-pull rate.
                 Defaults to -0.1 (-10%).
-            max_inflation (float, optional): Upper bound on inflation rates.
+            max_inflation (float, optional): Upper bound on the demand-pull rate.
                 Defaults to 0.1 (10%).
 
         Returns:
@@ -186,26 +187,48 @@ class DefaultPriceSetter(PriceSetter):
         )
         demand_pull_inflation = np.maximum(min_inflation, np.minimum(max_inflation, demand_pull_inflation))
 
-        # Cost-push inflation
-        cost_push_inflation = (
-            np.divide(
-                curr_unit_costs,
-                average_price_by_firm,
-                out=np.ones_like(curr_unit_costs),
-                where=average_price_by_firm != 0.0,
-            )
-            - 1.0
-        )
-        cost_push_inflation = np.maximum(min_inflation, np.minimum(max_inflation, cost_push_inflation))
-
-        return np.maximum(
-            1e-2,
+        indexed_price = (
             prev_prices
             * (1 + np.random.normal(0.0, self.price_setting_noise_std, prev_prices.shape))
             * (1 + self.price_setting_speed_gf * current_estimated_ppi_inflation)
             * (1 + self.price_setting_speed_dp * demand_pull_inflation)
-            * (1 + self.price_setting_speed_cp * cost_push_inflation),
         )
+
+        # Desired price is a markup on realised unit cost. It is not scaled by
+        # expected inflation: that factor is already on the inherited price.
+        # Unit cost is the latest cost recorded before this price decision.
+        markup = self._desired_markup(prev_prices, curr_unit_costs)
+        desired_price = curr_unit_costs * (1.0 + markup)
+        can_adjust = np.isfinite(markup) & np.isfinite(desired_price) & (curr_unit_costs > 0.0)
+        new_price = np.array(indexed_price, dtype=float, copy=True)
+        new_price[can_adjust] = indexed_price[can_adjust] + self.price_setting_speed_cp * (
+            desired_price[can_adjust] - indexed_price[can_adjust]
+        )
+
+        return np.maximum(1e-2, new_price)
+
+    def _desired_markup(self, prev_prices: np.ndarray, curr_unit_costs: np.ndarray) -> np.ndarray:
+        """Target markup over unit cost for each firm.
+
+        A configured markup applies to every firm. Otherwise each firm keeps
+        the margin implied by the first quarter in which both its price and
+        its unit cost are positive.
+        """
+        if self.desired_markup is not None:
+            return np.full(np.shape(prev_prices), float(self.desired_markup), dtype=float)
+
+        n_firms = len(prev_prices)
+        if self._anchored_markup is None or len(self._anchored_markup) != n_firms:
+            self._anchored_markup = np.full(n_firms, np.nan)
+        valid = (
+            (curr_unit_costs > 0.0)
+            & (prev_prices > 0.0)
+            & np.isfinite(curr_unit_costs)
+            & np.isfinite(prev_prices)
+        )
+        unset = np.isnan(self._anchored_markup) & valid
+        self._anchored_markup[unset] = prev_prices[unset] / curr_unit_costs[unset] - 1.0
+        return self._anchored_markup
 
 
 class ExogenousPriceSetter(PriceSetter):
