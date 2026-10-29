@@ -32,6 +32,7 @@ class TargetCapitalInputsSetter(ABC):
         target_capital_inputs_fraction: float,
         credit_gap_fraction: float,
         adjustment_speed: float = 0.2,
+        spare_capacity_fraction: float = 0.1,
     ):
         """Initialize the target capital inputs setter.
 
@@ -44,10 +45,15 @@ class TargetCapitalInputsSetter(ABC):
                 support the production target, fraction of the gap by which the
                 target used for capital purchases moves from that target toward
                 the output the stock can support. Defaults to 0.2.
+            spare_capacity_fraction (float): Share of capital capacity kept idle
+                when sizing purchases. A value of 0.2 means the stock is large
+                enough that the planning target uses 80 percent of capacity.
+                Defaults to 0.1.
         """
         self.target_capital_inputs_fraction = target_capital_inputs_fraction
         self.credit_gap_fraction = credit_gap_fraction
         self.adjustment_speed = adjustment_speed
+        self.spare_capacity_fraction = spare_capacity_fraction
 
     @abstractmethod
     def compute_unconstrained_target_capital_inputs(
@@ -166,7 +172,7 @@ class FinancialTargetCapitalInputsSetter(TargetCapitalInputsSetter):
            target used for purchases ``adjustment_speed`` of the way from that
            target toward the output the stock can support.
         2. Converts that target into the capital stock of each good required to
-           support it, using the reciprocal of the productivity coefficient.
+           support it with ``spare_capacity_fraction`` of capacity left idle.
         3. Subtracts this period's depreciation from the current stock.
         4. Orders the gap between required stock and that remaining stock.
 
@@ -225,9 +231,10 @@ class FinancialTargetCapitalInputsSetter(TargetCapitalInputsSetter):
                 - current_target_production[stock_constrains_target]
             )
         )
+        utilised_share = 1.0 - min(max(self.spare_capacity_fraction, 0.0), 0.99)
         capital_required = np.divide(
             planning_target[:, None],
-            capital_inputs_productivity_matrix,
+            capital_inputs_productivity_matrix * utilised_share,
             out=np.zeros_like(capital_inputs_productivity_matrix),
             where=np.isfinite(capital_inputs_productivity_matrix) & (capital_inputs_productivity_matrix != 0.0),
         )
