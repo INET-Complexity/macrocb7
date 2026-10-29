@@ -270,7 +270,7 @@ FRA:
             type: float
             value: 0.0
           price_setting_speed_cp:
-            desc: The speed at which the price is adjusted relative to cost-push inflation.
+            desc: Fraction of the gap to the desired markup price closed each quarter.
             options: ''
             type: float
             value: 0.0
