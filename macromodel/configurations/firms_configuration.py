@@ -222,7 +222,11 @@ class TargetCapitalInputs(BaseModel):
         "FinancialTargetCapitalInputsSetter"
     )
     path_name: str = "target_capital_inputs"
-    parameters: dict[str, Any] = {"target_capital_inputs_fraction": 0.0, "credit_gap_fraction": 0.0}
+    parameters: dict[str, Any] = {
+        "target_capital_inputs_fraction": 0.0,
+        "credit_gap_fraction": 0.0,
+        "adjustment_speed": 0.2,
+    }
 
 
 class TargetCredit(BaseModel):
