@@ -251,7 +251,12 @@ class TargetIntermediateInputs(BaseModel):
         "FinancialTargetIntermediateInputsSetter"
     )
     path_name: str = "target_intermediate_inputs"
-    parameters: dict[str, Any] = {"target_intermediate_inputs_fraction": 0.0, "credit_gap_fraction": 0.0}
+    parameters: dict[str, Any] = {
+        "target_intermediate_inputs_fraction": 0.0,
+        "credit_gap_fraction": 0.0,
+        "adjustment_speed": 0.2,
+        "spare_capacity_fraction": 0.1,
+    }
 
 
 class WageSetter(BaseModel):
