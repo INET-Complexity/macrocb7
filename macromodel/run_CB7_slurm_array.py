@@ -6,8 +6,9 @@ from pathlib import Path
 from macromodel import parallel_run
 
 EXPERIMENTS = [
+    ######### Baseline #########
     {
-        "name": "baseline",
+        "name": "Baseline",
         "ccc": False,
         "firms_CAPEX": None,
         "firms_energy": None,
@@ -16,12 +17,33 @@ EXPERIMENTS = [
         "hh_energy": None,
         "hh_subsidy": None,
     },
+    ######### All CB7 hooks #########
     {
         "name": "CB7_firms_unsub_hh_unsub",
         "ccc": True,
         "firms_CAPEX": True,
         "firms_energy": True,
         "firms_subsidy": False,
+        "hh_CAPEX": True,
+        "hh_energy": True,
+        "hh_subsidy": False,
+    },
+    {
+        "name": "CB7_firms_unsub_hh_sub",
+        "ccc": True,
+        "firms_CAPEX": True,
+        "firms_energy": True,
+        "firms_subsidy": False,
+        "hh_CAPEX": True,
+        "hh_energy": True,
+        "hh_subsidy": True,
+    },
+    {
+        "name": "CB7_firms_sub_hh_unsub",
+        "ccc": True,
+        "firms_CAPEX": True,
+        "firms_energy": True,
+        "firms_subsidy": True,
         "hh_CAPEX": True,
         "hh_energy": True,
         "hh_subsidy": False,
@@ -36,10 +58,142 @@ EXPERIMENTS = [
         "hh_energy": True,
         "hh_subsidy": True,
     },
+    ######### Individual hooks #########
+    {
+        "name": "firm_CAPEX_unsub",
+        "ccc": True,
+        "firms_CAPEX": True,
+        "firms_energy": False,
+        "firms_subsidy": False,
+        "hh_CAPEX": False,
+        "hh_energy": False,
+        "hh_subsidy": False,
+    },
+    {
+        "name": "firm_CAPEX_sub",
+        "ccc": True,
+        "firms_CAPEX": True,
+        "firms_energy": False,
+        "firms_subsidy": True,
+        "hh_CAPEX": False,
+        "hh_energy": False,
+        "hh_subsidy": False,
+    },
+    {
+        "name": "hh_CAPEX_unsub",
+        "ccc": True,
+        "firms_CAPEX": False,
+        "firms_energy": False,
+        "firms_subsidy": False,
+        "hh_CAPEX": True,
+        "hh_energy": False,
+        "hh_subsidy": False,
+    },
+    {
+        "name": "hh_CAPEX_sub",
+        "ccc": True,
+        "firms_CAPEX": False,
+        "firms_energy": False,
+        "firms_subsidy": False,
+        "hh_CAPEX": True,
+        "hh_energy": False,
+        "hh_subsidy": True,
+    },
+    {
+        "name": "firms_energy",
+        "ccc": True,
+        "firms_CAPEX": False,
+        "firms_energy": True,
+        "firms_subsidy": False,
+        "hh_CAPEX": False,
+        "hh_energy": False,
+        "hh_subsidy": False,
+    },
+    {
+        "name": "hh_energy",
+        "ccc": True,
+        "firms_CAPEX": False,
+        "firms_energy": False,
+        "firms_subsidy": False,
+        "hh_CAPEX": False,
+        "hh_energy": True,
+        "hh_subsidy": False,
+    },
+    ######### Pairwise #########
+    {
+        "name": "firms_shocks_sub",
+        "ccc": True,
+        "firms_CAPEX": True,
+        "firms_energy": True,
+        "firms_subsidy": True,
+        "hh_CAPEX": False,
+        "hh_energy": False,
+        "hh_subsidy": False,
+    },
+    {
+        "name": "firms_shocks_unsub",
+        "ccc": True,
+        "firms_CAPEX": True,
+        "firms_energy": True,
+        "firms_subsidy": False,
+        "hh_CAPEX": False,
+        "hh_energy": False,
+        "hh_subsidy": False,
+    },
+    {
+        "name": "hh_shocks_sub",
+        "ccc": True,
+        "firms_CAPEX": False,
+        "firms_energy": False,
+        "firms_subsidy": False,
+        "hh_CAPEX": True,
+        "hh_energy": True,
+        "hh_subsidy": True,
+    },
+    {
+        "name": "hh_shocks_unsub",
+        "ccc": True,
+        "firms_CAPEX": False,
+        "firms_energy": False,
+        "firms_subsidy": False,
+        "hh_CAPEX": True,
+        "hh_energy": True,
+        "hh_subsidy": False,
+    },
+    {
+        "name": "CAPEX_shocks_sub",
+        "ccc": True,
+        "firms_CAPEX": True,
+        "firms_energy": False,
+        "firms_subsidy": True,
+        "hh_CAPEX": True,
+        "hh_energy": False,
+        "hh_subsidy": True,
+    },
+    {
+        "name": "CAPEX_shocks_unsub",
+        "ccc": True,
+        "firms_CAPEX": True,
+        "firms_energy": False,
+        "firms_subsidy": False,
+        "hh_CAPEX": True,
+        "hh_energy": False,
+        "hh_subsidy": False,
+    },
+    {
+        "name": "energy_shocks",
+        "ccc": True,
+        "firms_CAPEX": False,
+        "firms_energy": True,
+        "firms_subsidy": False,
+        "hh_CAPEX": False,
+        "hh_energy": True,
+        "hh_subsidy": False,
+    },
 ]
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
-RESULTS_FOLDER = PROJECT_ROOT / "inet-macro-dev" / "output" / "WAS_CB7_v3"
+RESULTS_FOLDER = PROJECT_ROOT / "inet-macro-dev" / "output" / "WAS_CB7_v8"
 DATA_PATH = PROJECT_ROOT / "inet-macro-dev" / "data"
 PKL_NAME = "data_GBR_2019.pkl"
 
@@ -56,7 +210,7 @@ def run_experiment(experiment_index: int) -> None:
 
     print(f"Running experiment {experiment_index}: {experiment_name}", flush=True)
     parallel_run(
-        runs=20,
+        runs=100,
         t_max=128,
         results_path=RESULTS_FOLDER,
         data_path=DATA_PATH,
