@@ -445,14 +445,8 @@ class DefaultCreditMarketClearer(CreditMarketClearer):
                     + min(0, firms.ts.current("deposits")[firm_id])
                 )
 
-                # Return on equity
-                return_on_equity_restrictions = (
-                    firms.ts.current("capital_inputs_stock_value")[firm_id]
-                    + firms.ts.current("deposits")[firm_id]
-                    - firms.ts.current("debt")[firm_id]
-                    - new_credit_by_firm[firm_id]
-                    - firms.ts.current("expected_profits")[firm_id] / banks.parameters.firm_loans_return_on_equity_ratio
-                )
+                # Return on equity does not limit the loan.
+                return_on_equity_restrictions = np.inf
 
                 # Return on assets
                 return_on_assets_restrictions = (
@@ -1197,14 +1191,8 @@ class WaterBucketCreditMarketClearer(CreditMarketClearer):
                 - new_credit_by_firm[agents_with_demand]
                 + np.minimum(0, firms.ts.current("deposits")[agents_with_demand])
             )
-            return_on_equity_restrictions = (
-                firms.ts.current("capital_inputs_stock_value")[agents_with_demand]
-                + firms.ts.current("deposits")[agents_with_demand]
-                - firms.ts.current("debt")[agents_with_demand]
-                - new_credit_by_firm[agents_with_demand]
-                - firms.ts.current("expected_profits")[agents_with_demand]
-                / banks.parameters.firm_loans_return_on_equity_ratio
-            )
+            # Return on equity does not limit the loan. Shape matches the other caps so they can be stacked.
+            return_on_equity_restrictions = np.full(agents_with_demand.shape, np.inf)
             # Calculate ROA safely to avoid division by zero
             firm_expected_profits = firms.ts.current("expected_profits")[agents_with_demand]
             firm_capital_stock = firms.ts.current("capital_inputs_stock_value")[agents_with_demand]
