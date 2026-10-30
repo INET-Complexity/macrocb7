@@ -496,6 +496,8 @@ READABLE_SCENARIOS = {
     "CB7_firms_sub_hh_sub": "CB7: Firms & Households Subsidies",
     "firm_CAPEX_unsub": "Firm CAPEX only: no subsidy",
     "firm_CAPEX_sub": "Firm CAPEX only: with subsidy",
+    "firms_CAPEX_unsub": "Firm CAPEX only: no subsidy",
+    "firms_CAPEX_sub": "Firm CAPEX only: with subsidy",
     "hh_CAPEX_unsub": "HH CAPEX only: no subsidy",
     "hh_CAPEX_sub": "HH CAPEX only: with subsidy",
     "firms_energy": "Firm energy shock",
@@ -506,6 +508,10 @@ READABLE_SCENARIOS = {
     "hh_shocks_unsub": "Household shocks: unsubsidised",
     "CAPEX_shocks_sub": "CAPEX shocks: subsidised",
     "CAPEX_shocks_unsub": "CAPEX shocks: unsubsidised",
+    "CAPEX_shocks_firms_unsub_hh_unsub": "CAPEX shocks: no subsidies",
+    "CAPEX_shocks_firms_unsub_hh_sub": "CAPEX shocks: household subsidy",
+    "CAPEX_shocks_firms_sub_hh_unsub": "CAPEX shocks: firm subsidy",
+    "CAPEX_shocks_firms_sub_hh_sub": "CAPEX shocks: firms & household subsidies",
     "energy_shocks": "Energy shocks",
 }
 
@@ -535,6 +541,10 @@ SCENARIO_COLOURS = {
     "Household shocks: unsubsidised": (155 / 255, 120 / 255, 255 / 255),
     "CAPEX shocks: subsidised": (255 / 255, 172 / 255, 0 / 255),
     "CAPEX shocks: unsubsidised": (255 / 255, 206 / 255, 86 / 255),
+    "CAPEX shocks: no subsidies": (140 / 255, 140 / 255, 140 / 255),
+    "CAPEX shocks: household subsidy": (184 / 255, 160 / 255, 255 / 255),
+    "CAPEX shocks: firm subsidy": (113 / 255, 66 / 255, 255 / 255),
+    "CAPEX shocks: firms & household subsidies": (255 / 255, 172 / 255, 0 / 255),
     "Energy shocks": (90 / 255, 150 / 255, 90 / 255),
 }
 
