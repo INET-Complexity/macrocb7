@@ -29,6 +29,7 @@ absolute_difference = lambda shock, baseline: shock - baseline
 
 date_quarter_labels = lambda d: f"{d.year}, Q{(d.month - 1) // 3 + 1}"
 
+
 def plot_filename(name: str) -> str:
     """Convert a variable name into a safe, readable plot filename."""
     return re.sub(r'[<>:"/\\|?*]+', "_", name).strip(" ._") + ".png"
@@ -123,7 +124,7 @@ VAR_PREFIX = {
     # 'Inventory Changes',
     "Profits": "£",
     "Capital Bought": "£",
-    #"Household Consumption": "£",
+    # "Household Consumption": "£",
     # 'Government Consumption',
     # 'Taxes on Products',
     "Gross Output": "£",
@@ -150,7 +151,7 @@ VAR_PREFIX = {
     "Household Target Consumption_real": "£",
     "Household Realised Consumption_nominal": "£",
     "Household Realised Consumption_real": "£",
-    #"Household Investment": "£",
+    # "Household Investment": "£",
     "Household Investment_nominal": "£",
     "Household Investment_real": "£",
     "Household Target Investment_nominal": "£",
@@ -242,7 +243,7 @@ VAR_SUFFIX = {
     # 'Inventory Changes',
     "Profits": "B",
     "Capital Bought": "B",
-    #"Household Consumption": "B",
+    # "Household Consumption": "B",
     # 'Government Consumption',
     # 'Taxes on Products',
     "Gross Output": "B",
@@ -269,7 +270,7 @@ VAR_SUFFIX = {
     "Household Target Consumption_real": "B",
     "Household Realised Consumption_nominal": "B",
     "Household Realised Consumption_real": "B",
-    #"Household Investment": "B",
+    # "Household Investment": "B",
     "Household Investment_nominal": "B",
     "Household Investment_real": "B",
     "Household Target Investment_nominal": "B",
@@ -361,7 +362,7 @@ COL_RELATIVE_FUNCTION_MAPPING = {
     # 'Inventory Changes',
     "Profits": rate_difference,
     "Capital Bought": rate_difference,
-    #"Household Consumption": rate_difference,
+    # "Household Consumption": rate_difference,
     # 'Government Consumption',
     # 'Taxes on Products',
     "Gross Output": rate_difference,
@@ -388,7 +389,7 @@ COL_RELATIVE_FUNCTION_MAPPING = {
     "Household Target Consumption_real": rate_difference,
     "Household Realised Consumption_nominal": rate_difference,
     "Household Realised Consumption_real": rate_difference,
-    #"Household Investment": rate_difference,
+    # "Household Investment": rate_difference,
     "Household Investment_nominal": rate_difference,
     "Household Investment_real": rate_difference,
     "Household Target Investment_nominal": rate_difference,
@@ -472,9 +473,7 @@ INDUSTRY_OUTPUT_VARIABLES = frozenset(
 )
 CUSTOM_OUTPUT_VARIABLES = frozenset(REPORTING_VARIABLES) | INDUSTRY_OUTPUT_VARIABLES
 COL_RELATIVE_FUNCTION_MAPPING = {
-    name: function
-    for name, function in COL_RELATIVE_FUNCTION_MAPPING.items()
-    if name in CUSTOM_OUTPUT_VARIABLES
+    name: function for name, function in COL_RELATIVE_FUNCTION_MAPPING.items() if name in CUSTOM_OUTPUT_VARIABLES
 }
 
 READABLE_INDUSTRY_VARIABLES = {
@@ -618,11 +617,7 @@ def add_debt_to_gdp(scenarios: dict[str, dict[str, pd.DataFrame]]):
                 None,
             )
             gdp_column = next(
-                (
-                    column
-                    for column in [("Global", "GDP"), ("Global", "GDP_nominal")]
-                    if column in df.columns
-                ),
+                (column for column in [("Global", "GDP"), ("Global", "GDP_nominal")] if column in df.columns),
                 None,
             )
             if debt_column is None or gdp_column is None:
@@ -656,11 +651,7 @@ def absolute_runs_by_sceanrio(scenarios: dict[str, dict[int, pd.DataFrame]]):
     absolute_scenarios = {}
     for scenario, runs in scenarios.items():
         combined = pd.concat([*runs.values()], keys=[int(run) for run in runs.keys()], names=["Seed", "Time"])
-        available = [
-            column
-            for column in combined.columns
-            if column[1] in COL_RELATIVE_FUNCTION_MAPPING
-        ]
+        available = [column for column in combined.columns if column[1] in COL_RELATIVE_FUNCTION_MAPPING]
         if not available:
             raise ValueError(f"No plottable variables found in {scenario} results.")
         missing = sorted(set(COL_RELATIVE_FUNCTION_MAPPING) - {column[1] for column in available})
