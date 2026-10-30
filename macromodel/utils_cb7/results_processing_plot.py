@@ -22,10 +22,24 @@ import numpy as np
 import pandas as pd
 import seaborn as sns
 
+from macromodel.utils_cb7.custom_shallow_output import REPORTING_VARIABLES
+
 rate_difference = lambda shock, baseline: (shock / baseline.replace(0.0, np.nan) - 1) * 100
 absolute_difference = lambda shock, baseline: shock - baseline
 
 date_quarter_labels = lambda d: f"{d.year}, Q{(d.month - 1) // 3 + 1}"
+
+
+def plot_filename(name: str) -> str:
+    """Convert a variable name into a safe, readable plot filename."""
+    return re.sub(r'[<>:"/\\|?*]+', "_", name).strip(" ._") + ".png"
+
+
+def save_plot(fig, results_path: Path, name: str) -> None:
+    results_path.mkdir(parents=True, exist_ok=True)
+    fig.savefig(results_path / plot_filename(name))
+    plt.close(fig)
+
 
 cb_names = lambda date: (
     "Spin-up"
@@ -89,6 +103,9 @@ INDUSTRIES = {
 
 VAR_PREFIX = {
     "GDP": "£",
+    "Real GDP": "£",
+    "GDP_nominal": "£",
+    "GDP_real": "£",
     # 'Employment Rate',
     "Unemployment Rate": "",
     # 'Inequality (Gini)',
@@ -107,7 +124,7 @@ VAR_PREFIX = {
     # 'Inventory Changes',
     "Profits": "£",
     "Capital Bought": "£",
-    "Household Consumption": "£",
+    # "Household Consumption": "£",
     # 'Government Consumption',
     # 'Taxes on Products',
     "Gross Output": "£",
@@ -115,16 +132,48 @@ VAR_PREFIX = {
     # 'Mortgage Debt',
     # 'Central Bank Policy Rate',
     "Government Debt": "£",
+    "Government Debt / GDP": "",
+    "Government Debt_nominal": "£",
+    "Government Debt_real": "£",
+    "Government Debt / GDP_nominal": "",
     "Government Revenue": "£",
     "Government Deficit": "£",
+    "Government Revenue_nominal": "£",
+    "Government Revenue_real": "£",
+    "Government Deficit_nominal": "£",
+    "Government Deficit_real": "£",
     "Household Income": "£",
-    "Household Investment": "£",
+    "Household Income_nominal": "£",
+    "Household Income_real": "£",
+    "Household Consumption_nominal": "£",
+    "Household Consumption_real": "£",
+    "Household Target Consumption_nominal": "£",
+    "Household Target Consumption_real": "£",
+    "Household Realised Consumption_nominal": "£",
+    "Household Realised Consumption_real": "£",
+    # "Household Investment": "£",
+    "Household Investment_nominal": "£",
+    "Household Investment_real": "£",
+    "Household Target Investment_nominal": "£",
+    "Household Target Investment_real": "£",
+    "Household Realised Investment_nominal": "£",
+    "Household Realised Investment_real": "£",
+    "Household Extra Investment_nominal": "£",
+    "Household Extra Investment_real": "£",
     # 'HH Consumption',
     "Household Debt Total": "£",
+    "Household Debt Total_nominal": "£",
+    "Household Debt Total_real": "£",
     "Household Wealth Total": "£",
+    "Household Wealth Total_nominal": "£",
+    "Household Wealth Total_real": "£",
     # 'HH Wealth: Property',
     "Household Real Assets": "£",
+    "Household Real Assets_nominal": "£",
+    "Household Real Assets_real": "£",
     "Household Savings": "£",
+    "Household Savings_nominal": "£",
+    "Household Savings_real": "£",
     "C27_to_D_sales_LCU": "£",
     "real_amount_bought_as_capital_goods": "£",
     "demand": "£",
@@ -133,10 +182,49 @@ VAR_PREFIX = {
     "inflation": "",
     "prices": "£",
     "ind_hh_cons": "£",
+    # --- Newly observed household-output variables (kept commented out for now) ---
+    # "Bank equity": "£",
+    # "Bank total outstanding loans": "£",
+    # "Bank new loans fraction firms": "%",
+    # "Bank new loans fraction households consumption": "%",
+    # "Bank new loans fraction mortgages": "%",
+    # "Debt": "£",
+    # "mortgage debt": "£",
+    # "consumption loan debt": "£",
+    # "Target mortgages": "£",
+    # "Received mortgages": "£",
+    "Target consumption loans": "£",
+    "Received consumption loans": "£",
+    "Household Target Consumption": "£",
+    "Household Realised Consumption": "£",
+    "Household Target Investment": "£",
+    "Household Realised Investment": "£",
+    # "Household Extra Investment": "£",
+    "Household Consumption D": "£",
+    "Household Consumption D_nominal": "£",
+    "Household Consumption D_real": "£",
+    "Household Consumption B05": "£",
+    "Household Consumption B05_nominal": "£",
+    "Household Consumption B05_real": "£",
+    "Household Property Wealth_nominal": "£",
+    "Household Property Wealth_real": "£",
+    "CPI Level": "",
+    "HPI Level": "",
+    "Sector Price Index D": "",
+    "Sector Price Index B05": "",
+    "HH Investment Price Index": "",
+    "GDP Deflator": "",
+    "Retrofitted Housing Proportion": "",
+    "Household Insolvency Rate": "",
+    "Retrofitted Housing Proportion": "%",
+    # "Household Property Wealth": "£",
 }
 
 VAR_SUFFIX = {
     "GDP": "B",
+    "Real GDP": "B",
+    "GDP_nominal": "B",
+    "GDP_real": "B",
     # 'Employment Rate',
     "Unemployment Rate": "",
     # 'Inequality (Gini)',
@@ -155,7 +243,7 @@ VAR_SUFFIX = {
     # 'Inventory Changes',
     "Profits": "B",
     "Capital Bought": "B",
-    "Household Consumption": "B",
+    # "Household Consumption": "B",
     # 'Government Consumption',
     # 'Taxes on Products',
     "Gross Output": "B",
@@ -163,16 +251,48 @@ VAR_SUFFIX = {
     # 'Mortgage Debt',
     # 'Central Bank Policy Rate',
     "Government Debt": "B",
+    "Government Debt / GDP": "%",
+    "Government Debt_nominal": "B",
+    "Government Debt_real": "B",
+    "Government Debt / GDP_nominal": "%",
     "Government Revenue": "B",
     "Government Deficit": "B",
+    "Government Revenue_nominal": "B",
+    "Government Revenue_real": "B",
+    "Government Deficit_nominal": "B",
+    "Government Deficit_real": "B",
     "Household Income": "B",
-    "Household Investment": "B",
+    "Household Income_nominal": "B",
+    "Household Income_real": "B",
+    "Household Consumption_nominal": "B",
+    "Household Consumption_real": "B",
+    "Household Target Consumption_nominal": "B",
+    "Household Target Consumption_real": "B",
+    "Household Realised Consumption_nominal": "B",
+    "Household Realised Consumption_real": "B",
+    # "Household Investment": "B",
+    "Household Investment_nominal": "B",
+    "Household Investment_real": "B",
+    "Household Target Investment_nominal": "B",
+    "Household Target Investment_real": "B",
+    "Household Realised Investment_nominal": "B",
+    "Household Realised Investment_real": "B",
+    "Household Extra Investment_nominal": "B",
+    "Household Extra Investment_real": "B",
     # 'HH Consumption',
     "Household Debt Total": "B",
+    "Household Debt Total_nominal": "B",
+    "Household Debt Total_real": "B",
     "Household Wealth Total": "B",
+    "Household Wealth Total_nominal": "B",
+    "Household Wealth Total_real": "B",
     # 'HH Wealth: Property',
     "Household Real Assets": "B",
+    "Household Real Assets_nominal": "B",
+    "Household Real Assets_real": "B",
     "Household Savings": "B",
+    "Household Savings_nominal": "B",
+    "Household Savings_real": "B",
     "C27_to_D_sales_LCU": "M",
     "real_amount_bought_as_capital_goods": "M",
     "demand": "B",
@@ -181,10 +301,49 @@ VAR_SUFFIX = {
     "inflation": "%",
     "prices": "",
     "ind_hh_cons": "B",
+    # --- Newly observed household-output variables (kept commented out for now) ---
+    # "Bank equity": "£",
+    # "Bank total outstanding loans": "B",
+    # "Bank new loans fraction firms": "%",
+    # "Bank new loans fraction households consumption": "%",
+    # "Bank new loans fraction mortgages": "%",
+    # "Debt": "B",
+    # "mortgage debt": "B",
+    # "consumption loan debt": "B",
+    # "Target mortgages": "B",
+    # "Received mortgages": "B",
+    "Target consumption loans": "B",
+    "Received consumption loans": "B",
+    "Household Target Consumption": "B",
+    "Household Realised Consumption": "B",
+    "Household Target Investment": "B",
+    "Household Realised Investment": "B",
+    # "Household Extra Investment": "B",
+    "Household Consumption D": "B",
+    "Household Consumption D_nominal": "B",
+    "Household Consumption D_real": "B",
+    "Household Consumption B05": "B",
+    "Household Consumption B05_nominal": "B",
+    "Household Consumption B05_real": "B",
+    "Household Property Wealth_nominal": "B",
+    "Household Property Wealth_real": "B",
+    "CPI Level": "%",
+    "HPI Level": "%",
+    "Sector Price Index D": "%",
+    "Sector Price Index B05": "%",
+    "HH Investment Price Index": "%",
+    "GDP Deflator": "%",
+    "Retrofitted Housing Proportion": "%",
+    "Household Insolvency Rate": "%",
+    "Retrofitted Housing Proportion": "%",
+    # "Household Property Wealth": "B",
 }
 
 COL_RELATIVE_FUNCTION_MAPPING = {
     "GDP": rate_difference,
+    "Real GDP": rate_difference,
+    "GDP_nominal": rate_difference,
+    "GDP_real": rate_difference,
     # 'Employment Rate',
     "Unemployment Rate": absolute_difference,
     # 'Inequality (Gini)',
@@ -203,7 +362,7 @@ COL_RELATIVE_FUNCTION_MAPPING = {
     # 'Inventory Changes',
     "Profits": rate_difference,
     "Capital Bought": rate_difference,
-    "Household Consumption": rate_difference,
+    # "Household Consumption": rate_difference,
     # 'Government Consumption',
     # 'Taxes on Products',
     "Gross Output": rate_difference,
@@ -211,16 +370,48 @@ COL_RELATIVE_FUNCTION_MAPPING = {
     # 'Mortgage Debt',
     # 'Central Bank Policy Rate',
     "Government Debt": rate_difference,
+    "Government Debt / GDP": rate_difference,
+    "Government Debt_nominal": rate_difference,
+    "Government Debt_real": rate_difference,
+    "Government Debt / GDP_nominal": absolute_difference,
     "Government Revenue": rate_difference,
     "Government Deficit": rate_difference,
+    "Government Revenue_nominal": rate_difference,
+    "Government Revenue_real": rate_difference,
+    "Government Deficit_nominal": rate_difference,
+    "Government Deficit_real": rate_difference,
     "Household Income": rate_difference,
-    "Household Investment": rate_difference,
+    "Household Income_nominal": rate_difference,
+    "Household Income_real": rate_difference,
+    "Household Consumption_nominal": rate_difference,
+    "Household Consumption_real": rate_difference,
+    "Household Target Consumption_nominal": rate_difference,
+    "Household Target Consumption_real": rate_difference,
+    "Household Realised Consumption_nominal": rate_difference,
+    "Household Realised Consumption_real": rate_difference,
+    # "Household Investment": rate_difference,
+    "Household Investment_nominal": rate_difference,
+    "Household Investment_real": rate_difference,
+    "Household Target Investment_nominal": rate_difference,
+    "Household Target Investment_real": rate_difference,
+    "Household Realised Investment_nominal": rate_difference,
+    "Household Realised Investment_real": rate_difference,
+    "Household Extra Investment_nominal": rate_difference,
+    "Household Extra Investment_real": rate_difference,
     # 'HH Consumption',
     "Household Debt Total": rate_difference,
+    "Household Debt Total_nominal": rate_difference,
+    "Household Debt Total_real": rate_difference,
     "Household Wealth Total": rate_difference,
+    "Household Wealth Total_nominal": rate_difference,
+    "Household Wealth Total_real": rate_difference,
     # 'HH Wealth: Property',
     "Household Real Assets": rate_difference,
+    "Household Real Assets_nominal": rate_difference,
+    "Household Real Assets_real": rate_difference,
     "Household Savings": rate_difference,
+    "Household Savings_nominal": rate_difference,
+    "Household Savings_real": rate_difference,
     "real_amount_bought_as_capital_goods": rate_difference,
     "demand": rate_difference,
     "production": rate_difference,
@@ -229,6 +420,60 @@ COL_RELATIVE_FUNCTION_MAPPING = {
     "inflation": absolute_difference,
     "ind_hh_cons": rate_difference,
     "C27_to_D_sales_LCU": rate_difference,
+    # --- Newly observed household-output variables (kept commented out for now) ---
+    # "Bank equity": rate_difference,
+    # "Bank total outstanding loans": rate_difference,
+    # "Bank new loans fraction firms": absolute_difference,
+    # "Bank new loans fraction households consumption": absolute_difference,
+    # "Bank new loans fraction mortgages": absolute_difference,
+    # "Debt": rate_difference,
+    # "mortgage debt": rate_difference,
+    # "consumption loan debt": rate_difference,
+    # "Target mortgages": rate_difference,
+    # "Received mortgages": rate_difference,
+    "Target consumption loans": rate_difference,
+    "Received consumption loans": rate_difference,
+    "Household Target Consumption": rate_difference,
+    "Household Realised Consumption": rate_difference,
+    "Household Target Investment": rate_difference,
+    "Household Realised Investment": rate_difference,
+    # "Household Extra Investment": rate_difference,
+    "Household Consumption D": rate_difference,
+    "Household Consumption D_nominal": rate_difference,
+    "Household Consumption D_real": rate_difference,
+    "Household Consumption B05": rate_difference,
+    "Household Consumption B05_nominal": rate_difference,
+    "Household Consumption B05_real": rate_difference,
+    "Household Property Wealth_nominal": rate_difference,
+    "Household Property Wealth_real": rate_difference,
+    "CPI Level": absolute_difference,
+    "HPI Level": absolute_difference,
+    "Sector Price Index D": absolute_difference,
+    "Sector Price Index B05": absolute_difference,
+    "HH Investment Price Index": absolute_difference,
+    "GDP Deflator": absolute_difference,
+    "Retrofitted Housing Proportion": absolute_difference,
+    "Household Insolvency Rate": absolute_difference,
+    # "Household Property Wealth": rate_difference,
+}
+
+# The simulation's custom shallow output is the source of truth for global
+# variables. These are the additional sector-level columns appended by ccc_mc.
+INDUSTRY_OUTPUT_VARIABLES = frozenset(
+    {
+        "real_amount_bought_as_capital_goods",
+        "demand",
+        "production",
+        "nominal_amount_sold_in_lcu",
+        "inflation",
+        "prices",
+        "ind_hh_cons",
+        "C27_to_D_sales_LCU",
+    }
+)
+CUSTOM_OUTPUT_VARIABLES = frozenset(REPORTING_VARIABLES) | INDUSTRY_OUTPUT_VARIABLES
+COL_RELATIVE_FUNCTION_MAPPING = {
+    name: function for name, function in COL_RELATIVE_FUNCTION_MAPPING.items() if name in CUSTOM_OUTPUT_VARIABLES
 }
 
 READABLE_INDUSTRY_VARIABLES = {
@@ -245,10 +490,52 @@ READABLE_GLOBAL_VARIABLES = lambda var_name: var_name if var_name != "C27_to_D_s
 
 READABLE_SCENARIOS = {
     "Baseline": "Baseline",
-    "CB7_firms_unsubsidised_households_unsubsidised": "CB7: No Subsidies",
-    "CB7_firms_subsidised_households_unsubsidised": "CB7: Firms Subsidy",
-    "CB7_firms_unsubsidised_households_subsidised": "CB7: Households Subsidy",
-    "CB7_firms_subsidised_households_subsidised": "CB7: Firms & Households Subsidies",
+    "CB7_firms_unsub_hh_unsub": "CB7: No Subsidies",
+    "CB7_firms_unsub_hh_sub": "CB7: Households Subsidy",
+    "CB7_firms_sub_hh_unsub": "CB7: Firms Subsidy",
+    "CB7_firms_sub_hh_sub": "CB7: Firms & Households Subsidies",
+    "firm_CAPEX_unsub": "Firm CAPEX only: no subsidy",
+    "firm_CAPEX_sub": "Firm CAPEX only: with subsidy",
+    "hh_CAPEX_unsub": "HH CAPEX only: no subsidy",
+    "hh_CAPEX_sub": "HH CAPEX only: with subsidy",
+    "firms_energy": "Firm energy shock",
+    "hh_energy": "Household energy shock",
+    "firms_shocks_sub": "Firm shocks: subsidised",
+    "firms_shocks_unsub": "Firm shocks: unsubsidised",
+    "hh_shocks_sub": "Household shocks: subsidised",
+    "hh_shocks_unsub": "Household shocks: unsubsidised",
+    "CAPEX_shocks_sub": "CAPEX shocks: subsidised",
+    "CAPEX_shocks_unsub": "CAPEX shocks: unsubsidised",
+    "energy_shocks": "Energy shocks",
+}
+
+
+def readable_scenario_name(scenario_name: str) -> str:
+    """Return the human-readable scenario label, falling back to the raw name."""
+    if scenario_name in READABLE_SCENARIOS:
+        return READABLE_SCENARIOS[scenario_name]
+    return scenario_name.replace("_", " ").title()
+
+
+SCENARIO_COLOURS = {
+    "Baseline": (90 / 250, 90 / 250, 90 / 250),  # grey
+    "CB7: No Subsidies": (213 / 255, 147 / 255, 153 / 255),  # pink
+    "CB7: Firms Subsidy": (113 / 255, 66 / 255, 255 / 255),  # dark purple
+    "CB7: Households Subsidy": (184 / 255, 160 / 255, 255 / 255),  # light purple
+    "CB7: Firms & Households Subsidies": (255 / 255, 172 / 255, 0 / 255),  # dark yellow
+    "Firm CAPEX only: no subsidy": (140 / 255, 140 / 255, 140 / 255),
+    "Firm CAPEX only: with subsidy": (113 / 255, 66 / 255, 255 / 255),
+    "HH CAPEX only: no subsidy": (160 / 255, 160 / 255, 160 / 255),
+    "HH CAPEX only: with subsidy": (184 / 255, 160 / 255, 255 / 255),
+    "Firm energy shock": (200 / 255, 100 / 255, 100 / 255),
+    "Household energy shock": (140 / 255, 190 / 255, 150 / 255),
+    "Firm shocks: subsidised": (222 / 255, 152 / 255, 90 / 255),
+    "Firm shocks: unsubsidised": (213 / 255, 147 / 255, 153 / 255),
+    "Household shocks: subsidised": (108 / 255, 182 / 255, 255 / 255),
+    "Household shocks: unsubsidised": (155 / 255, 120 / 255, 255 / 255),
+    "CAPEX shocks: subsidised": (255 / 255, 172 / 255, 0 / 255),
+    "CAPEX shocks: unsubsidised": (255 / 255, 206 / 255, 86 / 255),
+    "Energy shocks": (90 / 255, 150 / 255, 90 / 255),
 }
 
 
@@ -262,13 +549,17 @@ def relative_str(var_name):
     return rel_str
 
 
-SCENARIO_COLOURS = {
-    "Baseline": (90 / 250, 90 / 250, 90 / 250),  # grey
-    "CB7: No Subsidies": (213 / 255, 147 / 255, 153 / 255),  # pink
-    "CB7: Firms Subsidy": (113 / 255, 66 / 255, 255 / 255),  # dark purple
-    "CB7: Households Subsidy": (184 / 255, 160 / 255, 255 / 255),  # light purple
-    "CB7: Firms & Households Subsidies": (255 / 255, 172 / 255, 0 / 255),  # dark yellow
-}
+def resolve_results_dirs(results_folder: str | Path):
+    """Accept either the project results root or the raw_results directory."""
+    results_folder = Path(results_folder)
+
+    if (results_folder / "raw_results").exists():
+        return results_folder / "raw_results", results_folder
+
+    if results_folder.name == "raw_results":
+        return results_folder, results_folder.parent
+
+    return results_folder, results_folder
 
 
 def read_all_experiments(results_folder: Path):
@@ -282,26 +573,67 @@ def read_all_experiments(results_folder: Path):
         scenarios: dict[scenario_name: dict[run_number: dataframe]]
 
     """
-    # Find all scenario folders in results folder
-    scenario_folders = os.listdir(results_folder)
+    results_folder = Path(results_folder)
+    scenario_folders = [p.name for p in sorted(results_folder.iterdir()) if p.is_dir()]
 
-    # Initialise dictionary of dictionaries
     scenarios = {k: {} for k in scenario_folders}
 
     for folder in scenario_folders:
-        # file naming pattern
-        prefix = "Baseline" if folder == "Baseline" else "CB7"
-        pattern = rf"{prefix}_exp(\d+)_combined_data.csv"
+        folder_path = results_folder / folder
+        for file in sorted(folder_path.iterdir()):
+            if not file.is_file() or file.suffix.lower() != ".csv":
+                continue
 
-        # for all files in scenario folder
-        files = os.listdir(results_folder / folder)
-        for file in files:
-            m = re.match(pattern, file)
+            pattern = rf"(?:{re.escape(folder)}_)?exp(\d+)_combined_data\.csv$"
+            if folder == "Baseline":
+                pattern = r"(?:Baseline_)?exp(\d+)_combined_data\.csv$"
+
+            m = re.match(pattern, file.name)
             if m:
-                # extract run number from file and read dataframe
                 scenarios[folder][m.group(1)] = pd.read_csv(
-                    results_folder / folder / file, header=[0, 1], index_col=0, parse_dates=True
+                    folder_path / file.name, header=[0, 1], index_col=0, parse_dates=True
                 )
+
+    return {k: v for k, v in scenarios.items() if v}
+
+
+def add_debt_to_gdp(scenarios: dict[str, dict[str, pd.DataFrame]]):
+    """Add the debt-to-GDP ratio when it was not included in the report."""
+    for runs in scenarios.values():
+        for df in runs.values():
+            ratio_column = ("Global", "Government Debt / GDP")
+            if ratio_column in df.columns:
+                continue
+
+            debt_column = next(
+                (
+                    column
+                    for column in [
+                        ("Global", "Government Debt"),
+                        ("Global", "Government Debt_nominal"),
+                    ]
+                    if column in df.columns
+                ),
+                None,
+            )
+            gdp_column = next(
+                (column for column in [("Global", "GDP"), ("Global", "GDP_nominal")] if column in df.columns),
+                None,
+            )
+            if debt_column is None or gdp_column is None:
+                missing = [
+                    name
+                    for column, name in [
+                        (debt_column, "Government Debt[_nominal]"),
+                        (gdp_column, "GDP[_nominal]"),
+                    ]
+                    if column is None
+                ]
+                raise ValueError(f"Cannot calculate Government Debt / GDP; missing columns: {', '.join(missing)}")
+
+            debt = pd.to_numeric(df[debt_column], errors="coerce")
+            gdp = pd.to_numeric(df[gdp_column], errors="coerce").replace(0.0, np.nan)
+            df[ratio_column] = debt.div(gdp).mul(100)
 
     return scenarios
 
@@ -316,15 +648,20 @@ def absolute_runs_by_sceanrio(scenarios: dict[str, dict[int, pd.DataFrame]]):
     Returns:
         {scenario_name: combined_dfs}
     """
-    return {
-        scenario: (
-            # combine all run dataframes with extra index level = 'Seed'
-            pd.concat([*runs.values()], keys=[int(run) for run in runs.keys()], names=["Seed", "Time"]).loc[
-                :, pd.IndexSlice[:, list(COL_RELATIVE_FUNCTION_MAPPING.keys())]
-            ]  # filter relevant columns by var_name
-        )
-        for scenario, runs in scenarios.items()
-    }
+    absolute_scenarios = {}
+    for scenario, runs in scenarios.items():
+        combined = pd.concat([*runs.values()], keys=[int(run) for run in runs.keys()], names=["Seed", "Time"])
+        available = [column for column in combined.columns if column[1] in COL_RELATIVE_FUNCTION_MAPPING]
+        if not available:
+            raise ValueError(f"No plottable variables found in {scenario} results.")
+        missing = sorted(set(COL_RELATIVE_FUNCTION_MAPPING) - {column[1] for column in available})
+        if missing:
+            print(
+                f"Warning: {scenario}: skip variables not present in results: {', '.join(missing)}",
+                file=sys.stderr,
+            )
+        absolute_scenarios[scenario] = combined.loc[:, available]
+    return absolute_scenarios
 
 
 def relative_runs(
@@ -393,8 +730,16 @@ def relative_runs(
                 file=sys.stderr,
             )
 
-        # convert variable names to (var_level, var_name) tuples for df indexing
-        columns_to_plot = [col_tuple for col_tuple in baseline.columns if col_tuple[1] in columns_to_plot]
+        columns_to_plot &= baseline_cols & shock_cols
+        if not columns_to_plot:
+            raise ValueError(f"No common plottable variables between Baseline and {shock_name}, seed={run}.")
+
+        # Convert variable names to (var_level, var_name) tuples for dataframe indexing.
+        columns_to_plot = [
+            col_tuple
+            for col_tuple in baseline.columns
+            if col_tuple[1] in columns_to_plot and col_tuple in shock.columns
+        ]
 
         # create output df with matching indices
         result_df = pd.DataFrame(index=baseline.index, columns=pd.MultiIndex.from_tuples(columns_to_plot))
@@ -537,18 +882,17 @@ def plot_line(
 
     if relative:
         # add readable description of shock relative to baseline
-        rel_str = relative_str("prices")
+        rel_str = relative_str(var_name)
         y_axis = var_str + f" ({rel_str})"
         var_str += " relative to Baseline"
     else:
-        y_axis = var_str + f" ({VAR_PREFIX['prices']}{VAR_SUFFIX['prices']})"
+        y_axis = var_str + f" ({VAR_PREFIX[var_name]}{VAR_SUFFIX[var_name]})"
 
     title = f"{var_str}\n{scenario_name}"
 
     g.set(xlim=(dt.datetime(2014, 1, 1), dt.datetime(2051, 1, 1)), xlabel="Date", ylabel=y_axis, title=title)
 
-    fig.savefig(results_path / f"{var_name}.png")
-    plt.close()
+    save_plot(fig, results_path, var_name)
 
 
 def plot_price_lines(
@@ -611,7 +955,7 @@ def plot_price_lines(
         y="value",
         hue="Industry",
         palette=sns.color_palette(["black", "blue", "green"]),
-        hue_order=["Coal", "Petroleum", "Electricity & Gas"],
+        hue_order=["Coal & Gas", "Petroleum", "Electricity"],
         errorbar=seaborn_ci,
         estimator=central_line,
         ax=ax,
@@ -659,8 +1003,7 @@ def plot_price_lines(
 
     g.set(xlim=(dt.datetime(2014, 1, 1), dt.datetime(2051, 1, 1)), xlabel="Date", ylabel=y_axis, title=title)
 
-    fig.savefig(results_path / "B05_C19_D_prices.png")
-    plt.close()
+    save_plot(fig, results_path, "B05_C19_D_prices")
 
 
 def plot_comparison_bar(
@@ -680,10 +1023,12 @@ def plot_comparison_bar(
         var_name: str - filter data & set labels/title
         central_line: str - name of estimator function to use for plotting central line
     """
+    scenario_order = list(scenarios_data.keys())
+
     # Combine all scenario dataframes into one dataframe with new index level = 'Scenario'
     scenarios_data = pd.concat(
         [*scenarios_data.values()],
-        keys=[READABLE_SCENARIOS[s] for s in scenarios_data.keys()],
+        keys=[READABLE_SCENARIOS[s] for s in scenario_order],
         names=["Scenario", "Seed", "Carbon Budget Period"],
         # filter data by variable & rename (var_level, var_name)='value'
     ).loc[:, [pd.IndexSlice["Global", var_name]]]
@@ -698,13 +1043,8 @@ def plot_comparison_bar(
     # define seaborn errorbars method
     seaborn_ci = ("pi", max(confidence_intervals) - min(confidence_intervals))
 
-    # Create colour variables from scenario colours
-    hue_order = [
-        "CB7: No Subsidies",
-        "CB7: Firms Subsidy",
-        "CB7: Households Subsidy",
-        "CB7: Firms & Households Subsidies",
-    ]
+    scenario_names = [s for s in scenario_order if s != "Baseline"]
+    hue_order = [READABLE_SCENARIOS[s] for s in scenario_names]
     palette = sns.color_palette([SCENARIO_COLOURS[scenario] for scenario in hue_order])
 
     fig, ax = plt.subplots(figsize=(12, 5))
@@ -753,8 +1093,7 @@ def plot_comparison_bar(
 
     g.set(xlabel="Carbon Budget Period", ylabel=y_axis, title=title)
 
-    fig.savefig(results_path / f"{var_name}.png")
-    plt.close()
+    save_plot(fig, results_path, var_name)
 
 
 def plot_cb7_industry_bar(
@@ -847,7 +1186,7 @@ def plot_cb7_industry_bar(
             )
 
     # Create labels
-    var_str = f"{READABLE_INDUSTRY_VARIABLES[var_name]}"  # readable variable info
+    var_str = f"{READABLE_INDUSTRY_VARIABLES.get(var_name, var_name)}"  # readable variable info
 
     if relative:
         # add readable description of shock relative to baseline
@@ -855,7 +1194,7 @@ def plot_cb7_industry_bar(
         y_axis = var_str + f" ({rel_str})"
         var_str += " relative to Baseline"
     else:
-        y_axis = var_str + f" ({VAR_PREFIX[var_name]}{VAR_SUFFIX[var_name]})"
+        y_axis = var_str + f" ({VAR_PREFIX.get(var_name, '')}{VAR_SUFFIX.get(var_name, '')})"
 
     ind_str = "industries" if n_industries is None else f"top {n_industries} industries"
     # Create title
@@ -866,8 +1205,7 @@ def plot_cb7_industry_bar(
     plt.setp(ax.get_xticklabels(), ha="right")
 
     fig.tight_layout()
-    fig.savefig(results_path / f"{var_name}.png")
-    plt.close()
+    save_plot(fig, results_path, var_name)
 
 
 def all_line_plots(
@@ -918,19 +1256,23 @@ def produce_plots(results_folder: str):
     sns.set_style("whitegrid")
 
     results_folder = Path(results_folder)
+    data_folder, plot_root = resolve_results_dirs(results_folder)
 
-    if not results_folder.exists():
-        raise FileNotFoundError(f"Could not find results folder: {results_folder}")
+    if not data_folder.exists():
+        raise FileNotFoundError(f"Could not find results folder: {data_folder}")
 
-    scenario_data = read_all_experiments(results_folder)
+    scenario_data = read_all_experiments(data_folder)
+    if not scenario_data:
+        raise ValueError(f"No experiment data found in {data_folder}")
 
+    scenario_data = add_debt_to_gdp(scenario_data)
     absolute_scenarios = absolute_runs_by_sceanrio(scenario_data)
     relative_scenarios = relative_runs_by_scenario(scenario_data)
     absolute_scenarios_by_period = {s: agg_by_cb_periods(df) for s, df in absolute_scenarios.items()}
     relative_scenarios_by_period = {s: agg_by_cb_periods(df) for s, df in relative_scenarios.items()}
 
     for scenario in scenario_data.keys():
-        scenario_plots_folder = results_folder / "plots" / scenario
+        scenario_plots_folder = plot_root / "plots" / scenario
 
         plot_folders = ["global", "industry"]
         data_folders = ["absolute"]
@@ -958,17 +1300,18 @@ def produce_plots(results_folder: str):
         )
         print("Relative Line Charts: Done")
         # Absolute Industry Price line chart
-        plot_price_lines(
-            results_path=scenario_plots_folder / "absolute" / "industry",
-            scenario_data=absolute_scenarios[scenario],
-            scenario_name=READABLE_SCENARIOS[scenario],
-        )
-        if scenario != "Baseline":
+        if scenario in absolute_scenarios:
+            plot_price_lines(
+                results_path=scenario_plots_folder / "absolute" / "industry",
+                scenario_data=absolute_scenarios[scenario],
+                scenario_name=readable_scenario_name(scenario),
+            )
+        if scenario != "Baseline" and scenario in relative_scenarios:
             # Relative Industry Price line chart
             plot_price_lines(
                 results_path=scenario_plots_folder / "relative" / "industry",
                 scenario_data=relative_scenarios[scenario],
-                scenario_name=READABLE_SCENARIOS[scenario],
+                scenario_name=readable_scenario_name(scenario),
                 relative=True,
             )
         print("Fuel Prices Line Charts: Done")
@@ -990,13 +1333,43 @@ def produce_plots(results_folder: str):
         print("Relative Bar Charts: Done")
 
     # Comparison Bar Charts
+    if not relative_scenarios_by_period:
+        raise ValueError(f"No relative scenario data found in {data_folder}")
+
     df = [*relative_scenarios_by_period.values()][0]
-    global_cols = [var_name for var_level, var_name in df if var_level == "Global"]
-    os.makedirs(results_folder / "plots" / "scenario_comparison_bars", exist_ok=True)
+    global_cols = [var_name for var_level, var_name in df.columns if var_level == "Global"]
+
+    comparison_root = plot_root / "plots" / "scenario_comparison_bars"
+    os.makedirs(comparison_root, exist_ok=True)
+
+    cb7_only_root = comparison_root / "cb7_only"
+    all_scenarios_root = comparison_root / "all_scenarios"
+    os.makedirs(cb7_only_root, exist_ok=True)
+    os.makedirs(all_scenarios_root, exist_ok=True)
+
+    cb7_only_scenarios = {
+        scenario: data
+        for scenario, data in relative_scenarios_by_period.items()
+        if scenario.startswith("Baseline") or scenario.startswith("CB7")
+    }
+    if cb7_only_scenarios:
+        for var_name in global_cols:
+            plot_comparison_bar(
+                results_path=cb7_only_root,
+                scenarios_data=cb7_only_scenarios,
+                var_name=var_name,
+            )
+        print("CB7 comparison Bar Charts: Done")
+
     for var_name in global_cols:
         plot_comparison_bar(
-            results_path=results_folder / "plots" / "scenario_comparison_bars",
+            results_path=all_scenarios_root,
             scenarios_data=relative_scenarios_by_period,
             var_name=var_name,
         )
-    print("Comparison Bar Charts: Done")
+    print("All-scenario Comparison Bar Charts: Done")
+
+
+if __name__ == "__main__":
+    results_path = sys.argv[1] if len(sys.argv) > 1 else "output/WAS_CB7_v7"
+    produce_plots(results_path)

@@ -26,6 +26,7 @@ from macromodel import parallel_run
 experiments = [
     ######### Baseline #########
     {
+        "name": "Baseline",
         "ccc": False,
         "firms_CAPEX": None,
         "firms_energy": None,
@@ -35,8 +36,8 @@ experiments = [
         "hh_subsidy": None,
     },
     ######### All CB7 hooks #########
-    # CB7_firms_unsub_hh_unsub
     {
+        "name": "CB7_firms_unsub_hh_unsub",
         "ccc": True,
         "firms_CAPEX": True,
         "firms_energy": True,
@@ -45,8 +46,8 @@ experiments = [
         "hh_energy": True,
         "hh_subsidy": False,
     },
-    # CB7_firms_unsub_hh_sub
     {
+        "name": "CB7_firms_unsub_hh_sub",
         "ccc": True,
         "firms_CAPEX": True,
         "firms_energy": True,
@@ -55,8 +56,8 @@ experiments = [
         "hh_energy": True,
         "hh_subsidy": True,
     },
-    # CB7_firms_sub_hh_unsub
     {
+        "name": "CB7_firms_sub_hh_unsub",
         "ccc": True,
         "firms_CAPEX": True,
         "firms_energy": True,
@@ -65,8 +66,8 @@ experiments = [
         "hh_energy": True,
         "hh_subsidy": False,
     },
-    # CB7_firms_sub_hh_sub
     {
+        "name": "CB7_firms_sub_hh_sub",
         "ccc": True,
         "firms_CAPEX": True,
         "firms_energy": True,
@@ -76,6 +77,7 @@ experiments = [
         "hh_subsidy": True,
     },
     {
+        "name": "firm_CAPEX_unsub",
         "ccc": True,
         "firms_CAPEX": True,
         "firms_energy": False,
@@ -84,8 +86,8 @@ experiments = [
         "hh_energy": False,
         "hh_subsidy": False,
     },
-    # firm_CAPEX_sub
     {
+        "name": "firm_CAPEX_sub",
         "ccc": True,
         "firms_CAPEX": True,
         "firms_energy": False,
@@ -94,8 +96,8 @@ experiments = [
         "hh_energy": False,
         "hh_subsidy": False,
     },
-    # hh_CAPEX_unsub
     {
+        "name": "hh_CAPEX_unsub",
         "ccc": True,
         "firms_CAPEX": False,
         "firms_energy": False,
@@ -104,8 +106,8 @@ experiments = [
         "hh_energy": False,
         "hh_subsidy": False,
     },
-    # hh_CAPEX_sub
     {
+        "name": "hh_CAPEX_sub",
         "ccc": True,
         "firms_CAPEX": False,
         "firms_energy": False,
@@ -114,8 +116,8 @@ experiments = [
         "hh_energy": False,
         "hh_subsidy": True,
     },
-    # firms_energy
     {
+        "name": "firms_energy",
         "ccc": True,
         "firms_CAPEX": False,
         "firms_energy": True,
@@ -124,8 +126,8 @@ experiments = [
         "hh_energy": False,
         "hh_subsidy": False,
     },
-    # hh_energy
     {
+        "name": "hh_energy",
         "ccc": True,
         "firms_CAPEX": False,
         "firms_energy": False,
@@ -135,8 +137,8 @@ experiments = [
         "hh_subsidy": False,
     },
     ######### Pairwise #########
-    # firms_shocks_sub
     {
+        "name": "firms_shocks_sub",
         "ccc": True,
         "firms_CAPEX": True,
         "firms_energy": True,
@@ -145,8 +147,8 @@ experiments = [
         "hh_energy": False,
         "hh_subsidy": False,
     },
-    # firms_shocks_unsub
     {
+        "name": "firms_shocks_unsub",
         "ccc": True,
         "firms_CAPEX": True,
         "firms_energy": True,
@@ -155,8 +157,8 @@ experiments = [
         "hh_energy": False,
         "hh_subsidy": False,
     },
-    # hh_shocks_sub
     {
+        "name": "hh_shocks_sub",
         "ccc": True,
         "firms_CAPEX": False,
         "firms_energy": False,
@@ -165,8 +167,8 @@ experiments = [
         "hh_energy": True,
         "hh_subsidy": True,
     },
-    # hh_shocks_unsub
     {
+        "name": "hh_shocks_unsub",
         "ccc": True,
         "firms_CAPEX": False,
         "firms_energy": False,
@@ -175,8 +177,8 @@ experiments = [
         "hh_energy": True,
         "hh_subsidy": False,
     },
-    # CAPEX_shocks_sub
     {
+        "name": "CAPEX_shocks_sub",
         "ccc": True,
         "firms_CAPEX": True,
         "firms_energy": False,
@@ -185,8 +187,8 @@ experiments = [
         "hh_energy": False,
         "hh_subsidy": True,
     },
-    # CAPEX_shocks_unsub
     {
+        "name": "CAPEX_shocks_unsub",
         "ccc": True,
         "firms_CAPEX": True,
         "firms_energy": False,
@@ -195,8 +197,8 @@ experiments = [
         "hh_energy": False,
         "hh_subsidy": False,
     },
-    # energy_shocks
     {
+        "name": "energy_shocks",
         "ccc": True,
         "firms_CAPEX": False,
         "firms_energy": True,

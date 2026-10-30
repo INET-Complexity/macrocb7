@@ -4,7 +4,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from macromodel.utils.extract_domestic_production_destination import (
+from macromodel.utils_cb7.extract_domestic_production_destination import (
     extract_domestic_production_destination,
 )
 
