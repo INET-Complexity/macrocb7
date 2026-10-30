@@ -40,7 +40,7 @@ FRA:
         desc: The banks required return on equity ratio for firm loans.
         options: ''
         type: float
-        value: 0.01
+        value: 0.0
       firm_loans_return_on_assets_ratio:
         desc: The banks required return on assets ratio for firm loans.
         options: ''
