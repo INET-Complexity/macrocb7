@@ -20,7 +20,9 @@ from macromodel.utils_cb7 import (
 from macromodel.utils_cb7.extract_domestic_production_destination import (
     extract_domestic_production_destination,
 )
-from macromodel.utils_cb7.extract_industry_to_industry_sales import extract_industry_sales
+from macromodel.utils_cb7.extract_industry_to_industry_sales import (
+    extract_industry_sales,
+)
 from macromodel.utils_cb7.prehooks import (
     create_firm_capex_shock_hook,
     create_firms_energy_transition_hook,

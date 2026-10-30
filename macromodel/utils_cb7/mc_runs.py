@@ -17,8 +17,12 @@ from macromodel.simulation import Simulation
 from macromodel.utils_cb7.extract_domestic_production_destination import (
     extract_domestic_production_destination,
 )
-from macromodel.utils_cb7.extract_industry_to_industry_sales import extract_industry_sales
-from macromodel.utils_cb7.save_firm_timeseries_by_industry import extract_from_simulation
+from macromodel.utils_cb7.extract_industry_to_industry_sales import (
+    extract_industry_sales,
+)
+from macromodel.utils_cb7.save_firm_timeseries_by_industry import (
+    extract_from_simulation,
+)
 
 
 # Run the model
