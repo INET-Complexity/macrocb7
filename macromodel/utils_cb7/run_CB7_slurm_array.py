@@ -60,7 +60,7 @@ EXPERIMENTS = [
     },
     ######### Individual hooks #########
     {
-        "name": "firm_CAPEX_unsub",
+        "name": "firms_CAPEX_unsub",
         "ccc": True,
         "firms_CAPEX": True,
         "firms_energy": False,
@@ -70,7 +70,7 @@ EXPERIMENTS = [
         "hh_subsidy": False,
     },
     {
-        "name": "firm_CAPEX_sub",
+        "name": "firms_CAPEX_sub",
         "ccc": True,
         "firms_CAPEX": True,
         "firms_energy": False,
@@ -161,7 +161,7 @@ EXPERIMENTS = [
         "hh_subsidy": False,
     },
     {
-        "name": "CAPEX_shocks_sub",
+        "name": "CAPEX_shocks_firms_sub_hh_sub",
         "ccc": True,
         "firms_CAPEX": True,
         "firms_energy": False,
@@ -171,7 +171,7 @@ EXPERIMENTS = [
         "hh_subsidy": True,
     },
     {
-        "name": "CAPEX_shocks_unsub",
+        "name": "CAPEX_shocks_firms_unsub_hh_unsub",
         "ccc": True,
         "firms_CAPEX": True,
         "firms_energy": False,
