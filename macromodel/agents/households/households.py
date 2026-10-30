@@ -27,6 +27,7 @@ import pandas as pd
 from macro_data import SyntheticCountry, SyntheticPopulation
 from macromodel.agents.agent import Agent
 from macromodel.agents.banks.banks import Banks
+from macromodel.agents.households.func.consumption import floor_at_initial_physical_consumption
 from macromodel.agents.households.household_properties import HouseholdType
 from macromodel.agents.households.households_ts import create_households_timeseries
 from macromodel.agents.households.utils.create_bundle_matrix import create_bundle_matrix
@@ -626,6 +627,10 @@ class Households(Agent):
         - Tax rates
         - CES substitution within bundles (if enabled)
 
+        The quantity demanded of each good is then kept at least at its initial
+        quantity. When income cannot pay for that basket, the extra spending is
+        financed from financial wealth in ``update_wealth``.
+
         Args:
             expected_inflation (float): Expected inflation rate
             current_cpi (float): Current price index
@@ -674,8 +679,23 @@ class Households(Agent):
                 bundle_matrix=self.bundle_matrix,
             )
 
+        # Quantity demanded of each good stays at least at the initial quantity.
+        # A higher nominal budget is posted when prices have risen or income-based
+        # demand would otherwise buy less. update_wealth draws financial assets
+        # when realized income does not cover the goods bill.
+        target_consumption = floor_at_initial_physical_consumption(
+            target_consumption=target_consumption,
+            initial_consumption=self.ts.initial("target_consumption"),
+            current_prices=prices,
+            initial_prices=initial_prices,
+            current_cpi=current_cpi,
+            initial_cpi=initial_cpi,
+        )
+
         # Optional per-household energy scale from CCC retrofit consumption hook.
         # Shape (n_households, n_industries); defaults to 1 for non-eligible households.
+        # Applied after the floor so an explicit energy retrofit can still reduce
+        # consumption of the affected goods.
         if "retrofit_energy_scale" in self.states:
             target_consumption = target_consumption * self.states["retrofit_energy_scale"]
 

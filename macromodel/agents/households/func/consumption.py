@@ -13,9 +13,11 @@ The implementation handles:
 - Price level adjustments
 - Industry-specific allocations
 - Tax considerations
+- A floor that keeps physical consumption at its initial quantity
 """
 
 from abc import ABC, abstractmethod
+from typing import Optional
 
 import numpy as np
 from numba import boolean, float64, int64, njit
@@ -517,3 +519,72 @@ class ExogenousHouseholdConsumption(HouseholdConsumption):
             * target_consumption
             / target_consumption.sum()
         )
+
+
+def floor_at_initial_physical_consumption(
+    target_consumption: np.ndarray,
+    initial_consumption: np.ndarray,
+    current_prices: Optional[np.ndarray],
+    initial_prices: Optional[np.ndarray],
+    current_cpi: float,
+    initial_cpi: float,
+) -> np.ndarray:
+    """Keep physical consumption demand at least at its initial quantity.
+
+    Households post a nominal budget to the goods market, and the quantity
+    demanded is that budget divided by the current price. The floor is the
+    initial consumption bundle revalued at current prices, so the quantity
+    demanded of each good cannot fall below the initial quantity. Income can
+    still raise consumption above that basket. Spending that income does not
+    cover is left to be financed from financial wealth.
+
+    Args:
+        target_consumption (np.ndarray): Nominal consumption by household and industry
+        initial_consumption (np.ndarray): Initial nominal consumption, same shape
+        current_prices (Optional[np.ndarray]): Current price by industry
+        initial_prices (Optional[np.ndarray]): Initial price by industry
+        current_cpi (float): Current consumer price index
+        initial_cpi (float): Initial consumer price index
+
+    Returns:
+        np.ndarray: Nominal consumption at least equal to the revalued initial basket
+    """
+    target_consumption = np.asarray(target_consumption, dtype=float)
+    initial_consumption = np.asarray(initial_consumption, dtype=float)
+    price_index = _consumption_price_index(
+        n_industries=target_consumption.shape[1],
+        current_prices=current_prices,
+        initial_prices=initial_prices,
+        current_cpi=current_cpi,
+        initial_cpi=initial_cpi,
+    )
+    return np.maximum(target_consumption, initial_consumption * price_index)
+
+
+def _consumption_price_index(
+    n_industries: int,
+    current_prices: Optional[np.ndarray],
+    initial_prices: Optional[np.ndarray],
+    current_cpi: float,
+    initial_cpi: float,
+) -> np.ndarray:
+    """Price change since the initial period, by industry.
+
+    Uses industry prices when they match the consumption basket. Otherwise
+    applies the consumer price index to every industry.
+    """
+    if current_prices is not None and initial_prices is not None:
+        current_prices = np.asarray(current_prices, dtype=float).reshape(-1)
+        initial_prices = np.asarray(initial_prices, dtype=float).reshape(-1)
+        if current_prices.shape[0] == n_industries and initial_prices.shape[0] == n_industries:
+            price_index = np.divide(
+                current_prices,
+                initial_prices,
+                out=np.ones(n_industries, dtype=float),
+                where=initial_prices > 0.0,
+            )
+            price_index[~np.isfinite(price_index)] = 1.0
+            return price_index
+    if initial_cpi > 0.0 and np.isfinite(current_cpi) and np.isfinite(initial_cpi):
+        return np.full(n_industries, float(current_cpi) / float(initial_cpi))
+    return np.ones(n_industries, dtype=float)

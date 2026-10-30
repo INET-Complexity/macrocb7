@@ -1,9 +1,11 @@
 import numpy as np
 import pytest
 
+from macromodel.agents.firms.firms import Firms
 from macromodel.agents.households.func.consumption import (
     CESHouseholdConsumption,
     DefaultHouseholdConsumption,
+    floor_at_initial_physical_consumption,
 )
 from macromodel.agents.households.utils.create_bundle_matrix import create_bundle_matrix
 from macromodel.configurations.households_configuration import create_household_bundle
@@ -367,3 +369,95 @@ class TestCESHouseholdConsumption:
         result_shares = result[0, :] / np.sum(result[0, :])
 
         assert np.allclose(result_shares, expected_shares, rtol=1e-10)
+
+
+class TestInitialPhysicalConsumptionFloor:
+    def test_income_shortfall_keeps_initial_quantities(self):
+        """A smaller income-based budget is raised to the initial physical basket."""
+        initial = np.array([[10.0, 30.0], [20.0, 5.0]])
+        income_based = np.array([[4.0, 6.0], [1.0, 1.0]])
+        current_prices = np.array([1.0, 2.0])
+        initial_prices = np.array([1.0, 1.0])
+
+        result = floor_at_initial_physical_consumption(
+            target_consumption=income_based,
+            initial_consumption=initial,
+            current_prices=current_prices,
+            initial_prices=initial_prices,
+            current_cpi=1.0,
+            initial_cpi=1.0,
+        )
+
+        # Good 2 costs twice as much, so its nominal floor is twice the initial spend.
+        assert np.allclose(result, np.array([[10.0, 60.0], [20.0, 10.0]]))
+        physical = result / current_prices
+        initial_physical = initial / initial_prices
+        assert np.all(physical >= initial_physical - 1e-12)
+
+    def test_higher_income_demand_is_kept(self):
+        """Demand already above the initial basket is not pulled back down."""
+        initial = np.array([[10.0, 10.0]])
+        income_based = np.array([[15.0, 12.0]])
+
+        result = floor_at_initial_physical_consumption(
+            target_consumption=income_based,
+            initial_consumption=initial,
+            current_prices=np.array([1.0, 1.0]),
+            initial_prices=np.array([1.0, 1.0]),
+            current_cpi=1.0,
+            initial_cpi=1.0,
+        )
+
+        assert np.allclose(result, income_based)
+
+    def test_partial_shortfall_is_filled_good_by_good(self):
+        """Only the goods whose quantity would fall are raised to the initial quantity."""
+        initial = np.array([[10.0, 10.0]])
+        income_based = np.array([[15.0, 4.0]])
+        prices = np.ones(2)
+
+        result = floor_at_initial_physical_consumption(
+            target_consumption=income_based,
+            initial_consumption=initial,
+            current_prices=prices,
+            initial_prices=prices,
+            current_cpi=1.0,
+            initial_cpi=1.0,
+        )
+
+        assert np.allclose(result, np.array([[15.0, 10.0]]))
+
+    def test_cpi_fallback_when_prices_are_not_by_industry(self):
+        """Firm-level prices that do not match the basket use the consumer price index."""
+        initial = np.array([[10.0, 20.0]])
+        income_based = np.array([[1.0, 1.0]])
+
+        result = floor_at_initial_physical_consumption(
+            target_consumption=income_based,
+            initial_consumption=initial,
+            current_prices=np.array([1.0, 2.0, 3.0]),
+            initial_prices=np.array([1.0, 1.0, 1.0]),
+            current_cpi=1.5,
+            initial_cpi=1.0,
+        )
+
+        assert np.allclose(result, initial * 1.5)
+
+
+class TestAveragePriceByIndustry:
+    def test_weights_firms_by_goods_available_for_sale(self):
+        industry = np.array([0, 0, 1])
+        prices = np.array([1.0, 3.0, 4.0])
+        production = np.array([1.0, 1.0, 2.0])
+        inventory = np.array([1.0, 0.0, 0.0])
+
+        average = Firms.average_price_by_industry(
+            industry=industry,
+            prices=prices,
+            production=production,
+            inventory=inventory,
+            n_industries=3,
+        )
+
+        # Industry 0: (1*2 + 3*1) / 3 = 5/3. Industry 1: 4. Industry 2 has no firms.
+        assert np.allclose(average, np.array([5.0 / 3.0, 4.0, 1.0]))

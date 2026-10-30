@@ -1191,6 +1191,45 @@ class Firms(Agent):
         """
         return self.ts.current("interest_paid_on_loans") + self.ts.current("interest_paid_on_deposits")
 
+    @staticmethod
+    def average_price_by_industry(
+        industry: np.ndarray,
+        prices: np.ndarray,
+        production: np.ndarray,
+        inventory: np.ndarray,
+        n_industries: int,
+    ) -> np.ndarray:
+        """Average firm prices to one price per industry.
+
+        Weights each firm by goods available for sale (production plus inventory).
+        An industry with no available goods uses an unweighted average of its firms'
+        prices. The result is 1 where an industry has no firms.
+
+        Args:
+            industry (np.ndarray): Industry id of each firm
+            prices (np.ndarray): Price of each firm, in local currency
+            production (np.ndarray): Current production of each firm
+            inventory (np.ndarray): Current inventory of each firm
+            n_industries (int): Number of industries
+
+        Returns:
+            np.ndarray: Average price by industry
+        """
+        industry = np.asarray(industry, dtype=int)
+        prices = np.asarray(prices, dtype=float)
+        weights = np.maximum(np.asarray(production, dtype=float) + np.asarray(inventory, dtype=float), 0.0)
+        nominal = np.bincount(industry, weights=prices * weights, minlength=n_industries)
+        real = np.bincount(industry, weights=weights, minlength=n_industries)
+        average = np.divide(nominal, real, out=np.zeros(n_industries, dtype=float), where=real > 0.0)
+        missing = real <= 0.0
+        if np.any(missing):
+            counts = np.bincount(industry, minlength=n_industries).astype(float)
+            sums = np.bincount(industry, weights=prices, minlength=n_industries)
+            fallback = np.divide(sums, counts, out=np.ones(n_industries, dtype=float), where=counts > 0.0)
+            average = np.where(missing, fallback, average)
+        average[average <= 0.0] = 1.0
+        return average
+
     def compute_offered_price(self) -> np.ndarray:
         """Calculate offered prices by industry.
 
