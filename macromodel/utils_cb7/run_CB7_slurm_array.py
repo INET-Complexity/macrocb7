@@ -192,7 +192,7 @@ EXPERIMENTS = [
     },
 ]
 
-PROJECT_ROOT = Path(__file__).resolve().parents[1]
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
 RESULTS_FOLDER = PROJECT_ROOT / "inet-macro-dev" / "output" / "WAS_CB7_v8"
 DATA_PATH = PROJECT_ROOT / "inet-macro-dev" / "data"
 PKL_NAME = "data_GBR_2019.pkl"
