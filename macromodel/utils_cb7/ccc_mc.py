@@ -10,7 +10,7 @@ from dateutil import relativedelta as rd
 from tqdm import tqdm
 
 from macro_data import DataWrapper
-from macro_data.configuration_utils_cb7 import default_data_configuration
+from macro_data.configuration_utils import default_data_configuration
 from macromodel.configurations import CountryConfiguration, SimulationConfiguration
 from macromodel.simulation import Simulation
 from macromodel.utils_cb7 import (

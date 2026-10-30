@@ -112,7 +112,7 @@ consumes its corresponding draws.
 | [`housing_market/func/clearing.py:214`](../macromodel/markets/housing_market/func/clearing.py#L214) | `np.random.choice` | Randomizes the order in which households with housing demand are processed. | No separate gate; always active when housing clearing runs (default clearer `AutomaticHousingMarketClearer`) |
 | [`housing_market/func/clearing.py:400`](../macromodel/markets/housing_market/func/clearing.py#L400) | `np.random.normal` | Adds noise to a housing-market price/value calculation. | `housing_market.clearing.parameters["random_assignment_shock_variance"]`; default `0.0` (off) |
 | [`housing_market.py:310`](../macromodel/markets/housing_market/housing_market.py#L310) | `np.random.choice` | Selects houses to receive the retrofit/investment treatment. | CCC targeted-investment prehook / `hh_CAPEX`; default baseline `False` (off) |
-| [`hh_targeted_investment_shock.py:150`](../macromodel/utils/prehooks/CCC_hooks/hh_targeted_investment_shock.py#L150) | `np.random.choice` | Selects pending household IDs to receive the targeted CCC investment shock. | CCC targeted-investment prehook / `hh_CAPEX`; default baseline `False` (off) |
+| [`hh_targeted_investment_shock.py:150`](../macromodel/utils_cb7/prehooks/CCC_hooks/hh_targeted_investment_shock.py#L150) | `np.random.choice` | Selects pending household IDs to receive the targeted CCC investment shock. | CCC targeted-investment prehook / `hh_CAPEX`; default baseline `False` (off) |
 
 ### Labour market
 

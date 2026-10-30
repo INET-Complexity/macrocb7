@@ -18,7 +18,7 @@ If data already generated give pkl name that can be found in data_path / process
 from pathlib import Path
 
 from macro_data import DataWrapper
-from macro_data.configuration_utils_cb7 import default_data_configuration
+from macro_data.configuration_utils import default_data_configuration
 from macromodel import parallel_run
 
 ################################### Experiment kwargs ###################################
