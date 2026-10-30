@@ -10,24 +10,24 @@ from dateutil import relativedelta as rd
 from tqdm import tqdm
 
 from macro_data import DataWrapper
-from macro_data.configuration_utils import default_data_configuration
+from macro_data.configuration_utils_cb7 import default_data_configuration
 from macromodel.configurations import CountryConfiguration, SimulationConfiguration
 from macromodel.simulation import Simulation
-from macromodel.utils import (
+from macromodel.utils_cb7 import (
     custom_shallow_output,
     process_ccc,
 )
-from macromodel.utils.extract_domestic_production_destination import (
+from macromodel.utils_cb7.extract_domestic_production_destination import (
     extract_domestic_production_destination,
 )
-from macromodel.utils.extract_industry_to_industry_sales import extract_industry_sales
-from macromodel.utils.prehooks import (
+from macromodel.utils_cb7.extract_industry_to_industry_sales import extract_industry_sales
+from macromodel.utils_cb7.prehooks import (
     create_firm_capex_shock_hook,
     create_firms_energy_transition_hook,
     create_hh_consumption_weights_prehook,
     create_targeted_hh_inv_prehook,
 )
-from macromodel.utils.save_firm_timeseries_by_industry import (
+from macromodel.utils_cb7.save_firm_timeseries_by_industry import (
     extract_from_simulation,
     extract_from_simulation_agent,
 )

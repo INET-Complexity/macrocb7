@@ -22,7 +22,7 @@ import numpy as np
 import pandas as pd
 import seaborn as sns
 
-from macromodel.utils.custom_shallow_output import REPORTING_VARIABLES
+from macromodel.utils_cb7.custom_shallow_output import REPORTING_VARIABLES
 
 rate_difference = lambda shock, baseline: (shock / baseline.replace(0.0, np.nan) - 1) * 100
 absolute_difference = lambda shock, baseline: shock - baseline

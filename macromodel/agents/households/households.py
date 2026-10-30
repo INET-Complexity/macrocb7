@@ -29,7 +29,7 @@ from macromodel.agents.agent import Agent
 from macromodel.agents.banks.banks import Banks
 from macromodel.agents.households.household_properties import HouseholdType
 from macromodel.agents.households.households_ts import create_households_timeseries
-from macromodel.agents.households.utils.create_bundle_matrix import create_bundle_matrix
+from macromodel.agents.households.utils_cb7.create_bundle_matrix import create_bundle_matrix
 from macromodel.configurations import HouseholdsConfiguration
 from macromodel.markets.credit_market.credit_market import CreditMarket
 from macromodel.markets.goods_market.value_type import ValueType
