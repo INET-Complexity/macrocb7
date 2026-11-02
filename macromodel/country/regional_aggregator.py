@@ -17,7 +17,9 @@ class RegionalAggregator:
             outputs = np.array([countries[region].economy.ts.current("total_output") for region in regions])
             weights = outputs / np.sum(outputs)
 
-            inflation_rates = np.array([countries[region].economy.ts.current("ppi_inflation")[0] for region in regions])
+            inflation_rates = np.array(
+                [(1 + countries[region].economy.ts.current("cpi_inflation")[0]) ** 4 - 1 for region in regions]
+            )
             total_growth_rates = np.array(
                 [countries[region].economy.ts.current("total_growth")[0] for region in regions]
             )

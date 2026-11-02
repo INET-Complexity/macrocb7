@@ -131,6 +131,7 @@ class CentralBank(Agent):
             "xi_pi": data["xi_pi"].values[0],
             "xi_gamma": data["xi_gamma"].values[0],
         }
+        states.update(configuration.rule_parameters.model_dump(exclude_none=True))
 
         return cls(
             country_name,
@@ -152,6 +153,7 @@ class CentralBank(Agent):
                 parameters for the reset state
         """
         self.gen_reset()
+        self.states.update(configuration.rule_parameters.model_dump(exclude_none=True))
         update_functions(model=configuration.functions, loc="macromodel.agents.central_bank", functions=self.functions)
 
     def compute_rate(self, inflation: float, growth: float) -> float:
@@ -164,7 +166,7 @@ class CentralBank(Agent):
         - Monetary policy rule parameters
 
         Args:
-            inflation (float): Current inflation rate
+            inflation (float): Current CPI inflation, annualised to match the annual policy rate and target
             growth (float): Current economic growth rate
 
         Returns:
