@@ -100,9 +100,7 @@ def test_custom_energy_multipliers():
     properties.loc[0, "retrofitted"] = True
     properties.loc[0, "retrofitted_at"] = -1
 
-    hook = create_hh_consumption_weights_prehook(
-        "GBR", energy_multipliers={"D": 1.2, "B05": 0.5, "C19": 0.9}
-    )
+    hook = create_hh_consumption_weights_prehook("GBR", energy_multipliers={"D": 1.2, "B05": 0.5, "C19": 0.9})
     hook(simulation, t=0, year=2025, month=1)
 
     scale = simulation.countries["GBR"].households.states["retrofit_energy_scale"]
