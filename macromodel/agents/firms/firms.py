@@ -1911,9 +1911,7 @@ class Firms(Agent):
                 industry = int(self.states["Industry"][firm_id])
                 market_value = float(inventory[firm_id]) * float(current_good_prices[industry])
                 inventory[firm_id] = 0.0
-                demand_falling_in_sector = 0 <= industry < demand_falling.shape[0] and bool(
-                    demand_falling[industry]
-                )
+                demand_falling_in_sector = 0 <= industry < demand_falling.shape[0] and bool(demand_falling[industry])
                 labour_fraction, capital_fraction = restructuring_fractions(
                     demand_consistently_falling=demand_falling_in_sector,
                 )
