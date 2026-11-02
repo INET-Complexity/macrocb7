@@ -101,6 +101,7 @@ def household_energy_multipliers(
 
     The returned industry codes match the household retrofit energy hook:
     ``D`` represents electricity and ``B05`` represents fossil fuel plus gas.
+    The consumption-weight hook also applies the ``B05`` factor to ``C19``.
     """
     required_columns = {"year", "scenario", "variable", "value"}
     missing_columns = required_columns - set(df.columns)
