@@ -5,7 +5,7 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
-from macromodel.utils.prehooks.CCC_hooks.hh_targeted_investment_shock import (
+from macromodel.utils_cb7.prehooks.CCC_hooks.hh_targeted_investment_shock import (
     create_targeted_hh_inv_prehook,
 )
 

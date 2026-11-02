@@ -8,6 +8,13 @@ import pandas as pd
 from macro_data import SyntheticFirms
 from macromodel.agents.agent import Agent
 from macromodel.agents.firms.firm_ts import FirmTimeSeries
+from macromodel.agents.firms.func.liquidation import (
+    creditor_losses,
+    inventory_recovery,
+    liquidate_capital,
+    restructuring_fractions,
+    sector_demand_consistently_falling,
+)
 from macromodel.agents.firms.utils.create_bundle_matrix import create_bundle_matrix
 from macromodel.configurations import FirmsConfiguration
 from macromodel.markets.credit_market.credit_market import CreditMarket
@@ -26,7 +33,11 @@ class Firms(Agent):
     - Manages inventory and input stocks
     - Makes investment decisions
     - Handles financial decisions (borrowing, etc.)
-    - Can become insolvent
+    - Is restructured if it becomes insolvent: debt is written off, inventory
+      is removed, creditors receive 80 percent of its market value, 5 percent
+      of workers are laid off, and 30 percent of capital is liquidated only if
+      sector demand has been falling for two years. It keeps its identity and
+      can operate
 
     The firms operate in discrete time steps, with each period involving:
     1. Planning (production targets, input needs, hiring)
@@ -295,6 +306,8 @@ class Firms(Agent):
 
         states["Employments"] = corr_employees
         states["is_insolvent"] = np.full(data.shape[0], False)
+        states["pending_layoff_fraction"] = np.zeros(data.shape[0])
+        states["liquidation_losses_by_bank"] = np.zeros(0)
         states["Excess Demand"] = np.zeros(data.shape[0])
 
         states["Labour Productivity by Industry"] = synthetic_firms.labour_productivity_by_industry
@@ -410,6 +423,11 @@ class Firms(Agent):
             capital_inputs_stock=cap_inputs_stock,
         )
 
+        n_firms = len(self.states["Industry"])
+        self.states["is_insolvent"] = np.full(n_firms, False)
+        self.states["pending_layoff_fraction"] = np.zeros(n_firms)
+        self.states["liquidation_losses_by_bank"] = np.zeros(0)
+
         # Reset productivity multipliers to 1
         self.states["tfp_multiplier"] = np.ones_like(self.states["tfp_multiplier"])
         self.states["intermediate_tech_multipliers"] = np.ones_like(self.states["intermediate_tech_multipliers"])
@@ -425,6 +443,30 @@ class Firms(Agent):
         """
         self.ts.n_firms.append(self.ts.current("n_firms"))
         self.ts.n_firms_by_industry.append(self.ts.current("n_firms_by_industry"))
+
+    def apply_restructuring_labour_cut(self, _individuals) -> None:
+        """Cut labour demand of firms restructured last period.
+
+        Runs before labour-market matching, after this period's wage bill has
+        already been recorded. Desired labour is capped at ``(1 - s_L)`` times
+        current labour, and the market then sheds the excess. At least one
+        employee is kept. The firm can hire again in later periods.
+        """
+        fractions = self.states.get("pending_layoff_fraction")
+        if fractions is None or not np.any(fractions > 0.0):
+            return
+
+        if "normalised_labour_inputs" in self.ts.dicts:
+            previous = self.ts.current("normalised_labour_inputs")
+        else:
+            previous = self.ts.current("labour_inputs")
+        restructuring = fractions > 0.0
+        desired = self.ts.current("desired_labour_inputs")
+        desired[restructuring] = np.minimum(
+            desired[restructuring],
+            previous[restructuring] * (1.0 - fractions[restructuring]),
+        )
+        fractions[restructuring] = 0.0
 
     def set_estimates(
         self,
@@ -778,13 +820,14 @@ class Firms(Agent):
         Returns:
             np.ndarray: Actual production quantity for each firm
         """
-        return self.functions["production"].compute_production(
+        production = self.functions["production"].compute_production(
             desired_production=self.ts.current("target_production"),
             current_labour_inputs=self.ts.current("labour_inputs"),
             current_limiting_intermediate_inputs=self.ts.current("limiting_intermediate_inputs"),
             current_limiting_capital_inputs=self.ts.current("limiting_capital_inputs"),
             tfp_multiplier=self.states.get("tfp_multiplier"),
         )
+        return production
 
     def compute_total_sales(self) -> np.ndarray:
         """Calculate total sales revenue net of production taxes.
@@ -962,8 +1005,14 @@ class Firms(Agent):
                 * real_wages
             )
         )
+        n_employees = self.ts.current("number_of_employees")
         self.ts.real_wage_per_capita.append(
-            self.ts.current("total_wage") / cpi / self.ts.current("number_of_employees")
+            np.divide(
+                self.ts.current("total_wage") / cpi,
+                n_employees,
+                out=np.zeros(n_employees.shape, dtype=float),
+                where=n_employees > 0,
+            )
         )
 
     def compute_price(
@@ -1355,7 +1404,8 @@ class Firms(Agent):
         - Industry classifications
         - Maximum excess demand
         """
-        self.set_goods_to_sell(self.ts.current("production") + self.ts.current("inventory"))
+        goods_to_sell = self.ts.current("production") + self.ts.current("inventory")
+        self.set_goods_to_sell(goods_to_sell)
         self.ts.price_in_usd.append(1.0 / self.exchange_rate_usd_to_lcu * self.ts.current("price"))
         self.ts.price_offered.append(self.compute_offered_price())
         self.set_prices(self.ts.current("price_in_usd"))
@@ -1497,10 +1547,11 @@ class Firms(Agent):
         Returns:
             np.ndarray: Updated inventory levels for each firm
         """
-        return (1 - np.array(self.depreciation_rates)[self.states["Industry"]]) * np.maximum(
+        inventory = (1 - np.array(self.depreciation_rates)[self.states["Industry"]]) * np.maximum(
             0.0,
             self.ts.current("inventory") + self.ts.current("production") - self.ts.current("real_amount_sold"),
         )
+        return inventory
 
     def compute_nominal_inventory(self, current_good_prices: np.ndarray) -> np.ndarray:
         """Calculate nominal value of inventories.
@@ -1555,12 +1606,13 @@ class Firms(Agent):
         Returns:
             np.ndarray: Updated intermediate input stocks
         """
-        return np.maximum(
+        stock = np.maximum(
             0.0,
             self.ts.current("intermediate_inputs_stock")
             - self.ts.current("used_intermediate_inputs")
             + self.ts.current("real_amount_bought_as_intermediate_inputs"),
         )
+        return stock
 
     def compute_intermediate_inputs_stock_value(self, current_good_prices: np.ndarray) -> np.ndarray:
         """Calculate value of intermediate input stocks.
@@ -1657,10 +1709,11 @@ class Firms(Agent):
             if delay < hist_bought_capital.shape[0]:
                 delayed_bought_capital[:, g] = hist_bought_capital[-delay - 1, :, g]
 
-        return np.maximum(
+        stock = np.maximum(
             0.0,
             self.ts.current("capital_inputs_stock") - self.ts.current("used_capital_inputs") + delayed_bought_capital,
         )
+        return stock
 
     def compute_capital_inputs_stock_value(self, current_good_prices: np.ndarray) -> np.ndarray:
         """Calculate value of capital input stocks.
@@ -1764,7 +1817,7 @@ class Firms(Agent):
         Returns:
             np.ndarray: Updated deposit balances for each firm
         """
-        return (
+        deposits = (
             self.ts.current("deposits")
             + self.ts.current("nominal_amount_sold_in_lcu")
             - self.ts.current("total_wage")
@@ -1776,6 +1829,7 @@ class Firms(Agent):
             + self.ts.current("received_credit")
             - self.ts.current("debt_installments")
         )
+        return deposits
 
     def compute_gross_operating_surplus_mixed_income(self) -> np.ndarray:
         """Calculate gross operating surplus and mixed income.
@@ -1798,52 +1852,126 @@ class Firms(Agent):
             - self.ts.current("taxes_paid_on_production")
         )
 
-    def handle_insolvency(self, credit_market: CreditMarket) -> float:
-        """Process insolvent firms and compute non-performing loan ratios.
+    def handle_insolvency(self, credit_market: CreditMarket, current_good_prices: np.ndarray) -> float:
+        """Restructure firms that fail the insolvency test.
 
-        Handles firms that become insolvent by:
-        - Marking them as insolvent based on equity and deposits
-        - Removing their outstanding loans
-        - Zeroing their deposits and equity
-        - Computing the non-performing loan ratio
+        A firm with both negative equity and negative deposits has its loans
+        removed and its inventory written off. Creditors are paid 80 percent of
+        the inventory's market value, the industry price times the real stock.
+        The goods are not transferred to other firms. That payment goes to the
+        house-bank overdraft first and then to loans pro rata. The unpaid part
+        is a bank loss, recorded in ``liquidation_losses_by_bank``. Deposits
+        and debt are then zero, and equity is recomputed from the remaining
+        assets.
+
+        Every restructured firm lays off 5 percent of its workforce at the next
+        labour-market clearing. Thirty percent of its productive capital is
+        liquidated when demand for its industry has fallen in every one of the
+        past eight quarters. Stable or growing demand leaves the capital stock
+        unchanged. Intermediate stocks stay. The firm is not marked bankrupt,
+        remains in its industry, and can hire, borrow, and invest again. The
+        labour market still keeps one employee.
 
         Args:
             credit_market (CreditMarket): Credit market for loan processing
+            current_good_prices (np.ndarray): Prices used to value input stocks
 
         Returns:
             float: Non-performing loan ratio for firm loans
         """
-        self.states["is_insolvent"] = self.functions["demography"].handle_firm_insolvency(
+        n_banks = credit_market.states["st_loans"].shape[1]
+        losses_by_bank = np.zeros(n_banks)
+        self.states["liquidation_losses_by_bank"] = losses_by_bank
+
+        flagged = self.functions["demography"].handle_firm_insolvency(
             current_firm_is_insolvent=self.states["is_insolvent"],
             current_firm_equity=self.ts.current("equity"),
             current_firm_deposits=self.ts.current("deposits"),
         )
+        self.states["is_insolvent"] = flagged
 
-        # Remove loans
-        insolvent_firms = np.where(self.states["is_insolvent"])[0]
-        bad_firm_loans = credit_market.remove_loans_to_firm(insolvent_firms)
+        bad_firm_loans = 0.0
+        if np.any(flagged):
+            deposits = self.ts.current("deposits")
+            inventory = self.ts.current("inventory")
+            capital_stock = self.ts.current("capital_inputs_stock")
+            demand_falling = sector_demand_consistently_falling(
+                demand_history=self.ts.historic("demand"),
+                industries=self.states["Industry"],
+                n_industries=self.n_industries,
+            )
 
-        # Update deposits
-        new_firm_deposits = self.ts.current("deposits")
-        new_firm_deposits[self.states["is_insolvent"]] = 0.0
-        self.ts.deposits.pop()
-        self.ts.deposits.append(new_firm_deposits)
+            for firm_id in np.where(flagged)[0]:
+                firm_id = int(firm_id)
+                loan_principal = (
+                    credit_market.states["st_loans"][0][:, firm_id] + credit_market.states["lt_loans"][0][:, firm_id]
+                ).astype(float)
+                deposit = float(deposits[firm_id])
+                overdraft = max(-deposit, 0.0)
+                industry = int(self.states["Industry"][firm_id])
+                market_value = float(inventory[firm_id]) * float(current_good_prices[industry])
+                inventory[firm_id] = 0.0
+                demand_falling_in_sector = 0 <= industry < demand_falling.shape[0] and bool(
+                    demand_falling[industry]
+                )
+                labour_fraction, capital_fraction = restructuring_fractions(
+                    demand_consistently_falling=demand_falling_in_sector,
+                )
+                if labour_fraction > 0.0:
+                    self.states["pending_layoff_fraction"][firm_id] = labour_fraction
+                liquidate_capital(capital_stock, firm_id, capital_fraction)
+                deposits[firm_id] = 0.0
 
-        # Update equity
-        new_firm_equity = self.ts.current("equity")
-        new_firm_equity[self.states["is_insolvent"]] = 0.0
-        self.ts.equity.pop()
-        self.ts.equity.append(new_firm_equity)
+                unpaid_overdraft, unpaid_loans = creditor_losses(
+                    cash=inventory_recovery(market_value),
+                    overdraft=overdraft,
+                    loan_principal_by_bank=loan_principal,
+                )
+                house_bank = int(self.states["Corresponding Bank ID"][firm_id])
+                if house_bank >= 0:
+                    losses_by_bank[house_bank] += unpaid_overdraft
+                losses_by_bank += unpaid_loans
+                bad_firm_loans += float(unpaid_loans.sum())
+                credit_market.remove_loans_to_firm(int(firm_id))
 
-        # Calculate the NPL ratio for firm loans
+            for debt_name in ("short_term_loan_debt", "long_term_loan_debt", "debt"):
+                self.ts.current(debt_name)[flagged] = 0.0
+
+            self._refresh_stock_valuations(current_good_prices)
+            self.ts.override_current("equity", self.compute_equity(current_good_prices))
+
         total_loans_granted = (
             credit_market.ts.current("total_outstanding_loans_granted_firms_short_term")[0]
             + credit_market.ts.current("total_outstanding_loans_granted_firms_long_term")[0]
         )
         if total_loans_granted == 0.0:
             return 0.0
-        else:
-            return bad_firm_loans / total_loans_granted
+        return bad_firm_loans / total_loans_granted
+
+    def _refresh_stock_valuations(self, current_good_prices: np.ndarray) -> None:
+        """Rewrite recorded stock values after a restructuring reduces the capital stock."""
+        self.ts.override_current(
+            "inventory_nominal",
+            self.compute_nominal_inventory(current_good_prices),
+        )
+        self.ts.override_current(
+            "intermediate_inputs_stock_value",
+            self.compute_intermediate_inputs_stock_value(current_good_prices),
+        )
+        self.ts.override_current(
+            "intermediate_inputs_stock_industry",
+            self.ts.current("intermediate_inputs_stock").sum(axis=0),
+        )
+        # capital_inputs_stock_value is filled from the intermediate-stock value
+        # in the period update, so keep that same definition here.
+        self.ts.override_current(
+            "capital_inputs_stock_value",
+            self.compute_intermediate_inputs_stock_value(current_good_prices),
+        )
+        self.ts.override_current(
+            "capital_inputs_stock_industry",
+            self.ts.current("capital_inputs_stock").sum(axis=0),
+        )
 
     def compute_equity(self, current_good_prices: np.ndarray) -> np.ndarray:
         """Calculate equity value for each firm.

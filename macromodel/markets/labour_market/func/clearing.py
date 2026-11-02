@@ -990,15 +990,12 @@ class PolednaLabourMarketClearer(LabourMarketClearer):
             employment.extend(hires)
             current_individuals_activity[hires] = ActivityStatus.EMPLOYED
 
-        # Sanity check
-        no_zero_employees = np.all(
-            np.bincount(
-                individuals_corresponding_firm[individuals_corresponding_firm >= 0],
-                minlength=firms.ts.current("n_firms"),
-            )
-            > 0
+        # Every firm keeps at least one employee.
+        employee_counts = np.bincount(
+            individuals_corresponding_firm[individuals_corresponding_firm >= 0],
+            minlength=firms.ts.current("n_firms"),
         )
-        assert no_zero_employees
+        assert np.all(employee_counts > 0)
 
         # Update individuals activity status
         current_individuals_activity[
@@ -1071,11 +1068,11 @@ def firing(
     num_fired = 0
     for firm_id in np.where(excess_employees > 0)[0]:
         emp_ind = np.where(individuals_corresponding_firm == firm_id)[0]
-        ind_firing = np.random.choice(
-            emp_ind,
-            int(min(emp_ind.shape[0] - 1, excess_employees[firm_id])),
-            replace=False,
-        )
+        # Keep one employee. A firm with nobody left has nothing to fire.
+        n_to_fire = int(min(emp_ind.shape[0] - 1, excess_employees[firm_id]))
+        if n_to_fire <= 0:
+            continue
+        ind_firing = np.random.choice(emp_ind, n_to_fire, replace=False)
         individuals_corresponding_firm[ind_firing] = -1
         firing_costs[firm_id] += firing_cost_fraction * current_individual_wages[ind_firing].sum()
         num_fired += ind_firing.shape[0]

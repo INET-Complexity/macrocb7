@@ -141,6 +141,9 @@ class PolednaPolicyRate(PolicyRate):
             float: New policy rate based on rule calculation,
                 constrained to be non-negative
         """
+        # Keep the policy-rule inputs inside the same range as the forecasts.
+        growth = float(min(0.2, max(-0.2, growth)))
+        inflation = float(min(0.1, max(-0.1, inflation)))
         return max(
             0.0,
             central_bank_states["rho"] * prev_rate

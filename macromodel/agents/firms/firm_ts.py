@@ -60,7 +60,7 @@ class FirmTimeSeries(TimeSeries):
     - profits: Operating profits
     - expected_profits: Projected future profits
     - equity: Net worth (assets - liabilities)
-    - is_insolvent: 1 if the firm went bankrupt this period, otherwise 0
+    - is_insolvent: 1 if the firm was restructured this period, otherwise 0
     - deposits: Bank deposit balances
     - debt: Total outstanding debt
     - short_term_loan_debt: Short-term borrowing

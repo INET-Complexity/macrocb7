@@ -7,10 +7,10 @@ shock hooks (consumption weights, subsidies, etc.) at a common timestep.
 from typing import Callable
 
 from macromodel.simulation import Simulation
-from macromodel.utils.prehooks.old.cons_weights_shock import (
+from macromodel.utils_cb7.prehooks.old.cons_weights_shock import (
     create_cons_weights_shock_hook,
 )
-from macromodel.utils.prehooks.old.firms_intermediate_inputs import (
+from macromodel.utils_cb7.prehooks.old.firms_intermediate_inputs import (
     create_firms_intermediate_inputs_shock_hook,
 )
 
@@ -33,7 +33,7 @@ def create_wp2_shock_scheduler(
         A single pre-hook callable with signature (simulation, year, month) -> None.
 
     Example:
-        >>> from macromodel.utils.prehooks.wp2_shock_scheduler import create_wp2_shock_scheduler
+        >>> from macromodel.utils_cb7.prehooks.old.wp2_shock_scheduler import create_wp2_shock_scheduler
         >>> hook = create_wp2_shock_scheduler(
         ...     target_year=2016,
         ...     target_month=7,

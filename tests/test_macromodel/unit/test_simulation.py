@@ -9,7 +9,7 @@ import pytest
 from macro_data.configuration.countries import Country as CountryName
 from macromodel.configurations import CountryConfiguration, SimulationConfiguration
 from macromodel.simulation import Simulation, check_compatibility
-from macromodel.utils.prehooks import create_firms_energy_transition_hook
+from macromodel.utils_cb7.prehooks import create_firms_energy_transition_hook
 
 
 @pytest.mark.parametrize("seed", [0, 100, 150, 200, 145])
