@@ -169,7 +169,7 @@ class RentFunction(BaseModel):
     """
 
     path_name: str = "rent"
-    name: Literal["ConstantRentSetter", "DefaultRentSetter"] = "ConstantRentSetter"
+    name: Literal["ConstantRentSetter", "DefaultRentSetter"] = "DefaultRentSetter"
     parameters: dict[str, Any] = {
         "new_property_rent_markup": 0.1,
         "offered_rent_decrease": 0.03,
