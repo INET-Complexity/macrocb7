@@ -145,8 +145,6 @@ def model_run_worker(seed):
     """Run one simulation and write shallow CSV for that seed."""
     try:
         country_config = CountryConfiguration.n_industry_default(n_industries=_WORKER_DATA.n_industries)
-        country_config.firms.functions.target_production.name = "GrowthSeekingTargetProductionSetter"
-        # country_config.firms.functions.labour_productivity.name = "ExogenousLabourProductivitySetter"
         config = SimulationConfiguration(
             seed=seed,
             t_max=_WORKER_T_MAX,
