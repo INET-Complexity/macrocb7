@@ -36,8 +36,17 @@ from numba import njit
 
 from macromodel.agents.banks.banks import Banks
 from macromodel.agents.firms import Firms
+from macromodel.agents.firms.func.liquidation import recently_restructured
 from macromodel.agents.households.households import Households
 from macromodel.markets.credit_market.types_of_loans import LoanTypes
+
+
+def _recently_restructured(firms: Firms) -> np.ndarray:
+    """Firms that were restructured in the past two years and cannot borrow."""
+    n_firms = int(firms.ts.current("n_firms"))
+    if "is_insolvent" not in firms.ts.dicts:
+        return np.zeros(n_firms, dtype=bool)
+    return recently_restructured(firms.ts.historic("is_insolvent"), n_firms)
 
 
 class CreditMarketClearer(ABC):
@@ -411,7 +420,7 @@ class DefaultCreditMarketClearer(CreditMarketClearer):
             firm_target_credit = firms.ts.current("target_short_term_credit")
         else:
             firm_target_credit = firms.ts.current("target_long_term_credit")
-        firms_with_needs = np.where(firm_target_credit > 0)[0]
+        firms_with_needs = np.where((firm_target_credit > 0) & ~_recently_restructured(firms))[0]
         firms_with_needs_shuffled = np.random.choice(firms_with_needs, len(firms_with_needs), replace=False)
         for firm_id in firms_with_needs_shuffled:
             # Take a subset of all banks
@@ -861,7 +870,7 @@ class PolednaCreditMarketClearer(CreditMarketClearer):
             firm_target_credit = firms.ts.current("target_short_term_credit")
         else:
             firm_target_credit = firms.ts.current("target_long_term_credit")
-        firms_with_needs = np.where(firm_target_credit > 0)[0]
+        firms_with_needs = np.where((firm_target_credit > 0) & ~_recently_restructured(firms))[0]
         firms_with_needs_shuffled = np.random.choice(
             firms_with_needs,
             len(firms_with_needs),
@@ -1186,6 +1195,8 @@ class WaterBucketCreditMarketClearer(CreditMarketClearer):
 
         # Select agents wanting credit and priorities
         agents_with_demand = np.where(target_credit > 0)[0]
+        if loan_type == LoanTypes.FIRM_SHORT_TERM_LOAN or loan_type == LoanTypes.FIRM_LONG_TERM_LOAN:
+            agents_with_demand = agents_with_demand[~_recently_restructured(firms)[agents_with_demand]]
         debtor_priorities = self.get_debtor_priorities(n_agents=agents_with_demand.shape[0])
 
         # Determine capacities

@@ -517,6 +517,8 @@ class Country:
         and wages through the labor market mechanism.
         """
         logging.info("Clearing labour market for %s", self.country_name)
+        # Cap labour demand of firms restructured last period, then match.
+        self.firms.apply_restructuring_labour_cut(self.individuals)
         labour_costs = self.labour_market.clear(
             firms=self.firms,
             households=self.households,
@@ -592,12 +594,14 @@ class Country:
         self.firms.ts.number_of_employees_histogram.append(
             get_histogram(self.firms.ts.current("number_of_employees"), None)
         )
-        self.firms.ts.output_by_employee_histogram.append(
-            get_histogram(
-                self.firms.ts.current("production") / self.firms.ts.current("number_of_employees"),
-                None,
-            )
+        n_employees = self.firms.ts.current("number_of_employees")
+        output_per_employee = np.divide(
+            self.firms.ts.current("production"),
+            n_employees,
+            out=np.zeros(n_employees.shape, dtype=float),
+            where=n_employees > 0,
         )
+        self.firms.ts.output_by_employee_histogram.append(get_histogram(output_per_employee, None))
 
         # Firm labour inputs
         labour_inputs_from_employees = self.firms.compute_labour_inputs(
@@ -1170,7 +1174,10 @@ class Country:
         )
 
         # D3. FIRM INSOLVENCY
-        npl_firm_loans = self.firms.handle_insolvency(credit_market=self.credit_market)
+        npl_firm_loans = self.firms.handle_insolvency(
+            credit_market=self.credit_market,
+            current_good_prices=self.economy.ts.current("good_prices"),
+        )
         self.economy.ts.npl_firm_loans.append([npl_firm_loans])
 
         firm_insolvency_rate, num_insolvent_firms_by_sector = self.firms.compute_insolvency_rate()
@@ -1295,11 +1302,13 @@ class Country:
         self.banks.ts.market_share.append(self.banks.compute_market_share())
         self.banks.ts.market_share_histogram.append(get_histogram(self.banks.ts.current("market_share"), None))
 
-        self.banks.ts.equity.append(
-            self.banks.compute_equity(
-                profit_taxes=self.central_government.states["Profit Tax"],
-            )
+        bank_equity = self.banks.compute_equity(
+            profit_taxes=self.central_government.states["Profit Tax"],
         )
+        liquidation_losses = self.firms.states.get("liquidation_losses_by_bank")
+        if liquidation_losses is not None and liquidation_losses.shape == bank_equity.shape:
+            bank_equity = bank_equity - liquidation_losses
+        self.banks.ts.equity.append(bank_equity)
         self.banks.ts.equity_histogram.append(get_histogram(self.banks.ts.current("equity"), self.scale))
 
         self.banks.ts.liability.append(self.banks.compute_liability())
