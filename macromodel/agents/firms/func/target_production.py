@@ -1,4 +1,5 @@
 from abc import ABC, abstractmethod
+from typing import Optional
 
 import numpy as np
 
@@ -40,6 +41,9 @@ class TargetProductionSetter(ABC):
         capital_inputs_target_considers_labour_inputs (float): Weight of labor constraints on capital inputs
         capital_inputs_target_considers_intermediate_inputs (float): Weight of input constraints on capital inputs
         capital_inputs_target_considers_capital_inputs (float): Weight of capital constraints on capital inputs
+        growth_rate (float): Proportional increase on previous production sought by growth-seeking firms
+        demand_tolerance (float): Minimum relative unmet demand, as a fraction of previous
+            production, required before a growth-seeking firm may raise production
     """
 
     def __init__(
@@ -54,6 +58,8 @@ class TargetProductionSetter(ABC):
         capital_inputs_target_considers_labour_inputs: float,
         capital_inputs_target_considers_intermediate_inputs: float,
         capital_inputs_target_considers_capital_inputs: float,
+        growth_rate: float = 0.0,
+        demand_tolerance: float = 0.0,
     ):
         """Initialize the target production setter with configuration parameters.
 
@@ -68,7 +74,13 @@ class TargetProductionSetter(ABC):
             capital_inputs_target_considers_labour_inputs (float): Labor weight for capital
             capital_inputs_target_considers_intermediate_inputs (float): Input weight for capital
             capital_inputs_target_considers_capital_inputs (float): Capital weight for capital
+            growth_rate (float, optional): Growth sought by growth-seeking firms; unused by
+                other setters. Defaults to 0.0.
+            demand_tolerance (float, optional): Minimum unmet-demand ratio for growth-seeking
+                firms; unused by other setters. Defaults to 0.0.
         """
+        self.growth_rate = growth_rate
+        self.demand_tolerance = demand_tolerance
         self.existing_inventory_fraction = existing_inventory_fraction
         self.target_inventory_to_production_fraction = target_inventory_to_production_fraction
         self.financial_constrains_fraction = financial_constrains_fraction
@@ -114,6 +126,7 @@ class TargetProductionSetter(ABC):
         current_firm_deposits: np.ndarray,
         interest_on_overdraft_rates: np.ndarray,
         interest_paid_on_loans: np.ndarray,
+        previous_demand: Optional[np.ndarray] = None,
     ) -> np.ndarray:
         """Calculate target production levels for each firm.
 
@@ -131,6 +144,8 @@ class TargetProductionSetter(ABC):
             current_firm_deposits (np.ndarray): Current deposit balances
             interest_on_overdraft_rates (np.ndarray): Overdraft interest rates
             interest_paid_on_loans (np.ndarray): Interest payments on loans
+            previous_demand (np.ndarray, optional): Previous period realised demand
+                (sales plus excess demand)
 
         Returns:
             np.ndarray: Target production quantities for each firm
@@ -220,6 +235,7 @@ class DefaultTargetProductionSetter(TargetProductionSetter):
         current_firm_deposits: np.ndarray,
         interest_on_overdraft_rates: np.ndarray,
         interest_paid_on_loans: np.ndarray,
+        previous_demand: Optional[np.ndarray] = None,
     ) -> np.ndarray:
         """Calculate target production levels using the default strategy.
 
@@ -355,3 +371,42 @@ class DefaultTargetProductionSetter(TargetProductionSetter):
         )
 
         return current_target_production
+
+
+class GrowthSeekingTargetProductionSetter(DefaultTargetProductionSetter):
+    """Target production setting in which firms raise output only to meet unmet demand.
+
+    A firm may raise production only when last period's realised demand exceeded
+    production by more than `demand_tolerance`. Those firms target at least
+    `(1 + growth_rate)` times last period's production. Every other firm keeps the
+    default target, capped at last period's production. `growth_rate` and
+    `demand_tolerance` are set in the TargetProduction configuration.
+    """
+
+    def compute_target_production(self, previous_demand: Optional[np.ndarray] = None, **kwargs) -> np.ndarray:
+        """Calculate target production, raising it only when unmet demand is large.
+
+        Unmet demand is realised demand minus production. Production is allowed to
+        rise only when that gap is strictly larger than `demand_tolerance` times
+        previous production.
+
+        Args:
+            previous_demand (np.ndarray, optional): Previous period realised demand
+            **kwargs: Same arguments as DefaultTargetProductionSetter.compute_target_production
+
+        Returns:
+            np.ndarray: Target production quantities for each firm
+        """
+        target = super().compute_target_production(**kwargs)
+        if previous_demand is None:
+            return target
+
+        previous_production = kwargs["previous_production"]
+        unmet_demand_exceeds_tolerance = (previous_demand - previous_production) > (
+            self.demand_tolerance * previous_production
+        )
+        return np.where(
+            unmet_demand_exceeds_tolerance,
+            np.maximum(target, (1 + self.growth_rate) * previous_production),
+            np.minimum(target, previous_production),
+        )

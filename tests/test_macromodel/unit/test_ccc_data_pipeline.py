@@ -1,7 +1,7 @@
 import pandas as pd
 import pytest
 
-from macromodel.utils.CCC_data_pipeline import household_energy_multipliers
+from macromodel.utils_cb7.CCC_data_pipeline import household_energy_multipliers
 
 
 def _energy_data() -> pd.DataFrame:

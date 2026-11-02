@@ -13,44 +13,26 @@ from macro_data import DataWrapper
 from macro_data.configuration_utils import default_data_configuration
 from macromodel.configurations import CountryConfiguration, SimulationConfiguration
 from macromodel.simulation import Simulation
-from macromodel.utils import (
+from macromodel.utils_cb7 import (
     custom_shallow_output,
     process_ccc,
 )
-from macromodel.utils.extract_industry_to_industry_sales import extract_industry_sales
-from macromodel.utils.prehooks import (
+from macromodel.utils_cb7.extract_domestic_production_destination import (
+    extract_domestic_production_destination,
+)
+from macromodel.utils_cb7.extract_industry_to_industry_sales import (
+    extract_industry_sales,
+)
+from macromodel.utils_cb7.prehooks import (
     create_firm_capex_shock_hook,
     create_firms_energy_transition_hook,
     create_hh_consumption_weights_prehook,
     create_targeted_hh_inv_prehook,
 )
-from macromodel.utils.save_firm_timeseries_by_industry import (
+from macromodel.utils_cb7.save_firm_timeseries_by_industry import (
     extract_from_simulation,
     extract_from_simulation_agent,
 )
-
-_WORKER_DATA = None
-_WORKER_HOOKS = None
-_WORKER_RESULTS_FOLDER = None
-# _WORKER_REP_VARS = None
-_WORKER_T_MAX = None
-_WORKER_EXP_NAME = None
-
-
-def ccc_hooks(
-    ccc_data_path,
-    energy_split: dict,
-    firms_subsidy: bool,
-    hh_subsidy: bool,
-    country_code: str = "GBR",
-):
-    (firms_CAPEX, firms_energy, households_CAPEX, households_energy) = process_ccc(
-        sector_path=f"{ccc_data_path}/CCC_sector.csv",
-        subsector_path=f"{ccc_data_path}/CCC_subsector.csv",
-    )
-
-    firms_CAPEX_hook = create_firm_capex_shock_hook(country_code, firms_CAPEX, firms_subsidy)
-
 
 _WORKER_DATA = None
 _WORKER_HOOKS = None
@@ -93,8 +75,18 @@ def ccc_hooks(
             )
         )
 
-    if hh_CAPEX:
-        hooks.append(create_targeted_hh_inv_prehook(country_code, hh_subsidy, data["households_CAPEX"]))
+    # Retrofit pacing runs for CAPEX and/or energy experiments. Monetary CAPEX
+    # (and subsidy) only apply when hh_CAPEX is True; hh_energy alone marks
+    # houses retrofitted at zero cost so consumption multipliers can attach.
+    if hh_CAPEX or hh_energy:
+        hooks.append(
+            create_targeted_hh_inv_prehook(
+                country_code,
+                subsidy=hh_subsidy if hh_CAPEX else False,
+                yearly_CCC_data=data["households_CAPEX"],
+                apply_costs=hh_CAPEX,
+            )
+        )
 
     if hh_energy:
         hooks.append(
@@ -152,12 +144,13 @@ def _worker_init(
 def model_run_worker(seed):
     """Run one simulation and write shallow CSV for that seed."""
     try:
+        country_config = CountryConfiguration.n_industry_default(n_industries=_WORKER_DATA.n_industries)
+        country_config.firms.functions.target_production.name = "GrowthSeekingTargetProductionSetter"
+        # country_config.firms.functions.labour_productivity.name = "ExogenousLabourProductivitySetter"
         config = SimulationConfiguration(
             seed=seed,
             t_max=_WORKER_T_MAX,
-            country_configurations={
-                "GBR": CountryConfiguration().n_industry_default(n_industries=_WORKER_DATA.n_industries)
-            },
+            country_configurations={"GBR": country_config},
         )
         sim = Simulation.from_datawrapper(datawrapper=_WORKER_DATA, simulation_configuration=config)
 
@@ -177,12 +170,22 @@ def model_run_worker(seed):
         )
         data.append(df_global)  # add to list for combined df
 
-        # For each key industry level variable extract firm data
-        for var in ["real_amount_bought_as_capital_goods", "demand", "production", "nominal_amount_sold_in_lcu"]:
+        # For each key industry level variable extract firm data.
+        # is_insolvent is a 0/1 flag for firms that go bankrupt this period:
+        # the industry mean is the insolvency rate, and the sum is the count.
+        industry_vars = [
+            ("real_amount_bought_as_capital_goods", "sum", "real_amount_bought_as_capital_goods"),
+            ("demand", "sum", "demand"),
+            ("production", "sum", "production"),
+            ("nominal_amount_sold_in_lcu", "sum", "nominal_amount_sold_in_lcu"),
+            ("is_insolvent", "mean", "firm_insolvency_rate"),
+            ("is_insolvent", "sum", "n_bankruptcies"),
+        ]
+        for var, aggregation, output_name in industry_vars:
             # Extract data for each variable with multiindex (industry, variable)
-            df_var = extract_from_simulation(sim, "GBR", var)
+            df_var = extract_from_simulation(sim, "GBR", var, aggregation_method=aggregation)
             df_var.columns = pd.MultiIndex.from_tuples(
-                [(ind, var) for ind in df_var.columns],
+                [(ind, output_name) for ind in df_var.columns],
                 names=["var_level", "var_name"],
             )
             data.append(df_var)  # add to list for combined df
@@ -223,6 +226,16 @@ def model_run_worker(seed):
 
         except Exception as e:
             print(f"Warning: Could not extract C27 to D sales: {e}")
+
+        try:
+            df_dest = extract_domestic_production_destination(sim, "GBR")
+            df_dest.columns = pd.MultiIndex.from_tuples(
+                [(ind, f"dest_{channel}") for ind, channel in df_dest.columns],
+                names=["var_level", "var_name"],
+            )
+            data.append(df_dest)
+        except Exception as e:
+            print(f"Warning: Could not extract domestic B05/C19 production destination: {e}")
 
         # Combine all datasources into one df
         df = pd.concat(data, axis=1)
@@ -283,7 +296,7 @@ def parallel_run(
 
         creator = DataWrapper.from_config(configuration=data_config, raw_data_path=Path(data_path) / "raw_data")
 
-        pkl_path = Path(data_path) / "processed_data" / "GBR.pkl"
+        pkl_path = Path(data_path) / "processed_data" / "data_GBR_2019.pkl"
 
         # Save processed data
         creator.save(path=pkl_path)

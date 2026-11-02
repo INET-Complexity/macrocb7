@@ -9,7 +9,7 @@ import pytest
 from macro_data.configuration.countries import Country as CountryName
 from macromodel.configurations import CountryConfiguration, SimulationConfiguration
 from macromodel.simulation import Simulation, check_compatibility
-from macromodel.utils.prehooks import create_firms_energy_transition_hook
+from macromodel.utils_cb7.prehooks import create_firms_energy_transition_hook
 
 
 @pytest.mark.parametrize("seed", [0, 100, 150, 200, 145])
@@ -864,8 +864,8 @@ def test_heterogeneous_investment_effectiveness(datawrapper):
     configuration = SimulationConfiguration(country_configurations={"FRA": CountryConfiguration()})
     configuration.seed = 0
 
-    # Get n_firms from the configuration
-    n_firms = configuration.country_configurations["FRA"].firms.n_firms
+    # Match heterogeneous params to the synthetic firm population (not config industry length)
+    n_firms = len(datawrapper.synthetic_countries["FRA"].firms.firm_data)
 
     # Set up productivity investment with heterogeneous parameters
     # Create a list of investment effectiveness values that vary across firms

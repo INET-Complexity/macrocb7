@@ -40,7 +40,7 @@ def draw_industry_firm_sizes(
     number_employees: int,
     firm_size_zeta_shape: float,
 ) -> np.ndarray:
-    """Preprocess firm size distribution for an industry.
+    r"""Preprocess firm size distribution for an industry.
 
     This function generates a realistic firm size distribution using a power-law
     model, which is commonly observed in empirical firm size data. The distribution
