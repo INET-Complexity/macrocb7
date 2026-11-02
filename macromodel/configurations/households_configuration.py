@@ -127,7 +127,7 @@ class PropertyFunction(BaseModel):
     name: Literal["DefaultHouseholdDemandForProperty"] = "DefaultHouseholdDemandForProperty"
     parameters: dict[str, Any] = {
         "cost_comparison_temperature": 1.0,
-        "maximum_price_income_coefficient": 5.0,
+        "maximum_price_income_coefficient": 20,
         "maximum_price_income_exponent": 1.0,
         "maximum_price_noise_variance": 0.3,
         "probability_stay_in_owned_property": 0.5,
@@ -185,7 +185,7 @@ class TargetCreditFunction(BaseModel):
     path_name: str = "target_credit"
     name: Literal["DefaultHouseholdTargetCredit"] = "DefaultHouseholdTargetCredit"
     parameters: dict[str, Any] = {
-        "down_payment_fraction": 1.0,
+        "down_payment_fraction": 0.8,
     }
 
 
