@@ -292,6 +292,21 @@ def _r_hh_wealth_savings_real(c):
     return _deflate(_r_hh_wealth_savings(c), _cpi(c))
 
 
+def profits_by_industry(country) -> pd.DataFrame:
+    """Sum firm ``profits`` by industry over time (columns = industry codes)."""
+    firms = country.firms
+    profits = np.asarray(firms.ts.historic("profits"), dtype=float)
+    if profits.ndim != 2:
+        raise ValueError(f"Expected 2D firm profits timeseries, got shape {profits.shape}")
+    industry_labels = [firms.industries[i] for i in firms.states["Industry"]]
+    return (
+        pd.DataFrame(profits, columns=pd.Index(industry_labels, name="Industry"))
+        .T.groupby(level=0)
+        .sum()
+        .T
+    )
+
+
 REPORTING_VARIABLES = {
     # Price / deflator indices (unsuffixed)
     "CPI Level": _cpi,

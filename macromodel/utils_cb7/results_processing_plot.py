@@ -66,6 +66,17 @@ def _execute_plot_task(task: tuple) -> None:
             relative=relative,
             confidence_intervals=confidence_intervals,
         )
+    elif kind == "industry_line":
+        _, path, frame_key, scenario_name, industry_code, var_name, relative, confidence_intervals = task
+        plot_industry_line(
+            results_path=Path(path),
+            scenario_data=frames[frame_key],
+            scenario_name=scenario_name,
+            industry_code=industry_code,
+            var_name=var_name,
+            relative=relative,
+            confidence_intervals=confidence_intervals,
+        )
     elif kind == "industry_bar":
         _, path, frame_key, scenario_name, var_name, relative, confidence_intervals = task
         plot_cb7_industry_bar(
@@ -266,6 +277,7 @@ VAR_PREFIX = {
     "inflation": "",
     "prices": "£",
     "ind_hh_cons": "£",
+    "profits": "£",
     # --- Newly observed household-output variables (kept commented out for now) ---
     # "Bank equity": "£",
     # "Bank total outstanding loans": "£",
@@ -409,6 +421,7 @@ VAR_SUFFIX = {
     "inflation": "%",
     "prices": "",
     "ind_hh_cons": "B",
+    "profits": "B",
     # --- Newly observed household-output variables (kept commented out for now) ---
     # "Bank equity": "£",
     # "Bank total outstanding loans": "B",
@@ -551,6 +564,7 @@ COL_RELATIVE_FUNCTION_MAPPING = {
     "prices": rate_difference,
     "inflation": absolute_difference,
     "ind_hh_cons": rate_difference,
+    "profits": rate_difference,
     "C27_to_D_sales_LCU": rate_difference,
     # --- Newly observed household-output variables (kept commented out for now) ---
     # "Bank equity": rate_difference,
@@ -624,6 +638,7 @@ INDUSTRY_OUTPUT_VARIABLES = frozenset(
         "inflation",
         "prices",
         "ind_hh_cons",
+        "profits",
         "C27_to_D_sales_LCU",
     }
 )
@@ -678,6 +693,7 @@ READABLE_INDUSTRY_VARIABLES = {
     "inflation": "Price Inflation",
     "prices": "Average Price",
     "ind_hh_cons": "Household Consumption",
+    "profits": "Profits",
 }
 
 READABLE_GLOBAL_VARIABLES = lambda var_name: var_name if var_name != "C27_to_D_sales_LCU" else "C27 to D Sales"
@@ -1110,6 +1126,67 @@ def plot_line(
     g.set(xlim=(dt.datetime(2014, 1, 1), dt.datetime(2051, 1, 1)), xlabel="Date", ylabel=y_axis, title=title)
 
     save_plot(fig, results_path, var_name)
+
+
+def plot_industry_line(
+    results_path: Path,
+    scenario_data: pd.DataFrame,
+    scenario_name: str,
+    industry_code: str,
+    var_name: str,
+    relative: bool = False,
+    central_line: str = "median",
+    confidence_intervals: list | None = None,
+):
+    """Line chart for one industry-level series (median + CI across seeds)."""
+    column = (industry_code, var_name)
+    if column not in scenario_data.columns:
+        return
+
+    scenario_data = scenario_data.loc[:, [pd.IndexSlice[industry_code, var_name]]]
+    scenario_data.columns = pd.Index(["value"])
+    scenario_data = scenario_data.reset_index()
+    seaborn_data = scenario_data.copy().drop("Seed", axis=1)
+
+    if confidence_intervals is None:
+        confidence_intervals = [25, 75]
+    seaborn_ci = ("pi", max(confidence_intervals) - min(confidence_intervals))
+
+    fig, ax = plt.subplots(figsize=(12, 5))
+    g = sns.lineplot(
+        data=seaborn_data,
+        x="Time",
+        y="value",
+        color=SCENARIO_COLOURS[scenario_name],
+        errorbar=seaborn_ci,
+        estimator=central_line,
+        ax=ax,
+    )
+
+    if scenario_name != "Baseline":
+        ax.axvline(x=dt.datetime(2025, 1, 1), linestyle="--", color="grey")
+        ax.text(
+            dt.datetime(2025, 1, 1),
+            0.97,
+            " CCC shock start",
+            color="grey",
+            rotation=0,
+            va="top",
+            ha="left",
+            transform=ax.get_xaxis_transform(),
+        )
+
+    industry_label = INDUSTRIES.get(industry_code, industry_code)
+    var_str = f"{READABLE_INDUSTRY_VARIABLES.get(var_name, var_name)} ({industry_label})"
+    if relative:
+        y_axis = var_str + f" ({relative_str(var_name)})"
+        var_str += " relative to Baseline"
+    else:
+        y_axis = var_str + f" ({VAR_PREFIX[var_name]}{VAR_SUFFIX[var_name]})"
+
+    title = f"{var_str}\n{scenario_name}"
+    g.set(xlim=(dt.datetime(2014, 1, 1), dt.datetime(2051, 1, 1)), xlabel="Date", ylabel=y_axis, title=title)
+    save_plot(fig, results_path, f"{industry_code}_{var_name}")
 
 
 def plot_price_lines(
@@ -1579,6 +1656,19 @@ def produce_plots(results_folder: str, max_workers: int | None = None):
                     None,
                 )
             )
+            if ("D", "profits") in absolute_scenarios[scenario].columns:
+                tasks.append(
+                    (
+                        "industry_line",
+                        str(scenario_plots_folder / "absolute" / "industry"),
+                        abs_key,
+                        readable_scenario_name(scenario),
+                        "D",
+                        "profits",
+                        False,
+                        None,
+                    )
+                )
 
         abs_period_key = ("absolute_period", scenario)
         if scenario in absolute_scenarios_by_period:
@@ -1616,6 +1706,19 @@ def produce_plots(results_folder: str, max_workers: int | None = None):
                         None,
                     )
                 )
+                if ("D", "profits") in relative_scenarios[scenario].columns:
+                    tasks.append(
+                        (
+                            "industry_line",
+                            str(scenario_plots_folder / "relative" / "industry"),
+                            rel_key,
+                            readable_scenario_name(scenario),
+                            "D",
+                            "profits",
+                            True,
+                            None,
+                        )
+                    )
 
             rel_period_key = ("relative_period", scenario)
             if scenario in relative_scenarios_by_period:
