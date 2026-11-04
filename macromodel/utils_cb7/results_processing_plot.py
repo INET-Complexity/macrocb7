@@ -458,30 +458,6 @@ VAR_SUFFIX = {
     "Household Insolvency Rate": "%",
     "Retrofitted Housing Proportion": "%",
     # "Household Property Wealth": "B",
-    # --- Labour / housing extras from plot_mc_baseline EXTRA_PLOT_UNITS ---
-    "LM desired hires": "",
-    "LM realised hires": "",
-    "LM regular firings": "",
-    "LM total separations": "",
-    "Firm number of employees": "",
-    "Firm desired labour inputs": "",
-    "Firm realised labour inputs": "",
-    "Vacancy rate": "",
-    "HM houses bought": "",
-    "HM houses newly rented": "",
-    "HM houses rented": "",
-    "HM houses owner-occupied": "",
-    "HM houses unoccupied": "",
-    "HM housing vacancy rate": "",
-    "HM total property value": "B",
-    "HPI inflation": "",
-    "HM total rent paid": "B",
-    "HM total imputed rent": "B",
-    "HM total rental income": "B",
-    "HM household main residence wealth": "B",
-    "HM household other property wealth": "B",
-    "HM target mortgages": "B",
-    "HM received mortgages": "B",
 }
 
 COL_RELATIVE_FUNCTION_MAPPING = {
@@ -601,30 +577,6 @@ COL_RELATIVE_FUNCTION_MAPPING = {
     "Retrofitted Housing Proportion": absolute_difference,
     "Household Insolvency Rate": absolute_difference,
     # "Household Property Wealth": rate_difference,
-    # --- Labour / housing extras from plot_mc_baseline EXTRA_PLOT_UNITS ---
-    "LM desired hires": absolute_difference,
-    "LM realised hires": absolute_difference,
-    "LM regular firings": absolute_difference,
-    "LM total separations": absolute_difference,
-    "Firm number of employees": absolute_difference,
-    "Firm desired labour inputs": absolute_difference,
-    "Firm realised labour inputs": absolute_difference,
-    "Vacancy rate": absolute_difference,
-    "HM houses bought": absolute_difference,
-    "HM houses newly rented": absolute_difference,
-    "HM houses rented": absolute_difference,
-    "HM houses owner-occupied": absolute_difference,
-    "HM houses unoccupied": absolute_difference,
-    "HM housing vacancy rate": absolute_difference,
-    "HM total property value": rate_difference,
-    "HPI inflation": absolute_difference,
-    "HM total rent paid": rate_difference,
-    "HM total imputed rent": rate_difference,
-    "HM total rental income": rate_difference,
-    "HM household main residence wealth": rate_difference,
-    "HM household other property wealth": rate_difference,
-    "HM target mortgages": rate_difference,
-    "HM received mortgages": rate_difference,
 }
 
 # The simulation's custom shallow output is the source of truth for global
@@ -642,45 +594,7 @@ INDUSTRY_OUTPUT_VARIABLES = frozenset(
         "C27_to_D_sales_LCU",
     }
 )
-# Shallow / labour / housing defaults also written by custom_shallow_output(include_defaults=True).
-# Mirrors inet-macro-dev/plot_mc_baseline.py EXTRA_PLOT_UNITS (HPI Level already in REPORTING).
-EXTRA_PLOT_VARIABLES = frozenset(
-    {
-        "Unemployment Rate",
-        "Imports",
-        "Exports",
-        "CPI",
-        "Sales",
-        "Production",
-        "Profits",
-        "Capital Bought",
-        "Gross Output",
-        "LM desired hires",
-        "LM realised hires",
-        "LM regular firings",
-        "LM total separations",
-        "Firm number of employees",
-        "Firm desired labour inputs",
-        "Firm realised labour inputs",
-        "Vacancy rate",
-        "HM houses bought",
-        "HM houses newly rented",
-        "HM houses rented",
-        "HM houses owner-occupied",
-        "HM houses unoccupied",
-        "HM housing vacancy rate",
-        "HM total property value",
-        "HPI inflation",
-        "HM total rent paid",
-        "HM total imputed rent",
-        "HM total rental income",
-        "HM household main residence wealth",
-        "HM household other property wealth",
-        "HM target mortgages",
-        "HM received mortgages",
-    }
-)
-CUSTOM_OUTPUT_VARIABLES = frozenset(REPORTING_VARIABLES) | INDUSTRY_OUTPUT_VARIABLES | EXTRA_PLOT_VARIABLES
+CUSTOM_OUTPUT_VARIABLES = frozenset(REPORTING_VARIABLES) | INDUSTRY_OUTPUT_VARIABLES
 COL_RELATIVE_FUNCTION_MAPPING = {
     name: function for name, function in COL_RELATIVE_FUNCTION_MAPPING.items() if name in CUSTOM_OUTPUT_VARIABLES
 }
