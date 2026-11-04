@@ -677,8 +677,11 @@ SCENARIO_COLOURS = {
 def relative_str(var_name):
     agg_func = inspect.getsource(COL_RELATIVE_FUNCTION_MAPPING[var_name])
     rel_str = (
-        f"difference from Baseline ({VAR_PREFIX[var_name]}{VAR_SUFFIX[var_name]})"
-        if agg_func.startswith("absolute")
+        if agg_func.startswith("absolute"):
+            if VAR_PREFIX[var_name] is None and VAR_SUFFIX[var_name] is None:
+                f"difference from Baseline"
+            else:
+                f"difference from Baseline ({VAR_PREFIX[var_name]}{VAR_SUFFIX[var_name]})"
         else "% change from Baseline"
     )
     return rel_str
