@@ -299,12 +299,7 @@ def profits_by_industry(country) -> pd.DataFrame:
     if profits.ndim != 2:
         raise ValueError(f"Expected 2D firm profits timeseries, got shape {profits.shape}")
     industry_labels = [firms.industries[i] for i in firms.states["Industry"]]
-    return (
-        pd.DataFrame(profits, columns=pd.Index(industry_labels, name="Industry"))
-        .T.groupby(level=0)
-        .sum()
-        .T
-    )
+    return pd.DataFrame(profits, columns=pd.Index(industry_labels, name="Industry")).T.groupby(level=0).sum().T
 
 
 REPORTING_VARIABLES = {

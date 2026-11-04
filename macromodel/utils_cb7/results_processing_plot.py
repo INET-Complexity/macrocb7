@@ -119,6 +119,7 @@ def _run_plot_tasks(tasks: list[tuple], frames: dict, max_workers: int | None = 
         for future in as_completed(futures):
             future.result()
 
+
 rate_difference = lambda shock, baseline: (shock / baseline.replace(0.0, np.nan) - 1) * 100
 absolute_difference = lambda shock, baseline: shock - baseline
 
@@ -1450,9 +1451,7 @@ def industry_bar_plot_tasks(
     readable = READABLE_SCENARIOS[scenario_name]
     path = str(scenario_plots_folder)
     industry_vars = list(
-        dict.fromkeys(
-            var_name for var_level, var_name in df.columns if var_level != "Global" and var_name != "prices"
-        )
+        dict.fromkeys(var_name for var_level, var_name in df.columns if var_level != "Global" and var_name != "prices")
     )
     return [
         ("industry_bar", path, frame_key, readable, var_name, relative, confidence_intervals)
@@ -1496,9 +1495,7 @@ def all_industry_bar_plots(
         return
     df = scenarios_data[scenario_name]
     industry_vars = list(
-        dict.fromkeys(
-            var_name for var_level, var_name in df.columns if var_level != "Global" and var_name != "prices"
-        )
+        dict.fromkeys(var_name for var_level, var_name in df.columns if var_level != "Global" and var_name != "prices")
     )
     for var_name in industry_vars:
         plot_cb7_industry_bar(
@@ -1653,7 +1650,11 @@ def produce_plots(results_folder: str, max_workers: int | None = None):
     os.makedirs(cb7_only_root, exist_ok=True)
     os.makedirs(all_scenarios_root, exist_ok=True)
 
-    global_cols = [var_name for var_level, var_name in next(iter(relative_scenarios_by_period.values())).columns if var_level == "Global"]
+    global_cols = [
+        var_name
+        for var_level, var_name in next(iter(relative_scenarios_by_period.values())).columns
+        if var_level == "Global"
+    ]
 
     cb7_only_scenarios = {
         scenario: data
