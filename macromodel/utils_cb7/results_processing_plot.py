@@ -174,7 +174,7 @@ INDUSTRIES = {
     "C29": "Vehicles",
     "C30": "Transport",
     "C31T33": "Furniture",
-    "D": "Electricity",
+    "D": "Electricity & Gas",
     "E": "Water & Waste",
     "F": "Construction",
     "G": "Retail",
@@ -305,11 +305,11 @@ VAR_PREFIX = {
     "Household Consumption B05_real": "£",
     "Household Property Wealth_nominal": "£",
     "Household Property Wealth_real": "£",
-    "CPI Level": "",
-    "HPI Level": "",
+    "CPI Level": "pp",
+    # "HPI Level": "",
     "Sector Price Index D": "",
     "Sector Price Index B05": "",
-    "HH Investment Price Index": "",
+    # "HH Investment Price Index": "",
     "GDP Deflator": "",
     "Retrofitted Housing Proportion": "",
     "Household Insolvency Rate": "",
@@ -331,7 +331,7 @@ VAR_PREFIX = {
     "HM houses unoccupied": "",
     "HM housing vacancy rate": "",
     "HM total property value": "£",
-    "HPI inflation": "",
+    # "HPI inflation": "",
     "HM total rent paid": "£",
     "HM total imputed rent": "£",
     "HM total rental income": "£",
@@ -347,7 +347,7 @@ VAR_SUFFIX = {
     "GDP_nominal": "B",
     "GDP_real": "B",
     # 'Employment Rate',
-    "Unemployment Rate": "",
+    "Unemployment Rate": "pp",
     # 'Inequality (Gini)',
     "Imports": "B",
     "Exports": "B",
@@ -449,11 +449,11 @@ VAR_SUFFIX = {
     "Household Consumption B05_real": "B",
     "Household Property Wealth_nominal": "B",
     "Household Property Wealth_real": "B",
-    "CPI Level": "%",
-    "HPI Level": "%",
+    "CPI Level": "pp",
+    # "HPI Level": "pp",
     "Sector Price Index D": "%",
     "Sector Price Index B05": "%",
-    "HH Investment Price Index": "%",
+    # "HH Investment Price Index": "%",
     "GDP Deflator": "%",
     "Retrofitted Housing Proportion": "%",
     "Household Insolvency Rate": "%",
@@ -492,7 +492,7 @@ COL_RELATIVE_FUNCTION_MAPPING = {
     # 'Mortgage Debt',
     # 'Central Bank Policy Rate',
     "Government Debt": rate_difference,
-    "Government Debt / GDP": rate_difference,
+    "Government Debt / GDP": absolute_difference,
     "Government Debt_nominal": rate_difference,
     "Government Debt_real": rate_difference,
     "Government Debt / GDP_nominal": absolute_difference,
@@ -570,10 +570,10 @@ COL_RELATIVE_FUNCTION_MAPPING = {
     "Household Property Wealth_nominal": rate_difference,
     "Household Property Wealth_real": rate_difference,
     "CPI Level": absolute_difference,
-    "HPI Level": absolute_difference,
+    # "HPI Level": absolute_difference,
     "Sector Price Index D": absolute_difference,
     "Sector Price Index B05": absolute_difference,
-    "HH Investment Price Index": absolute_difference,
+    # "HH Investment Price Index": absolute_difference,
     "GDP Deflator": absolute_difference,
     "Retrofitted Housing Proportion": absolute_difference,
     "Household Insolvency Rate": absolute_difference,
@@ -743,48 +743,6 @@ def read_all_experiments(results_folder: Path, max_workers: int | None = None):
             scenarios[folder][run_id] = future.result()
 
     return {k: v for k, v in scenarios.items() if v}
-
-
-def add_debt_to_gdp(scenarios: dict[str, dict[str, pd.DataFrame]]):
-    """Add the debt-to-GDP ratio when it was not included in the report."""
-    for runs in scenarios.values():
-        for df in runs.values():
-            ratio_column = ("Global", "Government Debt / GDP")
-            if ratio_column in df.columns:
-                continue
-
-            debt_column = next(
-                (
-                    column
-                    for column in [
-                        ("Global", "Government Debt"),
-                        ("Global", "Government Debt_nominal"),
-                    ]
-                    if column in df.columns
-                ),
-                None,
-            )
-            gdp_column = next(
-                (column for column in [("Global", "GDP"), ("Global", "GDP_nominal")] if column in df.columns),
-                None,
-            )
-            if debt_column is None or gdp_column is None:
-                missing = [
-                    name
-                    for column, name in [
-                        (debt_column, "Government Debt[_nominal]"),
-                        (gdp_column, "GDP[_nominal]"),
-                    ]
-                    if column is None
-                ]
-                raise ValueError(f"Cannot calculate Government Debt / GDP; missing columns: {', '.join(missing)}")
-
-            debt = pd.to_numeric(df[debt_column], errors="coerce")
-            gdp = pd.to_numeric(df[gdp_column], errors="coerce").replace(0.0, np.nan)
-            df[ratio_column] = debt.div(gdp).mul(100)
-
-    return scenarios
-
 
 def absolute_runs_by_sceanrio(scenarios: dict[str, dict[int, pd.DataFrame]]):
     """
@@ -968,7 +926,7 @@ def plot_line(
     seaborn_data = scenario_data.copy().drop("Seed", axis=1)
 
     if confidence_intervals == None:
-        confidence_intervals = [25, 75]
+        confidence_intervals = [10, 90]
 
     # define seaborn errorbars method
     seaborn_ci = ("pi", max(confidence_intervals) - min(confidence_intervals))
@@ -1064,7 +1022,7 @@ def plot_industry_line(
     seaborn_data = scenario_data.copy().drop("Seed", axis=1)
 
     if confidence_intervals is None:
-        confidence_intervals = [25, 75]
+        confidence_intervals = [10, 90]
     seaborn_ci = ("pi", max(confidence_intervals) - min(confidence_intervals))
 
     fig, ax = plt.subplots(figsize=(12, 5))
@@ -1140,7 +1098,7 @@ def plot_price_lines(
     scenario_data["Industry"] = scenario_data["Industry"].replace(INDUSTRIES)
 
     if confidence_intervals == None:
-        confidence_intervals = [25, 75]
+        confidence_intervals = [10, 90]
 
     # define seaborn errorbars method
     seaborn_ci = ("pi", max(confidence_intervals) - min(confidence_intervals))
@@ -1247,7 +1205,7 @@ def plot_comparison_bar(
     seaborn_data = scenarios_data.reset_index().drop("Seed", axis=1)
 
     if confidence_intervals == None:
-        confidence_intervals = [25, 75]
+        confidence_intervals = [10, 90]
 
     # define seaborn errorbars method
     seaborn_ci = ("pi", max(confidence_intervals) - min(confidence_intervals))
@@ -1334,7 +1292,7 @@ def plot_cb7_industry_bar(
     seaborn_data["Industry"] = seaborn_data["Industry"].replace(INDUSTRIES)
 
     if confidence_intervals == None:
-        confidence_intervals = [25, 75]
+        confidence_intervals = [10, 90]
 
     # define seaborn errorbars method
     seaborn_ci = ("pi", max(confidence_intervals) - min(confidence_intervals))
@@ -1522,7 +1480,6 @@ def produce_plots(results_folder: str, max_workers: int | None = None):
     if not scenario_data:
         raise ValueError(f"No experiment data found in {data_folder}")
 
-    scenario_data = add_debt_to_gdp(scenario_data)
     absolute_scenarios = absolute_runs_by_sceanrio(scenario_data)
     relative_scenarios = relative_runs_by_scenario(scenario_data)
     absolute_scenarios_by_period = {s: agg_by_cb_periods(df) for s, df in absolute_scenarios.items()}
