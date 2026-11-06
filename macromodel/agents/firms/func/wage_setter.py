@@ -370,19 +370,24 @@ class WorkEffortFirmWageSetter(FirmWageSetter):
             total_real_wages, total_labour_inputs, out=np.zeros_like(total_real_wages), where=total_labour_inputs > 0
         )
 
-        # Include TFP multiplier if provided
+        # Include TFP multiplier if provided. A missing factor leaves the wage unchanged.
         if current_tfp_multiplier is not None:
-            tfp_factor = current_tfp_multiplier
+            tfp_factor = np.asarray(current_tfp_multiplier, dtype=float)
         else:
-            tfp_factor = np.ones_like(current_wage_tightness_markup)
-
-        new_individual_wages = (
-            (1 + current_wage_tightness_markup)
-            * tfp_factor  # Link wages to technological productivity
-            * current_labour_productivity_factor
-            / prev_labour_productivity_factor
-            * wage_per_labour_input
+            tfp_factor = np.ones_like(current_wage_tightness_markup, dtype=float)
+        tfp_factor = np.where(np.isfinite(tfp_factor), tfp_factor, 1.0)
+        markup = np.asarray(current_wage_tightness_markup, dtype=float)
+        markup = np.where(np.isfinite(markup), markup, 0.0)
+        current_factor = np.asarray(current_labour_productivity_factor, dtype=float)
+        previous_factor = np.asarray(prev_labour_productivity_factor, dtype=float)
+        productivity_growth = np.divide(
+            current_factor,
+            previous_factor,
+            out=np.ones_like(current_factor),
+            where=np.isfinite(previous_factor) & (previous_factor != 0.0) & np.isfinite(current_factor),
         )
+
+        new_individual_wages = (1.0 + markup) * tfp_factor * productivity_growth * wage_per_labour_input
 
         def f(firm_id: int, labour_inputs: float | np.ndarray) -> float | np.ndarray:
             """Calculate wage offer for given firm and labor inputs.

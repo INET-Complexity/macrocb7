@@ -162,16 +162,15 @@ def create_firm_capex_shock_hook(
             capital_productivity_rates = np.asarray(
                 firms.base_capital_inputs_productivity_matrix[:, industry_index], dtype=float
             )
-            non_zero = capital_productivity_rates > 0
-            eligible = non_zero.copy()
+            finite_positive = np.isfinite(capital_productivity_rates) & (capital_productivity_rates > 0)
+            eligible = finite_positive.copy()
             if excluded_capital_good_indices:
                 eligible[excluded_capital_good_indices] = False
+            eligible_total = float(np.sum(capital_productivity_rates[eligible])) if np.any(eligible) else 0.0
 
-            if np.any(eligible):
-                relative_shares = np.zeros_like(capital_productivity_rates, dtype=float)
-                relative_shares[eligible] = capital_productivity_rates[eligible] / np.sum(
-                    capital_productivity_rates[eligible]
-                )
+            relative_shares = np.zeros_like(capital_productivity_rates, dtype=float)
+            if eligible_total > 0.0 and np.isfinite(eligible_total):
+                relative_shares[eligible] = capital_productivity_rates[eligible] / eligible_total
             else:
                 n_goods = int(len(capital_productivity_rates))
                 eligible_goods = np.ones(n_goods, dtype=bool)
