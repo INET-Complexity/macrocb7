@@ -836,8 +836,8 @@ class ICIOReader:
                 if start_country == end_country == "ROW":
                     trade_proportions["value"] += list(np.zeros(len(self.industries)))
                 else:
-                    trade_proportions["value"] += list(
-                        (self.get_trade(start_country, end_country) / imports_total).values
+                    trade_proportions["value"] += _finite_shares(
+                        self.get_trade(start_country, end_country), imports_total
                     )
         return pd.DataFrame(trade_proportions).set_index(["start_country", "end_country", "industry"]).sort_index()
 
@@ -866,8 +866,8 @@ class ICIOReader:
                 if start_country == end_country == "ROW":
                     trade_proportions["value"] += list(np.zeros(len(self.industries)))
                 else:
-                    trade_proportions["value"] += list(
-                        (self.get_trade(start_country, end_country) / exports_total).values
+                    trade_proportions["value"] += _finite_shares(
+                        self.get_trade(start_country, end_country), exports_total
                     )
                 trade_proportions["start_country"] += [start_country] * len(self.industries)
                 trade_proportions["end_country"] += [end_country] * len(self.industries)
@@ -978,6 +978,14 @@ class ICIOReader:
             for sub_sector in sub_sectors:
                 inverse_dict[sub_sector] = agg_sector
         return inverse_dict
+
+
+def _finite_shares(numerator: pd.Series | np.ndarray, denominator: pd.Series | np.ndarray) -> list[float]:
+    """Trade share by industry. A zero or missing total is a zero share, not NaN."""
+    with np.errstate(divide="ignore", invalid="ignore"):
+        share = np.asarray(numerator, dtype=float) / np.asarray(denominator, dtype=float)
+    share[~np.isfinite(share)] = 0.0
+    return share.tolist()
 
 
 def normalise_iot(

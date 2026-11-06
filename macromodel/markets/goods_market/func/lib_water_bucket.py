@@ -125,9 +125,10 @@ def get_trade_proportions(
             np.exp(-temperature * average_prices_by_country[c1]) * default_origin_trade_proportions[c1]
         )
 
-    # Normalize origin proportions for each destination
+    # Normalize origin proportions for each destination. A destination with no
+    # recorded supply keeps a zero share; dividing by that total would be NaN.
     for c2 in range(n_countries):
-        origin_trade_proportions[:, c2] /= np.sum(origin_trade_proportions[:, c2], axis=0)
+        _normalise_partner_shares(origin_trade_proportions[:, c2])
 
     # Handle destination trade proportions
     destin_trade_proportions = default_destin_trade_proportions.copy()
@@ -136,11 +137,31 @@ def get_trade_proportions(
         1 - max(0.0, min(1.0, real_country_prioritisation))
     ) * default_destin_trade_proportions[:, row_index]
 
-    # Normalize destination proportions for each origin
+    # Normalize destination proportions for each origin.
     for c1 in range(n_countries):
-        destin_trade_proportions[c1] /= np.sum(destin_trade_proportions[c1], axis=0)
+        _normalise_partner_shares(destin_trade_proportions[c1])
 
     return origin_trade_proportions, destin_trade_proportions
+
+
+@njit(cache=True)
+def _normalise_partner_shares(shares: np.ndarray) -> None:
+    """Normalise partner shares along axis 0. A zero or non-finite total stays zero."""
+    n_partners, n_industries = shares.shape
+    for industry in range(n_industries):
+        total = 0.0
+        for partner in range(n_partners):
+            value = shares[partner, industry]
+            if np.isfinite(value):
+                total += value
+            else:
+                shares[partner, industry] = 0.0
+        if total > 0.0:
+            for partner in range(n_partners):
+                shares[partner, industry] /= total
+        else:
+            for partner in range(n_partners):
+                shares[partner, industry] = 0.0
 
 
 @njit(cache=True)
