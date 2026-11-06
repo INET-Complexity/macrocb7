@@ -181,12 +181,29 @@ def _r_hh_industry_consumption(c, industry_code: str):
     return np.array([np.asarray(vals)[idx] for vals in historic])
 
 
-def _r_hh_consumption_d(c):
-    return _r_hh_industry_consumption(c, "D")
+# ONS electricity is D351; the OECD list keeps electricity and gas together as D.
+_ELECTRICITY_CODES = ("D351", "D")
+_GAS_CODES = ("D352_3",)
+_OIL_CODES = ("C19",)
 
 
-def _r_hh_consumption_b05(c):
-    return _r_hh_industry_consumption(c, "B05")
+def _present_industry(c, codes: tuple[str, ...]) -> str | None:
+    industries = c.firms.industries
+    return next((code for code in codes if code in industries), None)
+
+
+def _r_hh_fuel_consumption(c, codes: tuple[str, ...]):
+    code = _present_industry(c, codes)
+    if code is None:
+        return np.full(len(c.households.ts.historic("industry_consumption")), np.nan)
+    return _r_hh_industry_consumption(c, code)
+
+
+def _fuel_price_index(c, codes: tuple[str, ...]):
+    code = _present_industry(c, codes)
+    if code is None:
+        return np.full(len(c.economy.ts.historic("good_prices")), np.nan)
+    return _sector_price_index(c, code)
 
 
 # --- Real getters ---
@@ -264,12 +281,8 @@ def _r_hh_extra_investment_real(c):
     return _deflate(_r_hh_extra_investment(c), _extra_investment_price_index(c))
 
 
-def _r_hh_consumption_d_real(c):
-    return _deflate(_r_hh_consumption_d(c), _sector_price_index(c, "D"))
-
-
-def _r_hh_consumption_b05_real(c):
-    return _deflate(_r_hh_consumption_b05(c), _sector_price_index(c, "B05"))
+def _r_hh_fuel_consumption_real(c, codes: tuple[str, ...]):
+    return _deflate(_r_hh_fuel_consumption(c, codes), _fuel_price_index(c, codes))
 
 
 def _r_hh_debt_total_real(c):
@@ -306,8 +319,9 @@ REPORTING_VARIABLES = {
     # Price / deflator indices (unsuffixed)
     "CPI Level": _cpi,
     "HPI Level": _hpi,
-    "Sector Price Index D": lambda c: _sector_price_index(c, "D"),
-    "Sector Price Index B05": lambda c: _sector_price_index(c, "B05"),
+    "Sector Price Index Electricity": lambda c: _fuel_price_index(c, _ELECTRICITY_CODES),
+    "Sector Price Index Gas": lambda c: _fuel_price_index(c, _GAS_CODES),
+    "Sector Price Index Oil": lambda c: _fuel_price_index(c, _OIL_CODES),
     "HH Investment Price Index": _hh_investment_price_index,
     "GDP Deflator": _gdp_deflator,
     # GDP
@@ -338,10 +352,12 @@ REPORTING_VARIABLES = {
     "Household Realised Investment_real": _r_hh_realised_investment_real,
     "Household Extra Investment_nominal": _r_hh_extra_investment,
     "Household Extra Investment_real": _r_hh_extra_investment_real,
-    "Household Consumption D_nominal": _r_hh_consumption_d,
-    "Household Consumption D_real": _r_hh_consumption_d_real,
-    "Household Consumption B05_nominal": _r_hh_consumption_b05,
-    "Household Consumption B05_real": _r_hh_consumption_b05_real,
+    "Household Consumption Electricity_nominal": lambda c: _r_hh_fuel_consumption(c, _ELECTRICITY_CODES),
+    "Household Consumption Electricity_real": lambda c: _r_hh_fuel_consumption_real(c, _ELECTRICITY_CODES),
+    "Household Consumption Gas_nominal": lambda c: _r_hh_fuel_consumption(c, _GAS_CODES),
+    "Household Consumption Gas_real": lambda c: _r_hh_fuel_consumption_real(c, _GAS_CODES),
+    "Household Consumption Oil_nominal": lambda c: _r_hh_fuel_consumption(c, _OIL_CODES),
+    "Household Consumption Oil_real": lambda c: _r_hh_fuel_consumption_real(c, _OIL_CODES),
     # Household stocks
     "Household Debt Total_nominal": _r_hh_debt_total,
     "Household Debt Total_real": _r_hh_debt_total_real,

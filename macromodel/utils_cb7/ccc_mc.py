@@ -237,18 +237,17 @@ def model_run_worker(seed):
 
         try:
             # Create an output folder if it does not exist
-            industry_sales_C27_D = extract_industry_sales(
-                simulation=sim, country_name="GBR", seller_industry="C27", buyer_industry="D"
+            industry_sales_C27_D351 = extract_industry_sales(
+                simulation=sim, country_name="GBR", seller_industry="C27", buyer_industry="D351"
             )
-            # Save to dataframe with multindex (industry, variable)
-            industry_sales_C27_D.columns = pd.MultiIndex.from_tuples(
-                [("Global", "C27_to_D_sales_LCU")],
+            industry_sales_C27_D351.columns = pd.MultiIndex.from_tuples(
+                [("Global", "C27_to_D351_sales_LCU")],
                 names=["var_level", "var_name"],
             )
-            data.append(industry_sales_C27_D)  # add to list for combined df
+            data.append(industry_sales_C27_D351)
 
         except Exception as e:
-            print(f"Warning: Could not extract C27 to D sales: {e}")
+            print(f"Warning: Could not extract C27 to D351 sales: {e}")
 
         try:
             df_dest = extract_domestic_production_destination(sim, "GBR")
