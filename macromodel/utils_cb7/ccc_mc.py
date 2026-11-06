@@ -17,6 +17,7 @@ from macromodel.utils_cb7 import (
     custom_shallow_output,
     process_ccc,
 )
+from macromodel.utils_cb7.custom_shallow_output import profits_by_industry
 from macromodel.utils_cb7.extract_domestic_production_destination import (
     extract_domestic_production_destination,
 )
@@ -145,8 +146,6 @@ def model_run_worker(seed):
     """Run one simulation and write shallow CSV for that seed."""
     try:
         country_config = CountryConfiguration.n_industry_default(n_industries=_WORKER_DATA.n_industries)
-        country_config.firms.functions.target_production.name = "GrowthSeekingTargetProductionSetter"
-        # country_config.firms.functions.labour_productivity.name = "ExogenousLabourProductivitySetter"
         config = SimulationConfiguration(
             seed=seed,
             t_max=_WORKER_T_MAX,
@@ -205,6 +204,14 @@ def model_run_worker(seed):
             names=["var_level", "var_name"],
         )
         data.append(df_prices)
+
+        # Industry profits (sum of firm profits) with multiindex (industry, variable)
+        df_profits = profits_by_industry(sim.countries["GBR"])
+        df_profits.columns = pd.MultiIndex.from_tuples(
+            [(ind, "profits") for ind in df_profits.columns],
+            names=["var_level", "var_name"],
+        )
+        data.append(df_profits)
 
         # Calculate inflation industry level data with multiindex (industry, variable)
         initial_prices = df_prices.iloc[0].replace(0, np.nan)

@@ -387,6 +387,11 @@ class CreditMarket:
             )
             self.ts.effective_supply_fraction_mortgages.append([diagnostics["effective_supply_fraction_mortgages"]])
             self.ts.total_max_capital_adequacy_headroom.append([diagnostics["total_max_capital_adequacy_headroom"]])
+        else:
+            # Keep diagnostic series aligned with the simulation length for clearers without diagnostics
+            for name in self.ts.get_keys():
+                if not name.startswith(("total_newly_loans_granted", "total_outstanding_loans_granted")):
+                    self.ts.historic(name).append([np.nan])
 
     def pay_firm_installments(self) -> np.ndarray:
         """Process firm loan payments for the current period.

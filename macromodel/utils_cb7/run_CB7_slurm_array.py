@@ -193,7 +193,7 @@ EXPERIMENTS = [
 ]
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
-RESULTS_FOLDER = PROJECT_ROOT / "inet-macro-dev" / "output" / "WAS_CB7_v8"
+RESULTS_FOLDER = PROJECT_ROOT / "inet-macro-dev" / "output" / "WAS_CB7_pricesetter"
 DATA_PATH = PROJECT_ROOT / "inet-macro-dev" / "data"
 PKL_NAME = "data_GBR_2019.pkl"
 
@@ -210,7 +210,7 @@ def run_experiment(experiment_index: int) -> None:
 
     print(f"Running experiment {experiment_index}: {experiment_name}", flush=True)
     parallel_run(
-        runs=100,
+        runs=20,
         t_max=128,
         results_path=RESULTS_FOLDER,
         data_path=DATA_PATH,

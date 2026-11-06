@@ -14,15 +14,111 @@ import inspect
 import os
 import re
 import sys
+from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor, as_completed
 from itertools import product
 from pathlib import Path
 
+import matplotlib
+
+matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 import seaborn as sns
 
 from macromodel.utils_cb7.custom_shallow_output import REPORTING_VARIABLES
+
+_WORKER_FRAMES: dict | None = None
+
+
+def _default_max_workers() -> int:
+    return max(1, min(8, os.cpu_count() or 1))
+
+
+def _init_plot_worker(frames: dict) -> None:
+    """Configure Agg backend and share precomputed frames once per process."""
+    global _WORKER_FRAMES
+    matplotlib.use("Agg")
+    sns.set_style("whitegrid")
+    _WORKER_FRAMES = frames
+
+
+def _execute_plot_task(task: tuple) -> None:
+    """Run one plot task against frames loaded by `_init_plot_worker`."""
+    kind = task[0]
+    frames = _WORKER_FRAMES
+    if kind == "line":
+        _, path, frame_key, scenario_name, var_name, relative, confidence_intervals = task
+        plot_line(
+            results_path=Path(path),
+            scenario_data=frames[frame_key],
+            scenario_name=scenario_name,
+            var_name=var_name,
+            relative=relative,
+            confidence_intervals=confidence_intervals,
+        )
+    elif kind == "price":
+        _, path, frame_key, scenario_name, relative, confidence_intervals = task
+        plot_price_lines(
+            results_path=Path(path),
+            scenario_data=frames[frame_key],
+            scenario_name=scenario_name,
+            relative=relative,
+            confidence_intervals=confidence_intervals,
+        )
+    elif kind == "industry_line":
+        _, path, frame_key, scenario_name, industry_code, var_name, relative, confidence_intervals = task
+        plot_industry_line(
+            results_path=Path(path),
+            scenario_data=frames[frame_key],
+            scenario_name=scenario_name,
+            industry_code=industry_code,
+            var_name=var_name,
+            relative=relative,
+            confidence_intervals=confidence_intervals,
+        )
+    elif kind == "industry_bar":
+        _, path, frame_key, scenario_name, var_name, relative, confidence_intervals = task
+        plot_cb7_industry_bar(
+            results_path=Path(path),
+            scenario_data=frames[frame_key],
+            scenario_name=scenario_name,
+            var_name=var_name,
+            relative=relative,
+            confidence_intervals=confidence_intervals,
+        )
+    elif kind == "comparison_bar":
+        _, path, frame_key, var_name, confidence_intervals = task
+        plot_comparison_bar(
+            results_path=Path(path),
+            scenarios_data=frames[frame_key],
+            var_name=var_name,
+            confidence_intervals=confidence_intervals,
+        )
+    else:
+        raise ValueError(f"Unknown plot task kind: {kind!r}")
+
+
+def _run_plot_tasks(tasks: list[tuple], frames: dict, max_workers: int | None = None) -> None:
+    """Execute plot tasks in a process pool (serial when max_workers == 1)."""
+    if not tasks:
+        return
+    workers = _default_max_workers() if max_workers is None else max(1, int(max_workers))
+    print(f"Generating {len(tasks)} plots with {workers} worker(s)")
+    if workers == 1:
+        _init_plot_worker(frames)
+        for task in tasks:
+            _execute_plot_task(task)
+        return
+    with ProcessPoolExecutor(
+        max_workers=workers,
+        initializer=_init_plot_worker,
+        initargs=(frames,),
+    ) as executor:
+        futures = [executor.submit(_execute_plot_task, task) for task in tasks]
+        for future in as_completed(futures):
+            future.result()
+
 
 rate_difference = lambda shock, baseline: (shock / baseline.replace(0.0, np.nan) - 1) * 100
 absolute_difference = lambda shock, baseline: shock - baseline
@@ -78,7 +174,7 @@ INDUSTRIES = {
     "C29": "Vehicles",
     "C30": "Transport",
     "C31T33": "Furniture",
-    "D": "Electricity",
+    "D": "Electricity & Gas",
     "E": "Water & Waste",
     "F": "Construction",
     "G": "Retail",
@@ -182,6 +278,7 @@ VAR_PREFIX = {
     "inflation": "",
     "prices": "£",
     "ind_hh_cons": "£",
+    "profits": "£",
     # --- Newly observed household-output variables (kept commented out for now) ---
     # "Bank equity": "£",
     # "Bank total outstanding loans": "£",
@@ -208,16 +305,40 @@ VAR_PREFIX = {
     "Household Consumption B05_real": "£",
     "Household Property Wealth_nominal": "£",
     "Household Property Wealth_real": "£",
-    "CPI Level": "",
-    "HPI Level": "",
+    "CPI Level": "pp",
+    # "HPI Level": "",
     "Sector Price Index D": "",
     "Sector Price Index B05": "",
-    "HH Investment Price Index": "",
+    # "HH Investment Price Index": "",
     "GDP Deflator": "",
     "Retrofitted Housing Proportion": "",
     "Household Insolvency Rate": "",
     "Retrofitted Housing Proportion": "%",
     # "Household Property Wealth": "£",
+    # --- Labour / housing extras from plot_mc_baseline EXTRA_PLOT_UNITS ---
+    "LM desired hires": "",
+    "LM realised hires": "",
+    "LM regular firings": "",
+    "LM total separations": "",
+    "Firm number of employees": "",
+    "Firm desired labour inputs": "",
+    "Firm realised labour inputs": "",
+    "Vacancy rate": "",
+    "HM houses bought": "",
+    "HM houses newly rented": "",
+    "HM houses rented": "",
+    "HM houses owner-occupied": "",
+    "HM houses unoccupied": "",
+    "HM housing vacancy rate": "",
+    "HM total property value": "£",
+    # "HPI inflation": "",
+    "HM total rent paid": "£",
+    "HM total imputed rent": "£",
+    "HM total rental income": "£",
+    "HM household main residence wealth": "£",
+    "HM household other property wealth": "£",
+    "HM target mortgages": "£",
+    "HM received mortgages": "£",
 }
 
 VAR_SUFFIX = {
@@ -226,7 +347,7 @@ VAR_SUFFIX = {
     "GDP_nominal": "B",
     "GDP_real": "B",
     # 'Employment Rate',
-    "Unemployment Rate": "",
+    "Unemployment Rate": "pp",
     # 'Inequality (Gini)',
     "Imports": "B",
     "Exports": "B",
@@ -301,6 +422,7 @@ VAR_SUFFIX = {
     "inflation": "%",
     "prices": "",
     "ind_hh_cons": "B",
+    "profits": "B",
     # --- Newly observed household-output variables (kept commented out for now) ---
     # "Bank equity": "£",
     # "Bank total outstanding loans": "B",
@@ -327,11 +449,11 @@ VAR_SUFFIX = {
     "Household Consumption B05_real": "B",
     "Household Property Wealth_nominal": "B",
     "Household Property Wealth_real": "B",
-    "CPI Level": "%",
-    "HPI Level": "%",
+    "CPI Level": "pp",
+    # "HPI Level": "pp",
     "Sector Price Index D": "%",
     "Sector Price Index B05": "%",
-    "HH Investment Price Index": "%",
+    # "HH Investment Price Index": "%",
     "GDP Deflator": "%",
     "Retrofitted Housing Proportion": "%",
     "Household Insolvency Rate": "%",
@@ -370,7 +492,7 @@ COL_RELATIVE_FUNCTION_MAPPING = {
     # 'Mortgage Debt',
     # 'Central Bank Policy Rate',
     "Government Debt": rate_difference,
-    "Government Debt / GDP": rate_difference,
+    "Government Debt / GDP": absolute_difference,
     "Government Debt_nominal": rate_difference,
     "Government Debt_real": rate_difference,
     "Government Debt / GDP_nominal": absolute_difference,
@@ -419,6 +541,7 @@ COL_RELATIVE_FUNCTION_MAPPING = {
     "prices": rate_difference,
     "inflation": absolute_difference,
     "ind_hh_cons": rate_difference,
+    "profits": rate_difference,
     "C27_to_D_sales_LCU": rate_difference,
     # --- Newly observed household-output variables (kept commented out for now) ---
     # "Bank equity": rate_difference,
@@ -447,10 +570,10 @@ COL_RELATIVE_FUNCTION_MAPPING = {
     "Household Property Wealth_nominal": rate_difference,
     "Household Property Wealth_real": rate_difference,
     "CPI Level": absolute_difference,
-    "HPI Level": absolute_difference,
+    # "HPI Level": absolute_difference,
     "Sector Price Index D": absolute_difference,
     "Sector Price Index B05": absolute_difference,
-    "HH Investment Price Index": absolute_difference,
+    # "HH Investment Price Index": absolute_difference,
     "GDP Deflator": absolute_difference,
     "Retrofitted Housing Proportion": absolute_difference,
     "Household Insolvency Rate": absolute_difference,
@@ -468,6 +591,7 @@ INDUSTRY_OUTPUT_VARIABLES = frozenset(
         "inflation",
         "prices",
         "ind_hh_cons",
+        "profits",
         "C27_to_D_sales_LCU",
     }
 )
@@ -484,6 +608,7 @@ READABLE_INDUSTRY_VARIABLES = {
     "inflation": "Price Inflation",
     "prices": "Average Price",
     "ind_hh_cons": "Household Consumption",
+    "profits": "Profits",
 }
 
 READABLE_GLOBAL_VARIABLES = lambda var_name: var_name if var_name != "C27_to_D_sales_LCU" else "C27 to D Sales"
@@ -551,12 +676,11 @@ SCENARIO_COLOURS = {
 
 def relative_str(var_name):
     agg_func = inspect.getsource(COL_RELATIVE_FUNCTION_MAPPING[var_name])
-    rel_str = (
-        f"difference from Baseline ({VAR_PREFIX[var_name]}{VAR_SUFFIX[var_name]})"
-        if agg_func.startswith("absolute")
-        else "% change from Baseline"
-    )
-    return rel_str
+    if agg_func.startswith("absolute"):
+        if VAR_PREFIX[var_name] is None and VAR_SUFFIX[var_name] is None:
+            return "difference from Baseline"
+        return f"difference from Baseline ({VAR_PREFIX[var_name]}{VAR_SUFFIX[var_name]})"
+    return "% change from Baseline"
 
 
 def resolve_results_dirs(results_folder: str | Path):
@@ -572,12 +696,17 @@ def resolve_results_dirs(results_folder: str | Path):
     return results_folder, results_folder
 
 
-def read_all_experiments(results_folder: Path):
+def _read_combined_csv(path: Path) -> pd.DataFrame:
+    return pd.read_csv(path, header=[0, 1], index_col=0, parse_dates=True)
+
+
+def read_all_experiments(results_folder: Path, max_workers: int | None = None):
     """
     Read all csv files in nested results folder.
 
     Args:
         results_folder: str - path to results, must contain scenario folders with run csvs
+        max_workers: optional thread-pool size for CSV reads
 
     Result:
         scenarios: dict[scenario_name: dict[run_number: dataframe]]
@@ -586,8 +715,7 @@ def read_all_experiments(results_folder: Path):
     results_folder = Path(results_folder)
     scenario_folders = [p.name for p in sorted(results_folder.iterdir()) if p.is_dir()]
 
-    scenarios = {k: {} for k in scenario_folders}
-
+    jobs: list[tuple[str, str, Path]] = []
     for folder in scenario_folders:
         folder_path = results_folder / folder
         for file in sorted(folder_path.iterdir()):
@@ -600,52 +728,20 @@ def read_all_experiments(results_folder: Path):
 
             m = re.match(pattern, file.name)
             if m:
-                scenarios[folder][m.group(1)] = pd.read_csv(
-                    folder_path / file.name, header=[0, 1], index_col=0, parse_dates=True
-                )
+                jobs.append((folder, m.group(1), folder_path / file.name))
+
+    scenarios: dict[str, dict[str, pd.DataFrame]] = {k: {} for k in scenario_folders}
+    if not jobs:
+        return {}
+
+    workers = _default_max_workers() if max_workers is None else max(1, int(max_workers))
+    with ThreadPoolExecutor(max_workers=workers) as executor:
+        futures = {executor.submit(_read_combined_csv, path): (folder, run_id) for folder, run_id, path in jobs}
+        for future in as_completed(futures):
+            folder, run_id = futures[future]
+            scenarios[folder][run_id] = future.result()
 
     return {k: v for k, v in scenarios.items() if v}
-
-
-def add_debt_to_gdp(scenarios: dict[str, dict[str, pd.DataFrame]]):
-    """Add the debt-to-GDP ratio when it was not included in the report."""
-    for runs in scenarios.values():
-        for df in runs.values():
-            ratio_column = ("Global", "Government Debt / GDP")
-            if ratio_column in df.columns:
-                continue
-
-            debt_column = next(
-                (
-                    column
-                    for column in [
-                        ("Global", "Government Debt"),
-                        ("Global", "Government Debt_nominal"),
-                    ]
-                    if column in df.columns
-                ),
-                None,
-            )
-            gdp_column = next(
-                (column for column in [("Global", "GDP"), ("Global", "GDP_nominal")] if column in df.columns),
-                None,
-            )
-            if debt_column is None or gdp_column is None:
-                missing = [
-                    name
-                    for column, name in [
-                        (debt_column, "Government Debt[_nominal]"),
-                        (gdp_column, "GDP[_nominal]"),
-                    ]
-                    if column is None
-                ]
-                raise ValueError(f"Cannot calculate Government Debt / GDP; missing columns: {', '.join(missing)}")
-
-            debt = pd.to_numeric(df[debt_column], errors="coerce")
-            gdp = pd.to_numeric(df[gdp_column], errors="coerce").replace(0.0, np.nan)
-            df[ratio_column] = debt.div(gdp).mul(100)
-
-    return scenarios
 
 
 def absolute_runs_by_sceanrio(scenarios: dict[str, dict[int, pd.DataFrame]]):
@@ -830,7 +926,7 @@ def plot_line(
     seaborn_data = scenario_data.copy().drop("Seed", axis=1)
 
     if confidence_intervals == None:
-        confidence_intervals = [25, 75]
+        confidence_intervals = [10, 90]
 
     # define seaborn errorbars method
     seaborn_ci = ("pi", max(confidence_intervals) - min(confidence_intervals))
@@ -905,6 +1001,67 @@ def plot_line(
     save_plot(fig, results_path, var_name)
 
 
+def plot_industry_line(
+    results_path: Path,
+    scenario_data: pd.DataFrame,
+    scenario_name: str,
+    industry_code: str,
+    var_name: str,
+    relative: bool = False,
+    central_line: str = "median",
+    confidence_intervals: list | None = None,
+):
+    """Line chart for one industry-level series (median + CI across seeds)."""
+    column = (industry_code, var_name)
+    if column not in scenario_data.columns:
+        return
+
+    scenario_data = scenario_data.loc[:, [pd.IndexSlice[industry_code, var_name]]]
+    scenario_data.columns = pd.Index(["value"])
+    scenario_data = scenario_data.reset_index()
+    seaborn_data = scenario_data.copy().drop("Seed", axis=1)
+
+    if confidence_intervals is None:
+        confidence_intervals = [10, 90]
+    seaborn_ci = ("pi", max(confidence_intervals) - min(confidence_intervals))
+
+    fig, ax = plt.subplots(figsize=(12, 5))
+    g = sns.lineplot(
+        data=seaborn_data,
+        x="Time",
+        y="value",
+        color=SCENARIO_COLOURS[scenario_name],
+        errorbar=seaborn_ci,
+        estimator=central_line,
+        ax=ax,
+    )
+
+    if scenario_name != "Baseline":
+        ax.axvline(x=dt.datetime(2025, 1, 1), linestyle="--", color="grey")
+        ax.text(
+            dt.datetime(2025, 1, 1),
+            0.97,
+            " CCC shock start",
+            color="grey",
+            rotation=0,
+            va="top",
+            ha="left",
+            transform=ax.get_xaxis_transform(),
+        )
+
+    industry_label = INDUSTRIES.get(industry_code, industry_code)
+    var_str = f"{READABLE_INDUSTRY_VARIABLES.get(var_name, var_name)} ({industry_label})"
+    if relative:
+        y_axis = var_str + f" ({relative_str(var_name)})"
+        var_str += " relative to Baseline"
+    else:
+        y_axis = var_str + f" ({VAR_PREFIX[var_name]}{VAR_SUFFIX[var_name]})"
+
+    title = f"{var_str}\n{scenario_name}"
+    g.set(xlim=(dt.datetime(2014, 1, 1), dt.datetime(2051, 1, 1)), xlabel="Date", ylabel=y_axis, title=title)
+    save_plot(fig, results_path, f"{industry_code}_{var_name}")
+
+
 def plot_price_lines(
     results_path: Path,
     scenario_data: pd.DataFrame,
@@ -941,7 +1098,7 @@ def plot_price_lines(
     scenario_data["Industry"] = scenario_data["Industry"].replace(INDUSTRIES)
 
     if confidence_intervals == None:
-        confidence_intervals = [25, 75]
+        confidence_intervals = [10, 90]
 
     # define seaborn errorbars method
     seaborn_ci = ("pi", max(confidence_intervals) - min(confidence_intervals))
@@ -1048,7 +1205,7 @@ def plot_comparison_bar(
     seaborn_data = scenarios_data.reset_index().drop("Seed", axis=1)
 
     if confidence_intervals == None:
-        confidence_intervals = [25, 75]
+        confidence_intervals = [10, 90]
 
     # define seaborn errorbars method
     seaborn_ci = ("pi", max(confidence_intervals) - min(confidence_intervals))
@@ -1135,7 +1292,7 @@ def plot_cb7_industry_bar(
     seaborn_data["Industry"] = seaborn_data["Industry"].replace(INDUSTRIES)
 
     if confidence_intervals == None:
-        confidence_intervals = [25, 75]
+        confidence_intervals = [10, 90]
 
     # define seaborn errorbars method
     seaborn_ci = ("pi", max(confidence_intervals) - min(confidence_intervals))
@@ -1218,6 +1375,48 @@ def plot_cb7_industry_bar(
     save_plot(fig, results_path, var_name)
 
 
+def line_plot_tasks(
+    scenario_plots_folder: Path,
+    frame_key: str,
+    scenarios_data: dict[str, pd.DataFrame],
+    scenario_name: str,
+    relative: bool,
+    confidence_intervals: list | None = None,
+) -> list[tuple]:
+    if scenario_name not in scenarios_data:
+        return []
+    df = scenarios_data[scenario_name]
+    readable = READABLE_SCENARIOS[scenario_name]
+    path = str(scenario_plots_folder)
+    return [
+        ("line", path, frame_key, readable, var_name, relative, confidence_intervals)
+        for var_level, var_name in df.columns
+        if var_level == "Global"
+    ]
+
+
+def industry_bar_plot_tasks(
+    scenario_plots_folder: Path,
+    frame_key: str,
+    scenarios_data: dict[str, pd.DataFrame],
+    scenario_name: str,
+    relative: bool,
+    confidence_intervals: list | None = None,
+) -> list[tuple]:
+    if scenario_name not in scenarios_data:
+        return []
+    df = scenarios_data[scenario_name]
+    readable = READABLE_SCENARIOS[scenario_name]
+    path = str(scenario_plots_folder)
+    industry_vars = list(
+        dict.fromkeys(var_name for var_level, var_name in df.columns if var_level != "Global" and var_name != "prices")
+    )
+    return [
+        ("industry_bar", path, frame_key, readable, var_name, relative, confidence_intervals)
+        for var_name in industry_vars
+    ]
+
+
 def all_line_plots(
     scenario_plots_folder: Path,
     scenarios_data: dict[str, pd.DataFrame],
@@ -1225,11 +1424,13 @@ def all_line_plots(
     relative: bool,
     confidence_intervals: list | None = None,
 ):
+    """Sequential helper kept for callers that plot one scenario at a time."""
     if scenario_name not in scenarios_data:
         return
     df = scenarios_data[scenario_name]
-    global_cols = [var_name for var_level, var_name in df.columns if var_level == "Global"]
-    for var_name in global_cols:
+    for var_level, var_name in df.columns:
+        if var_level != "Global":
+            continue
         plot_line(
             results_path=scenario_plots_folder,
             scenario_data=df,
@@ -1247,11 +1448,14 @@ def all_industry_bar_plots(
     relative: bool,
     confidence_intervals: list | None = None,
 ):
+    """Sequential helper kept for callers that plot one scenario at a time."""
     if scenario_name not in scenarios_data:
         return
     df = scenarios_data[scenario_name]
-    industry_cols = [var_name for var_level, var_name in df.columns if (var_level != "Global") & (var_name != "prices")]
-    for var_name in industry_cols:
+    industry_vars = list(
+        dict.fromkeys(var_name for var_level, var_name in df.columns if var_level != "Global" and var_name != "prices")
+    )
+    for var_name in industry_vars:
         plot_cb7_industry_bar(
             results_path=scenario_plots_folder,
             scenario_data=df,
@@ -1262,24 +1466,30 @@ def all_industry_bar_plots(
         )
 
 
-def produce_plots(results_folder: str):
+def produce_plots(results_folder: str, max_workers: int | None = None):
     sns.set_style("whitegrid")
 
     results_folder = Path(results_folder)
     data_folder, plot_root = resolve_results_dirs(results_folder)
+    workers = _default_max_workers() if max_workers is None else max(1, int(max_workers))
 
     if not data_folder.exists():
         raise FileNotFoundError(f"Could not find results folder: {data_folder}")
 
-    scenario_data = read_all_experiments(data_folder)
+    scenario_data = read_all_experiments(data_folder, max_workers=workers)
     if not scenario_data:
         raise ValueError(f"No experiment data found in {data_folder}")
 
-    scenario_data = add_debt_to_gdp(scenario_data)
     absolute_scenarios = absolute_runs_by_sceanrio(scenario_data)
     relative_scenarios = relative_runs_by_scenario(scenario_data)
     absolute_scenarios_by_period = {s: agg_by_cb_periods(df) for s, df in absolute_scenarios.items()}
     relative_scenarios_by_period = {s: agg_by_cb_periods(df) for s, df in relative_scenarios.items()}
+
+    if not relative_scenarios_by_period:
+        raise ValueError(f"No relative scenario data found in {data_folder}")
+
+    frames: dict = {}
+    tasks: list[tuple] = []
 
     for scenario in scenario_data.keys():
         scenario_plots_folder = plot_root / "plots" / scenario
@@ -1292,70 +1502,116 @@ def produce_plots(results_folder: str):
         for d, p in product(data_folders, plot_folders):
             os.makedirs(scenario_plots_folder / d / p, exist_ok=True)
 
-        print(f"Generating plots for scenario: {scenario}")
-        # Absolute Line Charts
-        all_line_plots(
-            scenario_plots_folder=scenario_plots_folder / "absolute" / "global",
-            scenarios_data=absolute_scenarios,
-            scenario_name=scenario,
-            relative=False,
-        )
-        print("Absolute Line Charts: Done")
-        # Relative Line charts
-        all_line_plots(
-            scenario_plots_folder=scenario_plots_folder / "relative" / "global",
-            scenarios_data=relative_scenarios,
-            scenario_name=scenario,
-            relative=True,
-        )
-        print("Relative Line Charts: Done")
-        # Absolute Industry Price line chart
+        abs_key = ("absolute", scenario)
         if scenario in absolute_scenarios:
-            plot_price_lines(
-                results_path=scenario_plots_folder / "absolute" / "industry",
-                scenario_data=absolute_scenarios[scenario],
-                scenario_name=readable_scenario_name(scenario),
+            frames[abs_key] = absolute_scenarios[scenario]
+            tasks.extend(
+                line_plot_tasks(
+                    scenario_plots_folder / "absolute" / "global",
+                    abs_key,
+                    absolute_scenarios,
+                    scenario,
+                    relative=False,
+                )
             )
-        if scenario != "Baseline" and scenario in relative_scenarios:
-            # Relative Industry Price line chart
-            plot_price_lines(
-                results_path=scenario_plots_folder / "relative" / "industry",
-                scenario_data=relative_scenarios[scenario],
-                scenario_name=readable_scenario_name(scenario),
-                relative=True,
+            tasks.append(
+                (
+                    "price",
+                    str(scenario_plots_folder / "absolute" / "industry"),
+                    abs_key,
+                    readable_scenario_name(scenario),
+                    False,
+                    None,
+                )
             )
-        print("Fuel Prices Line Charts: Done")
-        # Absolute Industry Bar Charts
-        all_industry_bar_plots(
-            scenario_plots_folder=scenario_plots_folder / "absolute" / "industry",
-            scenarios_data=absolute_scenarios_by_period,
-            scenario_name=scenario,
-            relative=False,
-        )
-        print("Absolute Bar Charts: Done")
-        # Relative Industry Bar Charts
-        all_industry_bar_plots(
-            scenario_plots_folder=scenario_plots_folder / "relative" / "industry",
-            scenarios_data=relative_scenarios_by_period,
-            scenario_name=scenario,
-            relative=True,
-        )
-        print("Relative Bar Charts: Done")
+            if ("D", "profits") in absolute_scenarios[scenario].columns:
+                tasks.append(
+                    (
+                        "industry_line",
+                        str(scenario_plots_folder / "absolute" / "industry"),
+                        abs_key,
+                        readable_scenario_name(scenario),
+                        "D",
+                        "profits",
+                        False,
+                        None,
+                    )
+                )
 
-    # Comparison Bar Charts
-    if not relative_scenarios_by_period:
-        raise ValueError(f"No relative scenario data found in {data_folder}")
+        abs_period_key = ("absolute_period", scenario)
+        if scenario in absolute_scenarios_by_period:
+            frames[abs_period_key] = absolute_scenarios_by_period[scenario]
+            tasks.extend(
+                industry_bar_plot_tasks(
+                    scenario_plots_folder / "absolute" / "industry",
+                    abs_period_key,
+                    absolute_scenarios_by_period,
+                    scenario,
+                    relative=False,
+                )
+            )
 
-    df = [*relative_scenarios_by_period.values()][0]
-    global_cols = [var_name for var_level, var_name in df.columns if var_level == "Global"]
+        if scenario != "Baseline":
+            rel_key = ("relative", scenario)
+            if scenario in relative_scenarios:
+                frames[rel_key] = relative_scenarios[scenario]
+                tasks.extend(
+                    line_plot_tasks(
+                        scenario_plots_folder / "relative" / "global",
+                        rel_key,
+                        relative_scenarios,
+                        scenario,
+                        relative=True,
+                    )
+                )
+                tasks.append(
+                    (
+                        "price",
+                        str(scenario_plots_folder / "relative" / "industry"),
+                        rel_key,
+                        readable_scenario_name(scenario),
+                        True,
+                        None,
+                    )
+                )
+                if ("D", "profits") in relative_scenarios[scenario].columns:
+                    tasks.append(
+                        (
+                            "industry_line",
+                            str(scenario_plots_folder / "relative" / "industry"),
+                            rel_key,
+                            readable_scenario_name(scenario),
+                            "D",
+                            "profits",
+                            True,
+                            None,
+                        )
+                    )
+
+            rel_period_key = ("relative_period", scenario)
+            if scenario in relative_scenarios_by_period:
+                frames[rel_period_key] = relative_scenarios_by_period[scenario]
+                tasks.extend(
+                    industry_bar_plot_tasks(
+                        scenario_plots_folder / "relative" / "industry",
+                        rel_period_key,
+                        relative_scenarios_by_period,
+                        scenario,
+                        relative=True,
+                    )
+                )
 
     comparison_root = plot_root / "plots" / "scenario_comparison_bars"
-    os.makedirs(comparison_root, exist_ok=True)
-
     cb7_only_root = comparison_root / "cb7_only"
     all_scenarios_root = comparison_root / "all_scenarios"
     os.makedirs(cb7_only_root, exist_ok=True)
     os.makedirs(all_scenarios_root, exist_ok=True)
+
+    global_cols = [
+        var_name
+        for var_level, var_name in next(iter(relative_scenarios_by_period.values())).columns
+        if var_level == "Global"
+    ]
 
     cb7_only_scenarios = {
         scenario: data
@@ -1363,23 +1619,21 @@ def produce_plots(results_folder: str):
         if scenario.startswith("Baseline") or scenario.startswith("CB7")
     }
     if cb7_only_scenarios:
-        for var_name in global_cols:
-            plot_comparison_bar(
-                results_path=cb7_only_root,
-                scenarios_data=cb7_only_scenarios,
-                var_name=var_name,
-            )
-        print("CB7 comparison Bar Charts: Done")
-
-    for var_name in global_cols:
-        plot_comparison_bar(
-            results_path=all_scenarios_root,
-            scenarios_data=relative_scenarios_by_period,
-            var_name=var_name,
+        frames["comparison_cb7"] = cb7_only_scenarios
+        tasks.extend(
+            ("comparison_bar", str(cb7_only_root), "comparison_cb7", var_name, None) for var_name in global_cols
         )
-    print("All-scenario Comparison Bar Charts: Done")
+
+    frames["comparison_all"] = relative_scenarios_by_period
+    tasks.extend(
+        ("comparison_bar", str(all_scenarios_root), "comparison_all", var_name, None) for var_name in global_cols
+    )
+
+    _run_plot_tasks(tasks, frames, max_workers=workers)
+    print("All plots: Done")
 
 
 if __name__ == "__main__":
     results_path = sys.argv[1] if len(sys.argv) > 1 else "output/WAS_CB7_v7"
-    produce_plots(results_path)
+    workers = int(sys.argv[2]) if len(sys.argv) > 2 else None
+    produce_plots(results_path, max_workers=workers)
