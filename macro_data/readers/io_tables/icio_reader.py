@@ -874,21 +874,35 @@ class ICIOReader:
                 trade_proportions["industry"] += list(range(len(self.industries)))
         return pd.DataFrame(trade_proportions).set_index(["start_country", "end_country", "industry"]).sort_index()
 
-    def get_intermediate_inputs_matrix(self, country_name: str) -> pd.DataFrame:
-        """Calculate the intermediate inputs coefficient matrix.
+    def get_intermediate_input_weights(self, country_name: str) -> pd.DataFrame:
+        """Share of each product in an industry's intermediate purchases.
 
-        Computes the technical coefficients matrix showing the amount of
-        intermediate inputs required per unit of output for each industry.
-
-        Args:
-            country_name (str): Country to analyze
-
-        Returns:
-            pd.DataFrame: Matrix of input-output coefficients
+        Columns are buying industries and rows are products, both on this reader's
+        industry list. A column sums to 1 when the industry buys anything, and to 0
+        when it does not.
         """
-        total_output = self.get_total_output(country_name)
-        total_monthly_intermediate_inputs = self.get_intermediate_inputs_use(country_name)
-        return total_output[None, :] / total_monthly_intermediate_inputs  # noqa
+        use = self.get_intermediate_inputs_use(country_name)
+        use = use.reindex(index=self.industries, columns=self.industries)
+        return intermediate_column_shares(use)
+
+    def get_intermediate_inputs_matrix(self, country_name: str) -> pd.DataFrame:
+        """Intermediate-input productivity, output per unit of each product.
+
+        The input mix is the column share from :meth:`get_intermediate_input_weights`.
+        Productivity is industry output divided by the purchases that share implies.
+        A product the industry does not buy has infinite productivity, so it adds no
+        input requirement.
+        """
+        use = self.get_intermediate_inputs_use(country_name)
+        use = use.reindex(index=self.industries, columns=self.industries).astype(float)
+        use = use.where(np.isfinite(use), 0.0)
+        weights = intermediate_column_shares(use)
+        purchases = weights.mul(use.clip(lower=0).sum(axis=0), axis=1)
+        output = np.asarray(self.get_total_output(country_name), dtype=float)
+        with np.errstate(divide="ignore", invalid="ignore"):
+            productivity = output[None, :] / purchases.to_numpy()
+        productivity[~np.isfinite(productivity)] = np.inf
+        return pd.DataFrame(productivity, index=self.industries, columns=self.industries)
 
     def get_capital_inputs_matrix(
         self,
@@ -978,6 +992,14 @@ class ICIOReader:
             for sub_sector in sub_sectors:
                 inverse_dict[sub_sector] = agg_sector
         return inverse_dict
+
+
+def intermediate_column_shares(use: pd.DataFrame) -> pd.DataFrame:
+    """Normalise an intermediate-use table so each buying industry sums to 1."""
+    values = use.astype(float).clip(lower=0).fillna(0.0)
+    values = values.where(np.isfinite(values), 0.0)
+    totals = values.sum(axis=0)
+    return values.div(totals.where(totals > 0), axis=1).fillna(0.0)
 
 
 def _finite_shares(numerator: pd.Series | np.ndarray, denominator: pd.Series | np.ndarray) -> list[float]:

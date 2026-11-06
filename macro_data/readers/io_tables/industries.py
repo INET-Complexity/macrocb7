@@ -275,6 +275,12 @@ def ons_section(code: str) -> str:
     return code[0]
 
 
+def uses_ons_industries(industries: list[str]) -> bool:
+    """True when every industry is an ONS supply-and-use code."""
+    labels = set(industries)
+    return bool(labels) and labels.issubset(ONS_INDUSTRIES) and not labels.issubset(AGGREGATED_INDUSTRIES)
+
+
 ONS_SECTION = {code: ons_section(code) for code in ONS_INDUSTRIES}
 
 # Section label -> ONS codes. Keys match AGGREGATED_INDUSTRIES, including R_S.

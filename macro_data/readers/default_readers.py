@@ -49,7 +49,11 @@ from macro_data.readers.icio_sea_matching import (
     reconcile_value_added,
 )
 from macro_data.readers.io_tables.icio_reader import ICIOReader, split_gfcf_column
-from macro_data.readers.io_tables.industries import AGGREGATED_INDUSTRIES
+from macro_data.readers.io_tables.industries import (
+    AGGREGATED_INDUSTRIES,
+    ONS_SECTION,
+    uses_ons_industries,
+)
 from macro_data.readers.io_tables.mappings import ICIO_AGGREGATE, ICIO_ALL
 from macro_data.readers.io_tables.ons_io_reader import ONSIOReader
 from macro_data.readers.population_data.compustat_banks_reader import (
@@ -757,7 +761,9 @@ class DataReaders:
 
         This method calculates consumption weights for each industry and income
         quantile, using OECD data for income distribution and ICIO data for
-        consumption shares.
+        consumption shares. An ONS industry list takes its industry mix from the
+        104-sector household-consumption column. The OECD table only tilts that
+        mix across quintiles.
 
         Args:
             year (int): Reference year
@@ -766,9 +772,16 @@ class DataReaders:
         Returns:
             pd.DataFrame: Consumption weights by industry and income quantile
         """
+        reader = self.icio[year]
+        if uses_ons_industries(list(reader.industries)):
+            household_consumption = reader.get_hh_consumption_series(country).reindex(reader.industries)
+            section_weights = self.oecd_econ.get_household_consumption_by_income_quantile(country=country, year=year)
+            section_weights.index = AGGREGATED_INDUSTRIES
+            return ons_household_quantile_weights(household_consumption, section_weights)
+
         weights_by_income = self.oecd_econ.get_household_consumption_by_income_quantile(country=country, year=year)
         weights_by_income.index = AGGREGATED_INDUSTRIES
-        consumption_shares = self.icio[year].get_consumption_shares_series(country)
+        consumption_shares = reader.get_consumption_shares_series(country)
 
         weights_by_income_all = pd.DataFrame(index=consumption_shares.index, columns=weights_by_income.columns)
 
@@ -797,6 +810,43 @@ class DataReaders:
     def wiod_sea(self) -> StructuralDataReader:
         """Backward-compatible alias for the structural-data reader."""
         return self.structural_data
+
+
+def ons_household_quantile_weights(
+    household_consumption: pd.Series,
+    section_quantile_weights: pd.DataFrame,
+) -> pd.DataFrame:
+    """Quintile consumption shares whose industry mix is the ONS household column.
+
+    ``section_quantile_weights`` is the OECD section-by-quintile table. It changes
+    how much of a section each quintile buys. The products inside a section stay in
+    the proportions of ``household_consumption``.
+    """
+    consumption = household_consumption.astype(float).clip(lower=0).fillna(0.0)
+    if float(consumption.sum()) <= 0:
+        consumption = pd.Series(1.0, index=consumption.index)
+    ons_share = consumption / float(consumption.sum())
+
+    section_weights = section_quantile_weights.astype(float).clip(lower=0).fillna(0.0)
+    section_mean = section_weights.mean(axis=1).replace(0.0, np.nan)
+    tilt = section_weights.div(section_mean, axis=0).fillna(1.0)
+    neutral = pd.Series(1.0, index=tilt.columns)
+
+    def section_tilt(code: str) -> pd.Series:
+        section = ONS_SECTION[str(code)]
+        return tilt.loc[section] if section in tilt.index else neutral
+
+    aligned_tilt = pd.DataFrame(
+        [section_tilt(code) for code in ons_share.index],
+        index=ons_share.index,
+        columns=tilt.columns,
+    )
+
+    weighted = aligned_tilt.mul(ons_share, axis=0)
+    column_totals = weighted.sum(axis=0).replace(0.0, np.nan)
+    weighted = weighted.div(column_totals, axis=1).fillna(0.0)
+    weighted.index = range(len(weighted))
+    return weighted
 
 
 def _gbr_investment_fractions(
