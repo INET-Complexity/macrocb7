@@ -132,8 +132,9 @@ def get_sea(
     field: str,
     sea_reader: StructuralDataReader,
 ) -> np.ndarray:
-    country_label = _country_label(country_name)
-    return sea_reader.df.loc[IDX[country_label, :], field].to_numpy()
+    # Values follow the reader's industry order, which matches the IO table order.
+    # The structural table is sorted alphabetically, which differs for some ONS codes.
+    return sea_reader.get_values_in_usd(country_name, field)
 
 
 def _match_country_iot_with_sea(
