@@ -820,9 +820,9 @@ def reassign_industry(
         # Count employed people by industry position. The industry column is numeric
         # because missing SIC codes are NaN, so cast before counting.
         employed = individual_data["Activity Status"].eq(1)
-        employed_industries = pd.to_numeric(
-            individual_data.loc[employed, "Employment Industry"], errors="coerce"
-        ).dropna().astype(int)
+        employed_industries = (
+            pd.to_numeric(individual_data.loc[employed, "Employment Industry"], errors="coerce").dropna().astype(int)
+        )
         n_employees_by_industry_series = employed_industries.value_counts()
         # Ensure we have the correct size by reindexing to include all industries
         n_employees_by_industry = (

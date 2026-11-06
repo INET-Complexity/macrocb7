@@ -28,6 +28,7 @@ import numpy as np
 import pandas as pd
 
 from macro_data.configuration.countries import Country
+from macro_data.configuration.dataconfiguration import assert_ons_io_allowed
 from macro_data.configuration.region import Region
 from macro_data.readers.criticality_data.goods_criticality_reader import (
     GoodsCriticalityReader,
@@ -47,11 +48,10 @@ from macro_data.readers.icio_sea_matching import (
     match_iot_with_sea,
     reconcile_value_added,
 )
-from macro_data.configuration.dataconfiguration import assert_ons_io_allowed
 from macro_data.readers.io_tables.icio_reader import ICIOReader, split_gfcf_column
 from macro_data.readers.io_tables.industries import AGGREGATED_INDUSTRIES
-from macro_data.readers.io_tables.ons_io_reader import ONSIOReader
 from macro_data.readers.io_tables.mappings import ICIO_AGGREGATE, ICIO_ALL
+from macro_data.readers.io_tables.ons_io_reader import ONSIOReader
 from macro_data.readers.population_data.compustat_banks_reader import (
     CompustatBanksReader,
 )

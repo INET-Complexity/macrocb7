@@ -26,7 +26,11 @@ import pandas as pd
 from macro_data.configuration.countries import Country
 from macro_data.readers.economic_data.exchange_rates import ExchangeRatesReader
 from macro_data.readers.io_tables.icio_reader import ICIOReader, normalise_iot
-from macro_data.readers.io_tables.industries import ONS_AGGREGATE, ONS_INDUSTRIES, ONS_PRODUCT_ALIASES
+from macro_data.readers.io_tables.industries import (
+    ONS_AGGREGATE,
+    ONS_INDUSTRIES,
+    ONS_PRODUCT_ALIASES,
+)
 from macro_data.readers.socioeconomic_data.structural_mappings import select_latest_year
 
 SUPPLY_SHEET = "Table 1 - Supply"
@@ -187,8 +191,7 @@ def _require_gbr(considered_countries: list[str | Country]) -> str | Country:
     codes = [country.value if isinstance(country, Country) else str(country) for country in considered_countries]
     if codes != ["GBR"]:
         raise ValueError(
-            "ONS supply and use tables can only be read when GBR is the only modelled country, "
-            f"not {codes}."
+            "ONS supply and use tables can only be read when GBR is the only modelled country, " f"not {codes}."
         )
     return considered_countries[0]
 

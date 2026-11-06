@@ -114,9 +114,7 @@ def _ccc_multipliers(demand: pd.DataFrame) -> pd.DataFrame:
         aggfunc="sum",
     )
     baseline = wide["Baseline"] if "Baseline" in wide.columns else pd.Series(np.nan, index=wide.index)
-    balanced = (
-        wide["Balanced Pathway"] if "Balanced Pathway" in wide.columns else pd.Series(np.nan, index=wide.index)
-    )
+    balanced = wide["Balanced Pathway"] if "Balanced Pathway" in wide.columns else pd.Series(np.nan, index=wide.index)
     ratio = (balanced / baseline.replace(0, np.nan)).where(lambda values: np.isfinite(values), 1.0)
     multipliers = ratio.unstack("energy").rename(columns=_MULTIPLIER_COLUMNS).reset_index()
     multipliers["year"] = multipliers["year"].astype(int)
@@ -144,9 +142,7 @@ def build_firms_energy_transition_schedule(
     if last_year <= first_year:
         raise ValueError("Firm energy schedule: last_year must be after first_year.")
 
-    sector = pd.read_csv(
-        sector_path, encoding="latin1", usecols=["sector", "year", "variable", "scenario", "value"]
-    )
+    sector = pd.read_csv(sector_path, encoding="latin1", usecols=["sector", "year", "variable", "scenario", "value"])
     subsector = pd.read_csv(
         subsector_path,
         encoding="latin1",
@@ -154,9 +150,7 @@ def build_firms_energy_transition_schedule(
     )
     industry_set = set(industries)
     mapped = _mapped_ccc_demand(sector, subsector)
-    mapped["industry_code"] = [
-        _buyer_on_model_list(code, industry_set) for code in mapped["industry_code"].astype(str)
-    ]
+    mapped["industry_code"] = [_buyer_on_model_list(code, industry_set) for code in mapped["industry_code"].astype(str)]
     mapped = mapped.dropna(subset=["industry_code"])
 
     years = list(range(first_year, last_year + 1))

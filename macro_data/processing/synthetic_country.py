@@ -110,7 +110,12 @@ from macro_data.processing.synthetic_population.synthetic_population import (
 from macro_data.processing.synthetic_population.was_synthetic_population import (
     SyntheticWASPopulation,
 )
-from macro_data.readers import AGGREGATED_INDUSTRIES, ALL_INDUSTRIES, ONS_INDUSTRIES, DataReaders
+from macro_data.readers import (
+    AGGREGATED_INDUSTRIES,
+    ALL_INDUSTRIES,
+    ONS_INDUSTRIES,
+    DataReaders,
+)
 from macro_data.readers.emissions.emissions_reader import EmissionsData
 from macro_data.readers.exogenous_data import ExogenousCountryData
 

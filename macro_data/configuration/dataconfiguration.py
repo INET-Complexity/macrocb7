@@ -69,7 +69,8 @@ def assert_ons_io_allowed(
     codes = [country.value if isinstance(country, Country) else str(country) for country in countries]
     if codes != ["GBR"]:
         raise ValueError(
-            "use_ons_io is only valid when GBR is the only modelled country, " f"not {codes or 'an empty country list'}."
+            "use_ons_io is only valid when GBR is the only modelled country, "
+            f"not {codes or 'an empty country list'}."
         )
     if proxy_countries:
         raise ValueError("use_ons_io cannot be combined with a proxy country. Model GBR on its own.")

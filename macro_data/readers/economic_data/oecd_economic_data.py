@@ -54,7 +54,11 @@ from scipy.special import zetac
 from macro_data.configuration.countries import Country
 from macro_data.configuration.region import Region
 from macro_data.readers.economic_data.oecd_mappings import INDUSTRY_MAPPING
-from macro_data.readers.io_tables.industries import AGGREGATED_INDUSTRIES, ONS_INDUSTRIES, ONS_SECTION
+from macro_data.readers.io_tables.industries import (
+    AGGREGATED_INDUSTRIES,
+    ONS_INDUSTRIES,
+    ONS_SECTION,
+)
 from macro_data.readers.io_tables.mappings import ICIO_AGGREGATE
 from macro_data.readers.util.prune_util import DataFilterWarning
 

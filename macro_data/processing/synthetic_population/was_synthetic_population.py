@@ -1443,9 +1443,7 @@ def _households_with_one_worker_per_industry(
     empty = households.iloc[0:0]
     if "Activity Status" not in individuals.columns or "Employment Industry" not in individuals.columns:
         return empty
-    employed = individuals.loc[
-        individuals["Activity Status"].eq(1), [individual_id_col, "Employment Industry"]
-    ].copy()
+    employed = individuals.loc[individuals["Activity Status"].eq(1), [individual_id_col, "Employment Industry"]].copy()
     employed["Employment Industry"] = pd.to_numeric(employed["Employment Industry"], errors="coerce")
     employed = employed.dropna(subset=["Employment Industry", individual_id_col])
     if employed.empty:
@@ -1465,7 +1463,9 @@ def _households_with_one_worker_per_industry(
     for industry in sorted(employed["Employment Industry"].unique()):
         if industry in covered:
             continue
-        hids = employed.loc[employed["Employment Industry"].eq(industry), individual_id_col].drop_duplicates().to_numpy()
+        hids = (
+            employed.loc[employed["Employment Industry"].eq(industry), individual_id_col].drop_duplicates().to_numpy()
+        )
         weights = None
         if weight_by_hid is not None:
             weights = weight_by_hid.reindex(hids).fillna(0).to_numpy(dtype=float)

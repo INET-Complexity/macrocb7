@@ -301,6 +301,7 @@ def _industries_with_variable(frame: pd.DataFrame, variable: str, codes: tuple[s
     present = {industry for industry, name in frame.columns if name == variable}
     return [code for code in codes if code in present]
 
+
 VAR_PREFIX = {
     "GDP": "£",
     "Real GDP": "£",
@@ -718,9 +719,7 @@ READABLE_INDUSTRY_VARIABLES = {
     "profits": "Profits",
 }
 
-READABLE_GLOBAL_VARIABLES = (
-    lambda var_name: var_name if var_name != "C27_to_D351_sales_LCU" else "C27 to D351 Sales"
-)
+READABLE_GLOBAL_VARIABLES = lambda var_name: var_name if var_name != "C27_to_D351_sales_LCU" else "C27 to D351 Sales"
 
 READABLE_SCENARIOS = {
     "Baseline": "Baseline",
@@ -851,6 +850,7 @@ def read_all_experiments(results_folder: Path, max_workers: int | None = None):
             scenarios[folder][run_id] = future.result()
 
     return {k: v for k, v in scenarios.items() if v}
+
 
 def absolute_runs_by_sceanrio(scenarios: dict[str, dict[int, pd.DataFrame]]):
     """
@@ -1688,7 +1688,9 @@ def produce_plots(results_folder: str, max_workers: int | None = None):
                         None,
                     )
                 )
-                for code in _industries_with_variable(relative_scenarios[scenario], "profits", _ELECTRICITY_PROFIT_CODES):
+                for code in _industries_with_variable(
+                    relative_scenarios[scenario], "profits", _ELECTRICITY_PROFIT_CODES
+                ):
                     tasks.append(
                         (
                             "industry_line",
