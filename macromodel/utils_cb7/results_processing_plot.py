@@ -852,6 +852,7 @@ def read_all_experiments(results_folder: Path, max_workers: int | None = None):
 
     return {k: v for k, v in scenarios.items() if v}
 
+
 def absolute_runs_by_sceanrio(scenarios: dict[str, dict[int, pd.DataFrame]]):
     """
     For each scenario combines dataframes with new index level = 'Seed'.

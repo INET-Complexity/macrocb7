@@ -48,7 +48,7 @@ class _FakeSimulation:
 
 
 def _build(n_houses=6, n_households=6):
-    industries = ["D", "B05", "F"]
+    industries = ["D", "B05", "C19", "F"]
     properties = pd.DataFrame(
         {
             "Corresponding Owner Household ID": np.arange(n_houses),
@@ -81,12 +81,15 @@ def test_energy_change_lags_one_step_and_uses_fixed_multipliers():
     scale = simulation.countries["GBR"].households.states["retrofit_energy_scale"]
     d_idx = industries.index("D")
     b_idx = industries.index("B05")
+    c_idx = industries.index("C19")
     f_idx = industries.index("F")
 
     assert np.isclose(scale[0, d_idx], ENERGY_MULTIPLIERS["D"])
     assert np.isclose(scale[1, d_idx], ENERGY_MULTIPLIERS["D"])
     assert np.isclose(scale[0, b_idx], ENERGY_MULTIPLIERS["B05"])
     assert np.isclose(scale[1, b_idx], ENERGY_MULTIPLIERS["B05"])
+    assert np.isclose(scale[0, c_idx], ENERGY_MULTIPLIERS["B05"])
+    assert np.isclose(scale[1, c_idx], ENERGY_MULTIPLIERS["B05"])
     assert np.isclose(scale[0, f_idx], 1.0)
     assert np.allclose(scale[0], scale[1])
     assert np.allclose(scale[2:], 1.0)
@@ -97,10 +100,11 @@ def test_custom_energy_multipliers():
     properties.loc[0, "retrofitted"] = True
     properties.loc[0, "retrofitted_at"] = -1
 
-    hook = create_hh_consumption_weights_prehook("GBR", energy_multipliers={"D": 1.2, "B05": 0.5})
+    hook = create_hh_consumption_weights_prehook("GBR", energy_multipliers={"D": 1.2, "B05": 0.5, "C19": 0.9})
     hook(simulation, t=0, year=2025, month=1)
 
     scale = simulation.countries["GBR"].households.states["retrofit_energy_scale"]
     assert np.isclose(scale[0, industries.index("D")], 1.2)
     assert np.isclose(scale[0, industries.index("B05")], 0.5)
+    assert np.isclose(scale[0, industries.index("C19")], 0.5)
     assert np.allclose(scale[1:], 1.0)
