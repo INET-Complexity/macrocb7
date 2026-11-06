@@ -26,9 +26,12 @@ from macromodel.utils_cb7.extract_industry_to_industry_sales import (
 )
 from macromodel.utils_cb7.prehooks import (
     create_firm_capex_shock_hook,
-    create_firms_energy_transition_hook,
     create_hh_consumption_weights_prehook,
     create_targeted_hh_inv_prehook,
+)
+from macromodel.utils_cb7.prehooks.CCC_hooks.firms_energy_transition import (
+    build_firms_energy_transition_schedule,
+    create_firms_energy_transition_hook,
 )
 from macromodel.utils_cb7.save_firm_timeseries_by_industry import (
     extract_from_simulation,
@@ -52,13 +55,14 @@ def ccc_hooks(
     hh_subsidy: bool,
     hh_energy: bool,
     country_code: str = "GBR",
+    industries: list[str] | None = None,
 ):
 
     hooks = []
 
     data = process_ccc(
         firms_CAPEX=firms_CAPEX,
-        firms_energy=False,  # Use firms_energy_transition_updated.csv directly
+        firms_energy=False,  # The energy hook builds its schedule from the CCC sheets.
         hh_CAPEX=hh_CAPEX,
         hh_energy=hh_energy,
         sector_path=f"{ccc_data_path}/CCC_sector.csv",
@@ -69,10 +73,21 @@ def ccc_hooks(
         hooks.append(create_firm_capex_shock_hook(country_code, data["firms_CAPEX"], firms_subsidy))
 
     if firms_energy:
+        if not industries:
+            raise ValueError("Firm energy hook: the model industry list is required to build the CCC schedule.")
+        schedule = build_firms_energy_transition_schedule(
+            industries,
+            sector_path=f"{ccc_data_path}/CCC_sector.csv",
+            subsector_path=f"{ccc_data_path}/CCC_subsector.csv",
+        )
+        # OECD electricity is D. ONS electricity is D351. Gas stays D352_3, which
+        # the hook skips when that code is not on the industry list.
+        electricity_sector_code = "D351" if "D351" in industries else "D"
         hooks.append(
             create_firms_energy_transition_hook(
                 country_code,
-                csv_path=f"{ccc_data_path}/firms_energy_transition_updated.csv",
+                schedule=schedule,
+                electricity_sector_code=electricity_sector_code,
             )
         )
 
@@ -139,6 +154,7 @@ def _worker_init(
             hh_subsidy=hh_subsidy,
             hh_energy=hh_energy,
             country_code="GBR",
+            industries=list(_WORKER_DATA.industries),
         )
 
 

@@ -152,50 +152,154 @@ cb_names = lambda date: (
 )
 
 INDUSTRIES = {
+    # OECD 42-sector codes, plus the ONS 104-sector codes. Shared codes keep one name.
     "A01": "Agriculture",
+    "A02": "Forestry",
     "A03": "Fishing",
-    "B05": "Coal & Gas",
-    "B07": "Meatal Ore",
-    "B09": "Mining Support",
+    "B05": "Coal",
+    "B06 & B07": "Oil & gas extraction",
+    "B07": "Metal ore",
+    "B08": "Other mining",
+    "B09": "Mining support",
+    "C101": "Meat",
+    "C102_3": "Fish & fruit",
+    "C104": "Vegetable oils",
+    "C105": "Dairy",
+    "C106": "Grain",
+    "C107": "Bakery",
+    "C108": "Other food",
+    "C109": "Animal feed",
     "C10T12": "Food",
+    "C1101T1106 & C12": "Drinks & tobacco",
+    "C1107": "Soft drinks",
+    "C13": "Textiles",
     "C13T15": "Textiles",
+    "C14": "Clothing",
+    "C15": "Leather",
     "C16": "Wood",
     "C17": "Paper",
+    "C18": "Printing",
     "C19": "Petroleum",
     "C20": "Chemicals",
+    "C203": "Paints",
+    "C204": "Cleaning products",
+    "C205": "Other chemicals",
+    "C20A": "Industrial gases",
+    "C20B": "Petrochemicals",
+    "C20C": "Inorganic chemicals",
     "C21": "Pharmaceutical",
     "C22": "Plastic",
     "C23": "Minerals",
-    "C24": "Metals Basic",
-    "C25": "Metals Fab.",
+    "C235_6": "Cement",
+    "C23OTHER": "Glass & minerals",
+    "C24": "Metals basic",
+    "C241T243": "Iron & steel",
+    "C244_5": "Non-ferrous metals",
+    "C25": "Metals fab.",
     "C26": "Electronics",
     "C27": "Electricals",
     "C28": "Machinery",
     "C29": "Vehicles",
-    "C30": "Transport",
+    "C30": "Other transport eq.",
+    "C301": "Ships",
+    "C303": "Aircraft",
+    "C30OTHER": "Other transport eq.",
+    "C31": "Furniture",
     "C31T33": "Furniture",
-    "D": "Electricity & Gas",
-    "E": "Water & Waste",
+    "C32": "Other manufacturing",
+    "C3315": "Machinery repair",
+    "C3316": "Aircraft & ship repair",
+    "C33OTHER": "Other repair",
+    "D": "Electricity & gas",
+    "D351": "Electricity",
+    "D352_3": "Gas",
+    "E": "Water & waste",
+    "E36": "Water",
+    "E37": "Sewerage",
+    "E38": "Waste",
+    "E39": "Remediation",
     "F": "Construction",
+    "F41, F42 & F43": "Construction",
     "G": "Retail",
-    "H49": "Transp. Land",
-    "H50": "Transp. Water",
-    "H51": "Transp. Air",
+    "G45": "Motor trade",
+    "G46": "Wholesale",
+    "G47": "Retail",
+    "H49": "Land transport",
+    "H491_2": "Rail",
+    "H493T495": "Road transport",
+    "H50": "Water transport",
+    "H51": "Air transport",
     "H52": "Warehousing",
     "H53": "Postal",
     "I": "Hospitality",
+    "I55": "Accommodation",
+    "I56": "Food service",
+    "J58": "Publishing",
     "J58T60": "Publishing",
+    "J59 & J60": "Film & broadcasting",
     "J61": "Telecomms",
     "J62": "IT",
+    "J63": "Information services",
     "K": "Finance",
-    "L": "Real Estate",
+    "K64": "Banking",
+    "K65.1-2 & K65.3": "Insurance",
+    "K66": "Auxiliary finance",
+    "L": "Real estate",
+    "L68A": "Imputed rent",
+    "L68BXL683": "Real estate",
+    "L683": "Real estate services",
     "M": "Professional",
+    "M691": "Legal",
+    "M692": "Accounting",
+    "M70": "Head offices",
+    "M71": "Architecture & engineering",
+    "M72": "R&D",
+    "M73": "Advertising",
+    "M74": "Other professional",
+    "M75": "Veterinary",
     "N": "Admin",
-    "O": "Public & Defence",
+    "N77": "Rental",
+    "N78": "Employment services",
+    "N79": "Travel",
+    "N80": "Security",
+    "N81": "Building services",
+    "N82": "Office admin",
+    "O": "Public admin",
+    "O84": "Public admin",
     "P": "Education",
-    "Q": "Medicine & Social",
-    "R_S": "Entertainment",
+    "P85": "Education",
+    "Q": "Health & social",
+    "Q86": "Health",
+    "Q87 & Q88": "Social care",
+    "R_S": "Arts & other services",
+    "R90": "Arts",
+    "R91": "Libraries & museums",
+    "R92": "Gambling",
+    "R93": "Sport",
+    "S94": "Membership organisations",
+    "S95": "Repair of goods",
+    "S96": "Personal services",
+    "T97": "Households as employers",
 }
+
+# Energy price chart. OECD uses D for electricity and gas; ONS splits them.
+_ENERGY_PRICE_CODES = ("B05", "C19", "D", "D351", "D352_3")
+_ENERGY_PRICE_COLOURS = {
+    "B05": "black",
+    "C19": "blue",
+    "D": "green",
+    "D351": "green",
+    "D352_3": "purple",
+}
+_ELECTRICITY_PROFIT_CODES = ("D", "D351")
+
+
+def _industries_with_variable(frame: pd.DataFrame, variable: str, codes: tuple[str, ...]) -> list[str]:
+    """Industry codes from ``codes`` that have ``variable`` in a MultiIndex column."""
+    if not isinstance(frame.columns, pd.MultiIndex):
+        return []
+    present = {industry for industry, name in frame.columns if name == variable}
+    return [code for code in codes if code in present]
 
 VAR_PREFIX = {
     "GDP": "£",
@@ -676,15 +780,11 @@ SCENARIO_COLOURS = {
 
 def relative_str(var_name):
     agg_func = inspect.getsource(COL_RELATIVE_FUNCTION_MAPPING[var_name])
-    rel_str = (
-        if agg_func.startswith("absolute"):
-            if VAR_PREFIX[var_name] is None and VAR_SUFFIX[var_name] is None:
-                f"difference from Baseline"
-            else:
-                f"difference from Baseline ({VAR_PREFIX[var_name]}{VAR_SUFFIX[var_name]})"
-        else "% change from Baseline"
-    )
-    return rel_str
+    if agg_func.startswith("absolute"):
+        if VAR_PREFIX[var_name] is None and VAR_SUFFIX[var_name] is None:
+            return "difference from Baseline"
+        return f"difference from Baseline ({VAR_PREFIX[var_name]}{VAR_SUFFIX[var_name]})"
+    return "% change from Baseline"
 
 
 def resolve_results_dirs(results_folder: str | Path):
@@ -1086,8 +1186,12 @@ def plot_price_lines(
         confidence_intervals: list of integers used as quantiles for confidence intervals
     """
 
-    # filter data to prices for industryies: C19, B05, D and convert to long format
-    scenario_data = scenario_data.loc[:, pd.IndexSlice[["C19", "B05", "D"], "prices"]]
+    # Coal, petroleum, and electricity. ONS also has a separate gas supply column.
+    codes = _industries_with_variable(scenario_data, "prices", _ENERGY_PRICE_CODES)
+    if not codes:
+        return
+    labels = [INDUSTRIES.get(code, code) for code in codes]
+    scenario_data = scenario_data.loc[:, pd.IndexSlice[codes, "prices"]]
     scenario_data = (
         scenario_data.melt(
             var_name="Industry",
@@ -1112,7 +1216,7 @@ def plot_price_lines(
         # get remaining CI limits
         manual_ci = sorted(confidence_intervals)[1:-1]  # inner two quantiles
         # calculate upper and lower quantiles for manual CIs from raw data
-        ci_data = scenario_data.groupby("Time", "Industry")["value"].agg(
+        ci_data = scenario_data.groupby(["Time", "Industry"])["value"].agg(
             [(f"q{i}", lambda x, _i=i: x.quantile(_i / 100)) for i in manual_ci]
         )
 
@@ -1124,8 +1228,8 @@ def plot_price_lines(
         x="Time",
         y="value",
         hue="Industry",
-        palette=sns.color_palette(["black", "blue", "green"]),
-        hue_order=["Coal & Gas", "Petroleum", "Electricity"],
+        palette=[_ENERGY_PRICE_COLOURS[code] for code in codes],
+        hue_order=labels,
         errorbar=seaborn_ci,
         estimator=central_line,
         ax=ax,
@@ -1133,12 +1237,14 @@ def plot_price_lines(
 
     # Add optional second set of error_bars
     if manual_ci:
-        for i, industry in enumerate(["B05", "C19", "D"]):
+        for code, colour in zip(codes, [_ENERGY_PRICE_COLOURS[code] for code in codes]):
+            label = INDUSTRIES.get(code, code)
+            industry_ci = ci_data.xs(label, level="Industry")
             ax.fill_between(
-                ci_data.index,
-                ci_data.loc[ci_data["Industry"] == industry, f"q{manual_ci[0]}"],
-                ci_data[ci_data["Industry"] == industry, f"q{manual_ci[1]}"],
-                color=sns.color_palette(["blue", "black", "green"])[i],
+                industry_ci.index,
+                industry_ci[f"q{manual_ci[0]}"],
+                industry_ci[f"q{manual_ci[1]}"],
+                color=colour,
                 alpha=0.2,
                 linewidth=0,
                 zorder=3,
@@ -1173,7 +1279,7 @@ def plot_price_lines(
 
     g.set(xlim=(dt.datetime(2014, 1, 1), dt.datetime(2051, 1, 1)), xlabel="Date", ylabel=y_axis, title=title)
 
-    save_plot(fig, results_path, "B05_C19_D_prices")
+    save_plot(fig, results_path, "energy_prices")
 
 
 def plot_comparison_bar(
@@ -1527,14 +1633,14 @@ def produce_plots(results_folder: str, max_workers: int | None = None):
                     None,
                 )
             )
-            if ("D", "profits") in absolute_scenarios[scenario].columns:
+            for code in _industries_with_variable(absolute_scenarios[scenario], "profits", _ELECTRICITY_PROFIT_CODES):
                 tasks.append(
                     (
                         "industry_line",
                         str(scenario_plots_folder / "absolute" / "industry"),
                         abs_key,
                         readable_scenario_name(scenario),
-                        "D",
+                        code,
                         "profits",
                         False,
                         None,
@@ -1577,14 +1683,14 @@ def produce_plots(results_folder: str, max_workers: int | None = None):
                         None,
                     )
                 )
-                if ("D", "profits") in relative_scenarios[scenario].columns:
+                for code in _industries_with_variable(relative_scenarios[scenario], "profits", _ELECTRICITY_PROFIT_CODES):
                     tasks.append(
                         (
                             "industry_line",
                             str(scenario_plots_folder / "relative" / "industry"),
                             rel_key,
                             readable_scenario_name(scenario),
-                            "D",
+                            code,
                             "profits",
                             True,
                             None,

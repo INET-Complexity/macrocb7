@@ -74,7 +74,7 @@ def wide_energy(df):
             r"^Energy: (final|gross) demand hydrogen": "Other",
             r"^Energy: (final|gross) demand non-bio waste": "Other",
             r"^Energy: (final|gross) demand oil": "fossil fuel",
-            r"^Energy: (final|gross) demand solid fuel": "fossil fuel",
+            r"^Energy: (final|gross) demand solid fuel": "solid fuel",
             r"^Energy: (final|gross) demand SAF": "Other",
             r"^Energy: (final|gross) demand ammonia": "Other",
             r"^Energy: (final|gross) demand methanol": "Other",
@@ -91,10 +91,16 @@ def wide_energy(df):
         .reset_index()
         .pivot_table(index=["industry_code", "year", "scenario"], columns="Energy", values="value")
     )
-    # Aggregate types into useful combos
+    # Aggregate types into useful combos. Oil stays in "fossil fuel"; solid fuel is separate.
+    if "fossil fuel" not in energySIC.columns:
+        energySIC["fossil fuel"] = 0.0
+    if "solid fuel" not in energySIC.columns:
+        energySIC["solid fuel"] = 0.0
     energySIC["fossil fuel + gas"] = energySIC["gas"] + energySIC["fossil fuel"]
     energySIC["electricity + gas"] = energySIC["electricity"] + energySIC["gas"]
-    energySIC["total energy"] = energySIC["electricity"] + energySIC["gas"] + energySIC["fossil fuel"]
+    energySIC["total energy"] = (
+        energySIC["electricity"] + energySIC["gas"] + energySIC["fossil fuel"] + energySIC["solid fuel"]
+    )
     energySIC.drop("Other", axis=1, inplace=True)
 
     energySIC = (energySIC * 1000).round(3)  # TWh -> GWh
@@ -224,12 +230,15 @@ def _industry_subsector_map(other_industry: list[str]) -> dict[str, list[str]]:
     }
 
 
-FUEL_SUBSECTOR_MAP = {
-    "Fossil fuel supply": ["C19"],
-    "Bioenergy supply": ["Other"],
-    "Low-carbon hydrogen supply": ["C20A"],
-    "Synthetic fuels": ["C20B"],
-}
+def _fuel_subsector_map(synthetic_fuels: str) -> dict[str, list[str]]:
+    return {
+        "Fossil fuel supply": ["C19"],
+        "Bioenergy supply": ["Other"],
+        "Low-carbon hydrogen supply": ["C20A"],
+        "Synthetic fuels": [synthetic_fuels],
+    }
+
+
 LANDUSE_SUBSECTOR_MAP = {
     "Forestry": ["A02"],
     "Bioenergy crops": ["A01"],
@@ -264,16 +273,17 @@ def process_ccc(
     sector_path="dev/data/raw_data/CCC/CCC_sector.csv",
     subsector_path="dev/data/raw_data/CCC/CCC_subsector.csv",
     residential_buildings_split=simple_hh_split,
-    engineered_removals_capex_split={"E39": 1.0},
+    engineered_removals_capex_split={CONSTRUCTION: 0.42, "C28": 0.58},
 ):
     data = {}
 
     # Read CCC sector level data. Capex and the energy buyers share this map except
-    # F-gases (capex C20A, energy C205) and, below, other industry (capex C32).
+    # F-gases (capex C20A, energy C205), engineered removals (capex is split below;
+    # energy buyers stay on E39), and, below, other industry (capex C32).
     sector_rows = pd.read_csv(
         sector_path, encoding="latin1", usecols=["sector", "year", "variable", "scenario", "value"]
     )
-    ccc_sector = _expand_industry_codes(sector_rows, "sector", _sector_map("C20A", "E39"))
+    ccc_sector = _expand_industry_codes(sector_rows, "sector", _sector_map("C20A", "C28"))
     energy_sector = _expand_industry_codes(sector_rows, "sector", _sector_map("C205", "E39"))
 
     # Read CCC subsector level data for fuel, industry, land, hh dissaggregation
@@ -287,11 +297,10 @@ def process_ccc(
         energy_industry = _expand_industry_codes(
             industry_rows, "subsector", _industry_subsector_map(OTHER_MANUFACTURING)
         )
-        fuel_subsector = _expand_industry_codes(
-            ccc_subsector.loc[ccc_subsector["sector"] == "Fuel supply"].copy(),
-            "subsector",
-            FUEL_SUBSECTOR_MAP,
-        )
+        fuel_rows = ccc_subsector.loc[ccc_subsector["sector"] == "Fuel supply"].copy()
+        # Synthetic fuels: capex C20A, energy buyers C20B.
+        fuel_subsector = _expand_industry_codes(fuel_rows, "subsector", _fuel_subsector_map("C20A"))
+        energy_fuel = _expand_industry_codes(fuel_rows, "subsector", _fuel_subsector_map("C20B"))
         landuse_subsector = _expand_industry_codes(
             ccc_subsector.loc[ccc_subsector["sector"] == "Land use"].copy(),
             "subsector",
@@ -301,7 +310,7 @@ def process_ccc(
     ################## FIRMS ENERGY ###################
 
     if firms_energy:
-        CCC_sector_subsector = pd.concat([energy_sector, energy_industry, fuel_subsector, landuse_subsector])
+        CCC_sector_subsector = pd.concat([energy_sector, energy_industry, energy_fuel, landuse_subsector])
         # Process energy demand data for firms across sectors & disaggregated subsectors
         data["firms_energy"] = wide_energy(
             CCC_sector_subsector.loc[
@@ -340,7 +349,7 @@ def process_ccc(
                     sector_costs[col] = allocated
             sector_costs.drop(sector, axis=1, inplace=True)
 
-        # Add engineered-removals CAPEX. The default sends all of it to E39.
+        # Add engineered-removals CAPEX: 0.42 to construction, 0.58 to machinery.
         if engineered_removals_capex_split:
             removals_by_year = wide_costs(removals.assign(industry_code="Engineered removals")).set_index("year")[
                 "extra_capex_pounds"
