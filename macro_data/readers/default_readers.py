@@ -47,8 +47,10 @@ from macro_data.readers.icio_sea_matching import (
     match_iot_with_sea,
     reconcile_value_added,
 )
+from macro_data.configuration.dataconfiguration import assert_ons_io_allowed
 from macro_data.readers.io_tables.icio_reader import ICIOReader, split_gfcf_column
 from macro_data.readers.io_tables.industries import AGGREGATED_INDUSTRIES
+from macro_data.readers.io_tables.ons_io_reader import ONSIOReader
 from macro_data.readers.io_tables.mappings import ICIO_AGGREGATE, ICIO_ALL
 from macro_data.readers.population_data.compustat_banks_reader import (
     CompustatBanksReader,
@@ -217,6 +219,7 @@ class DataReaders:
         proxy_country_dict: dict[Country, Country] = None,
         use_disagg_can_2014_reader: bool = False,
         use_provincial_can_reader: bool = False,
+        use_ons_io: bool = False,
         regions_dict: dict[Country, list[Region]] = None,
     ):
         if regions_dict:
@@ -225,6 +228,20 @@ class DataReaders:
 
         if proxy_country_dict is None:
             proxy_country_dict = {country: country for country in country_list}
+
+        if use_ons_io:
+            foreign_proxies = [
+                proxy
+                for country, proxy in proxy_country_dict.items()
+                if proxy not in (None, country) and country in country_list
+            ]
+            assert_ons_io_allowed(
+                countries=country_list,
+                proxy_countries=foreign_proxies,
+                aggregate_industries=aggregate_industries,
+                can_disaggregation=use_disagg_can_2014_reader,
+                aggregation_structure=regions_dict,
+            )
 
         raw_data_path = Path(raw_data_path)
         short_names = {country_name: country_name.to_two_letter_code() for country_name in country_list}
@@ -257,21 +274,34 @@ class DataReaders:
                 country_names_ = country_list
             return get_investment_fractions(country_names_, eurostat, proxy_country_dict, year)
 
-        icio = {
-            year: ICIOReader.agg_from_csv(
-                path=datapaths.icio_paths[year],
-                pivot_path=datapaths.icio_pivot_paths[year],
-                considered_countries=country_list,
-                industries=industries,
-                year=year,
-                exchange_rates=exchange_rates,
-                imputed_rent_fraction=eurostat.get_imputed_rent_fraction(microdata_only, imputed_rent_year),
-                investment_fractions=get_investment_year(year),
-                proxy_country_dict=proxy_country_dict,
-                aggregation_type="Aggregate" if aggregate_industries else "All",
-            )
-            for year in all_years
-        }
+        if use_ons_io:
+            workbook = datapaths.ons_path / "ons_input_output_supply_use_tables.xlsx"
+            icio = {
+                year: ONSIOReader.from_supply_use(
+                    path=workbook,
+                    year=year,
+                    exchange_rates=exchange_rates,
+                    investment_fractions=_gbr_investment_fractions(eurostat, country_list[0], year),
+                    considered_countries=country_list,
+                )
+                for year in all_years
+            }
+        else:
+            icio = {
+                year: ICIOReader.agg_from_csv(
+                    path=datapaths.icio_paths[year],
+                    pivot_path=datapaths.icio_pivot_paths[year],
+                    considered_countries=country_list,
+                    industries=industries,
+                    year=year,
+                    exchange_rates=exchange_rates,
+                    imputed_rent_fraction=eurostat.get_imputed_rent_fraction(microdata_only, imputed_rent_year),
+                    investment_fractions=get_investment_year(year),
+                    proxy_country_dict=proxy_country_dict,
+                    aggregation_type="Aggregate" if aggregate_industries else "All",
+                )
+                for year in all_years
+            }
 
         total_output = {}
         for country in country_list:
@@ -432,6 +462,7 @@ class DataReaders:
             regions_dict=regions_dict,
             eurostat_reader=eurostat,
             ons_reader=ons_reader,
+            use_ons_industries=use_ons_io,
         )
 
         reconcile_value_added(
@@ -766,6 +797,26 @@ class DataReaders:
     def wiod_sea(self) -> StructuralDataReader:
         """Backward-compatible alias for the structural-data reader."""
         return self.structural_data
+
+
+def _gbr_investment_fractions(
+    eurostat: EuroStatReader,
+    country: Country | str,
+    year: int,
+) -> dict[Country | str, dict[str, float]]:
+    """Firm, household and government GFCF shares for the ONS reader.
+
+    Eurostat's investment file has no GBR row. Falling through to the reader proxy
+    would either recurse or use another country, so stop here instead.
+    """
+    code = country.value if isinstance(country, Country) else str(country)
+    investment = eurostat.data["investment_percentage_of_gdp"]
+    if investment.loc[investment["geo"] == code].empty:
+        raise ValueError(
+            "ONS supply and use tables need Eurostat investment shares for GBR "
+            "(firm, household and government), and tec00132 has no GBR row."
+        )
+    return {country: eurostat.get_investment_fractions_of_country(country, year)}
 
 
 def prune_icio_dict(icio_dict: dict[int, Any], prune_date: date):

@@ -41,11 +41,19 @@ from scipy.special import zetac
 
 from macro_data.configuration.countries import Country
 from macro_data.configuration.region import Region
+from macro_data.readers.io_tables.industries import ONS_INDUSTRIES
 from macro_data.readers.socioeconomic_data.structural_mappings import (
     ONS_CAPITAL_LABEL_GROUPS,
     ONS_DETAIL_CODE_MAP,
     select_latest_year,
 )
+
+
+def _ons_codes_for_wiod(wiod_codes: list[str]) -> list[str]:
+    """ONS industries whose published detail map falls in these WIOD codes."""
+    wanted = set(wiod_codes)
+    normalized = {" ".join(key.split()): value for key, value in ONS_DETAIL_CODE_MAP.items()}
+    return [code for code in ONS_INDUSTRIES if normalized.get(code) in wanted]
 
 
 class ONSReader:
@@ -161,6 +169,7 @@ class ONSReader:
         country: Country | Region,
         requested_year: int,
         output_country: str | None = None,
+        use_ons_industries: bool = False,
     ) -> tuple[list[dict[str, object]], dict[str, int]]:
         if isinstance(country, Region):
             country = country.parent_country
@@ -195,10 +204,15 @@ class ONSReader:
             raw_code = code_row.iloc[col_idx]
             if pd.isna(raw_code):
                 continue
-            raw_code_str = str(raw_code).strip()
-            if raw_code_str in {"", "Total\nintermediate\ndemand"}:
+            raw_code_str = " ".join(str(raw_code).split())
+            if raw_code_str == "" or raw_code_str.lower().startswith("total"):
                 continue
-            wiod_code = ONS_DETAIL_CODE_MAP.get(raw_code_str)
+            if use_ons_industries:
+                wiod_code = raw_code_str if raw_code_str in ONS_INDUSTRIES else None
+            else:
+                wiod_code = ONS_DETAIL_CODE_MAP.get(raw_code_str)
+                if wiod_code is None:
+                    wiod_code = ONS_DETAIL_CODE_MAP.get(str(raw_code).strip())
             if wiod_code is None:
                 continue
             for variable, row in (("COMP", comp_row), ("CAP", cap_row), ("VA", va_row)):
@@ -233,6 +247,8 @@ class ONSReader:
 
         va_by_code = {code: value for (code, variable), value in detail_values.items() if variable == "VA"}
         for labels_group, target_codes in ONS_CAPITAL_LABEL_GROUPS:
+            if use_ons_industries:
+                target_codes = _ons_codes_for_wiod(target_codes)
             total = sum(capital_totals.get(label, 0.0) for label in labels_group)
             if total <= 0:
                 continue

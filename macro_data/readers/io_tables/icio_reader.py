@@ -411,7 +411,7 @@ class ICIOReader:
         output_shares_dict = {}
         output_series = self.get_total_output_series(country_name)
 
-        industry_dict = update_dictionary(self.industries, ICIO_AGGREGATE)
+        industry_dict = self.get_updated_dictionary()
 
         for agg_sector in AGGREGATED_INDUSTRIES:
             sub_sectors = industry_dict[agg_sector]

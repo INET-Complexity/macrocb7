@@ -43,6 +43,7 @@ import yaml
 from macro_data import DataConfiguration
 from macro_data.configuration import CountryDataConfiguration
 from macro_data.configuration.countries import Country
+from macro_data.configuration.dataconfiguration import assert_ons_io_allowed
 
 COUNTRY_CONF_PATH = Path(__file__).parent / "default_country_conf.yaml"
 
@@ -78,7 +79,7 @@ def create_country_configurations(
     countries: list[str | Country],
     scale: dict[str | Country, int] | int,
     proxy_country_dict: Optional[dict[str | Country, Country | str]] = None,
-    use_compustat: bool = False,
+    use_compustat: bool = True,
 ) -> dict[Country, CountryDataConfiguration]:
     """
     Create a dictionary of country configurations with appropriate settings and relationships.
@@ -183,6 +184,7 @@ def default_data_configuration(
     scale: dict[str | Country, int] | int = 10_000,
     seed: Optional[int] = None,
     use_disagg_can_2014_reader: bool = False,
+    use_ons_io: bool = False,
     time_unit: int = 3,
 ) -> DataConfiguration:
     """
@@ -259,6 +261,25 @@ def default_data_configuration(
         if countries != ["CAN"]:
             raise ValueError("If using the disaggregated reader for Canada, only CAN can be in the list of countries.")
 
+    if use_ons_io:
+        # The ONS workbook replaces both the 18-sector and the detailed ICIO lists.
+        aggregate_industries = False
+        country_objects = [Country(country) if isinstance(country, str) else country for country in countries]
+        proxies = []
+        if proxy_country_dict:
+            proxies = [
+                proxy
+                for key, proxy in proxy_country_dict.items()
+                if (Country(key) if isinstance(key, str) else key) in country_objects and proxy is not None
+            ]
+        assert_ons_io_allowed(
+            countries=country_objects,
+            proxy_countries=proxies,
+            aggregate_industries=False,
+            can_disaggregation=use_disagg_can_2014_reader,
+            aggregation_structure=None,
+        )
+
     country_configurations = create_country_configurations(countries, scale, proxy_country_dict)
     return DataConfiguration(
         year=year,
@@ -267,4 +288,5 @@ def default_data_configuration(
         aggregate_industries=aggregate_industries,
         seed=seed,
         can_disaggregation=use_disagg_can_2014_reader,
+        use_ons_io=use_ons_io,
     )

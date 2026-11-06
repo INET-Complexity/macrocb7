@@ -58,6 +58,29 @@ from .countries import Country
 from .region import Region
 
 
+def assert_ons_io_allowed(
+    countries: list,
+    proxy_countries: list,
+    aggregate_industries: bool,
+    can_disaggregation: bool,
+    aggregation_structure,
+) -> None:
+    """Reject ONS supply-and-use runs that are not GBR alone, with no proxy country."""
+    codes = [country.value if isinstance(country, Country) else str(country) for country in countries]
+    if codes != ["GBR"]:
+        raise ValueError(
+            "use_ons_io is only valid when GBR is the only modelled country, " f"not {codes or 'an empty country list'}."
+        )
+    if proxy_countries:
+        raise ValueError("use_ons_io cannot be combined with a proxy country. Model GBR on its own.")
+    if aggregate_industries:
+        raise ValueError("use_ons_io uses the ONS industry list and cannot be combined with aggregate_industries.")
+    if can_disaggregation:
+        raise ValueError("use_ons_io cannot be combined with Canadian industry disaggregation.")
+    if aggregation_structure:
+        raise ValueError("use_ons_io cannot be combined with a regional aggregation structure.")
+
+
 class FirmsDataConfiguration(BaseModel):
     """
     Configuration settings for firm behavior and initial conditions.
@@ -201,6 +224,8 @@ class DataConfiguration(BaseModel):
         author (str): Author of the simulation configuration
         aggregate_industries (bool): Whether to aggregate industries
         can_disaggregation (bool): Whether to enable Canadian industry disaggregation
+        use_ons_io (bool): Read ONS supply and use tables instead of OECD ICIO.
+            Only valid for a GBR-only model with no proxy country.
         seed (int, optional): Random seed for reproducibility
         aggregation_structure (dict[Country, list[Country | Region]], optional):
             Maps parent entities to their components (regions/countries)
@@ -230,6 +255,7 @@ class DataConfiguration(BaseModel):
     author: str = "INET"
     aggregate_industries: bool = False
     can_disaggregation: bool = False
+    use_ons_io: bool = False
     seed: Optional[int] = None
     aggregation_structure: Optional[dict[Country, list[Country | Region]]] = None
 
@@ -252,6 +278,19 @@ class DataConfiguration(BaseModel):
         for country, country_config in self.country_configs.items():
             if country_config.eu_proxy_country is None and not country.has_microdata:
                 raise ValueError(f"{country} has no household microdata: please set a proxy country with microdata.")
+
+        if self.use_ons_io:
+            assert_ons_io_allowed(
+                countries=list(self.country_configs),
+                proxy_countries=[
+                    config.eu_proxy_country
+                    for config in self.country_configs.values()
+                    if config.eu_proxy_country is not None
+                ],
+                aggregate_industries=self.aggregate_industries,
+                can_disaggregation=self.can_disaggregation,
+                aggregation_structure=self.aggregation_structure,
+            )
 
         # Validate aggregation structure if present
         if self.aggregation_structure:

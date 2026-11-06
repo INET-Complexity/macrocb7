@@ -769,6 +769,9 @@ def test_firms_energy_transition_hook(datawrapper, tmp_path):
     hook = create_firms_energy_transition_hook(
         country_code="FRA",
         csv_path=schedule_path,
+        electricity_sector_code="D",
+        oil_sector_codes=("C19",),
+        gas_sector_code="B05",
     )
     simulation.prehooks.append(hook)
 

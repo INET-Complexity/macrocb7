@@ -56,6 +56,7 @@ class StructuralDataReader:
         regions_dict: Optional[dict[Country, list[Region]]] = None,
         eurostat_reader: Optional[EuroStatReader] = None,
         ons_reader: Optional[ONSReader] = None,
+        use_ons_industries: bool = False,
     ) -> "StructuralDataReader":
         proxy_country_dict = proxy_country_dict or {}
         if eurostat_reader is None or ons_reader is None:
@@ -71,6 +72,7 @@ class StructuralDataReader:
                     country=source_country,
                     requested_year=year,
                     output_country=target_country,
+                    use_ons_industries=use_ons_industries,
                 )
             else:
                 country_rows, years_used = eurostat_reader.get_structural_country_rows(
@@ -94,6 +96,7 @@ class StructuralDataReader:
             value_added_dict=value_added_dict,
             year=year,
             regions_dict=regions_dict,
+            use_ons_industries=use_ons_industries,
         )
 
         for country, year_map in source_years.items():
@@ -145,12 +148,16 @@ class StructuralDataReader:
         value_added_dict: dict[str | Country | Region, pd.Series],
         year: int,
         regions_dict: Optional[dict[Country, list[Region]]] = None,
+        use_ons_industries: bool = False,
     ) -> pd.DataFrame:
-        aggregation = WIOD_AGGREGATE if aggregation_type == "Aggregate" else WIOD_ALL
-        agg_dict_full = {}
-        for key, values in aggregation.items():
-            for value in values:
-                agg_dict_full[value] = key
+        if use_ons_industries:
+            agg_dict_full = {code: code for code in industries}
+        else:
+            aggregation = WIOD_AGGREGATE if aggregation_type == "Aggregate" else WIOD_ALL
+            agg_dict_full = {}
+            for key, values in aggregation.items():
+                for value in values:
+                    agg_dict_full[value] = key
 
         value_added_by_label = {_country_label(key): value for key, value in value_added_dict.items()}
 
