@@ -88,7 +88,7 @@ def create_firm_capex_shock_hook(
         country = simulation.countries[country_code]
         firms = country.firms
         industries = list(firms.industries)
-        excluded_capital_good_sectors = {"B05", "C19"}
+        excluded_capital_good_sectors = {"B05", "C19", "B06 & B07", "D352_3"}
         excluded_capital_good_indices = [
             industries.index(code) for code in excluded_capital_good_sectors if code in industries
         ]

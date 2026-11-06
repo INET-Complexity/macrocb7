@@ -19,9 +19,9 @@ from macromodel.simulation import Simulation
 def create_firms_energy_transition_hook(
     country_code: str,
     csv_path: Union[str, Path],
-    electricity_sector_code: str = "D",
+    electricity_sector_code: str = "D351",
     oil_sector_codes: tuple[str, ...] = ("C19",),
-    gas_sector_code: str = "B05",
+    gas_sector_code: str = "D352_3",
 ) -> Callable[[Simulation, int, int, int], None]:
     """Create the firms energy transition pre-hook.
 
@@ -31,9 +31,9 @@ def create_firms_energy_transition_hook(
             ["industry_code", "year", "electricity_multiplier", "oil_multiplier", "gas_multiplier"]
             Every industry_code in the file is treated as a buyer; missing model industries
             keep a multiplier of 1.0.
-        electricity_sector_code: Industry codes representing electricity inputs. Defaults to "D".
-        oil_sector_codes: Industry codes representing oil-related inputs. Defaults to ("C19",).
-        gas_sector_code: Industry codes representing gas inputs. Defaults to "B05".
+        electricity_sector_code: Industry code for electricity inputs. Defaults to "D351".
+        oil_sector_codes: Industry codes for oil inputs. Defaults to ("C19",).
+        gas_sector_code: Industry code for gas inputs. Defaults to "D352_3".
     """
     # Read in the csv file.
     path = Path(csv_path)
