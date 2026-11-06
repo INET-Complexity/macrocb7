@@ -676,15 +676,11 @@ SCENARIO_COLOURS = {
 
 def relative_str(var_name):
     agg_func = inspect.getsource(COL_RELATIVE_FUNCTION_MAPPING[var_name])
-    rel_str = (
-        if agg_func.startswith("absolute"):
-            if VAR_PREFIX[var_name] is None and VAR_SUFFIX[var_name] is None:
-                f"difference from Baseline"
-            else:
-                f"difference from Baseline ({VAR_PREFIX[var_name]}{VAR_SUFFIX[var_name]})"
-        else "% change from Baseline"
-    )
-    return rel_str
+    if agg_func.startswith("absolute"):
+        if VAR_PREFIX[var_name] is None and VAR_SUFFIX[var_name] is None:
+            return "difference from Baseline"
+        return f"difference from Baseline ({VAR_PREFIX[var_name]}{VAR_SUFFIX[var_name]})"
+    return "% change from Baseline"
 
 
 def resolve_results_dirs(results_folder: str | Path):
@@ -746,6 +742,7 @@ def read_all_experiments(results_folder: Path, max_workers: int | None = None):
             scenarios[folder][run_id] = future.result()
 
     return {k: v for k, v in scenarios.items() if v}
+
 
 def absolute_runs_by_sceanrio(scenarios: dict[str, dict[int, pd.DataFrame]]):
     """
