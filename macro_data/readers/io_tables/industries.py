@@ -151,9 +151,9 @@ ALL_INDUSTRIES = [
     "R_S",
 ]
 
-# UK supply-and-use industries, in the order of the ONS intermediate-consumption sheet.
+# UK supply-and-use codes, in the order of the ONS intermediate-consumption sheet.
 # Product rows use three different labels for the same industries; see ONS_PRODUCT_ALIASES.
-ONS_INDUSTRIES = [
+ONS_SUPPLY_USE_CODES = [
     "A01",
     "A02",
     "A03",
@@ -259,6 +259,13 @@ ONS_INDUSTRIES = [
     "S96",
     "T97",
 ]
+
+# Owner-occupied housing (L68A) is folded into other real estate, as the OECD table has
+# one L industry. Its imputed rent is paid in the housing market, not bought from firms.
+ONS_MERGED_CODES = {"L68A": "L68BXL683"}
+
+# Modelled ONS industries (103).
+ONS_INDUSTRIES = [code for code in ONS_SUPPLY_USE_CODES if code not in ONS_MERGED_CODES]
 
 # Product-axis labels that differ from the industry-axis codes above.
 ONS_PRODUCT_ALIASES = {

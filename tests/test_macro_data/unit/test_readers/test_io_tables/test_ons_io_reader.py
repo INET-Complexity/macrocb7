@@ -53,7 +53,9 @@ def test_ons_supply_use_reader_matches_supply_imports():
         considered_countries=[Country("GBR")],
     )
 
-    assert len(reader.industries) == 104
+    assert len(reader.industries) == 103
+    assert "L68A" not in reader.industries
+    assert reader.imputed_rents[Country("GBR")] > 0
     assert reader.considered_countries == [Country("GBR")]
     assert "ROW" in set(reader.iot.index.get_level_values(0))
     assert reader.get_value_added("GBR").min() >= 0

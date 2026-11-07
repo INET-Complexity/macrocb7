@@ -13,6 +13,10 @@ Britain is split between domestic supply and imports using
 
 from the supply sheet. Exports stay on the GBR rows. The split is then scaled so the
 GBR and rest-of-world rows add up to domestic output and imports at basic prices.
+
+Imputed rent is handled as in the OECD reader: it is taken out of household demand and
+real-estate output and passed to the housing market, and owner-occupied housing (L68A)
+is folded into other real estate.
 """
 
 from __future__ import annotations
@@ -29,7 +33,9 @@ from macro_data.readers.io_tables.icio_reader import ICIOReader, normalise_iot
 from macro_data.readers.io_tables.industries import (
     ONS_AGGREGATE,
     ONS_INDUSTRIES,
+    ONS_MERGED_CODES,
     ONS_PRODUCT_ALIASES,
+    ONS_SUPPLY_USE_CODES,
 )
 from macro_data.readers.socioeconomic_data.structural_mappings import select_latest_year
 
@@ -142,13 +148,22 @@ class ONSIOReader(ICIOReader):
                 stacklevel=2,
             )
 
-        industries = list(ONS_INDUSTRIES)
-        supply = _read_supply(pd.read_excel(workbook, sheet_name=supply_sheet, header=None), industries)
-        use = _read_use(pd.read_excel(workbook, sheet_name=use_sheet, header=None), industries)
-        final_demand = _read_final_demand(pd.read_excel(workbook, sheet_name=final_sheet, header=None), industries)
-        imputed_rent_gbp = _read_imputed_rent(pd.read_excel(workbook, sheet_name=hhfce_sheet, header=None), industries)
-        rent_taken = np.minimum(imputed_rent_gbp, final_demand["households"])
+        codes, industries = list(ONS_SUPPLY_USE_CODES), list(ONS_INDUSTRIES)
+        fold = _fold_matrix(codes, industries)
+        supply = _read_supply(pd.read_excel(workbook, sheet_name=supply_sheet, header=None), codes)
+        use = _read_use(pd.read_excel(workbook, sheet_name=use_sheet, header=None), codes)
+        final_demand = _read_final_demand(pd.read_excel(workbook, sheet_name=final_sheet, header=None), codes)
+        imputed_rent_gbp = _read_imputed_rent(pd.read_excel(workbook, sheet_name=hhfce_sheet, header=None), codes)
+        supply = {name: fold @ values for name, values in supply.items()}
+        use = {"intermediate": fold @ use["intermediate"] @ fold.T, "taxes": fold @ use["taxes"]}
+        final_demand = {name: fold @ values for name, values in final_demand.items()}
+
+        # As in the OECD reader, imputed rent leaves household demand and real-estate
+        # output and is passed to the housing market. Removing it from output too stops
+        # _split_use from scaling the remaining sales back up to the published output.
+        rent_taken = np.minimum(fold @ imputed_rent_gbp, final_demand["households"])
         final_demand["households"] = final_demand["households"] - rent_taken
+        supply["domestic"] = np.maximum(supply["domestic"] - rent_taken, 0.0)
 
         domestic, imported, exports = _split_use(supply, use, final_demand)
         # A product's basic-price supply can fall short of the same-named industry's
@@ -194,6 +209,14 @@ def _require_gbr(considered_countries: list[str | Country]) -> str | Country:
             "ONS supply and use tables can only be read when GBR is the only modelled country, " f"not {codes}."
         )
     return considered_countries[0]
+
+
+def _fold_matrix(codes: list[str], industries: list[str]) -> np.ndarray:
+    """0/1 matrix summing supply-and-use codes into modelled industries (see ONS_MERGED_CODES)."""
+    fold = np.zeros((len(industries), len(codes)))
+    for column, code in enumerate(codes):
+        fold[industries.index(ONS_MERGED_CODES.get(code, code)), column] = 1.0
+    return fold
 
 
 def _product_rows(frame: pd.DataFrame, industries: list[str]) -> dict[str, int]:
