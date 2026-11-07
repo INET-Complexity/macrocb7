@@ -305,6 +305,7 @@ class SyntheticCountry:
             rental_income_taxes=tax_data.income_tax,
             social_housing_rent=population.social_housing_rent,
             total_imputed_rent=total_imputed_rent,
+            total_paid_rent=readers.icio[year].paid_rents.get(country),
         )
 
         housing_market = DefaultSyntheticHousingMarket(country, housing_data)
@@ -518,6 +519,7 @@ class SyntheticCountry:
             rental_income_taxes=tax_data.income_tax,
             social_housing_rent=population.social_housing_rent,
             total_imputed_rent=total_imputed_rent,
+            total_paid_rent=readers.icio[year].paid_rents.get(country),
         )
 
         housing_market = DefaultSyntheticHousingMarket(country, housing_data)
@@ -708,6 +710,7 @@ class SyntheticCountry:
             rental_income_taxes=tax_data.income_tax,
             social_housing_rent=population.social_housing_rent,
             total_imputed_rent=total_imputed_rent,
+            total_paid_rent=readers.icio[year].paid_rents.get(country),
         )
 
         housing_market = DefaultSyntheticHousingMarket(country, housing_data)

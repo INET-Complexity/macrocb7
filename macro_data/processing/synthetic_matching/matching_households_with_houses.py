@@ -145,6 +145,7 @@ def set_housing_df(
     rental_income_taxes: float,
     social_housing_rent: float,
     total_imputed_rent: float,
+    total_paid_rent: float | None = None,
 ) -> pd.DataFrame:
     """Create and harmonize the housing market dataset.
 
@@ -176,11 +177,16 @@ def set_housing_df(
         rental_income_taxes (float): Tax rate on rental income
         social_housing_rent (float): Standardized social housing rent
         total_imputed_rent (float): Total imputed rent for owned properties
+        total_paid_rent (float, optional): Total rent paid by tenants, private and social.
+            Private renters' rents are scaled to meet it. Survey rents are kept if None.
 
     Returns:
         pd.DataFrame: Harmonized housing market data with consistent
             ownership and rental relationships
     """
+    if total_paid_rent is not None:
+        scale_private_rents(synthetic_population.household_data, total_paid_rent)
+
     owners_df = create_owners_df(synthetic_population)
 
     synthetic_population.household_data.loc[
@@ -296,6 +302,21 @@ def set_housing_df(
     )
 
     return housing_df
+
+
+def scale_private_rents(household_data: pd.DataFrame, total_paid_rent: float) -> None:
+    """Scale private renters' rent so that, with social rent, it sums to ``total_paid_rent``.
+
+    Social rent follows the government rule and is left unchanged.
+    """
+    t = _tenure_series(household_data)
+    if t is None:
+        return
+    private = t.eq(3).fillna(False).to_numpy(dtype=bool)
+    private_rent = household_data.loc[private, "Rent Paid"].sum()
+    other_rent = household_data.loc[~private, "Rent Paid"].sum()
+    if private_rent > 0:
+        household_data.loc[private, "Rent Paid"] *= max(total_paid_rent - other_rent, 0.0) / private_rent
 
 
 def create_owners_df(synthetic_population: SyntheticPopulation) -> pd.DataFrame:
@@ -470,12 +491,14 @@ def housing_info_from_population(rental_income_taxes: float, synthetic_populatio
     if num_renters > num_other_properties_owned and not has_landlord_codes:
         set_social_housing_renters(num_other_properties_owned, num_renters, synthetic_population)
 
-    # Rescale total rent received to match rent paid minus taxes.
+    # Rescale total rent received to match private rent paid minus taxes; social rent goes to government.
     ind_curr_btl = np.flatnonzero(household_data["Rental Income from Real Estate"] > 0.0)
+    t = _tenure_series(household_data)
+    private_rent = household_data["Rent Paid"] if t is None else household_data.loc[t.eq(3).fillna(False), "Rent Paid"]
     if len(ind_curr_btl) > 0:
         rent_income_sum = household_data.loc[ind_curr_btl, "Rental Income from Real Estate"].sum()
         if rent_income_sum > 0:
-            rescale_variable = (1 - rental_income_taxes) * household_data["Rent Paid"].sum() / rent_income_sum
+            rescale_variable = (1 - rental_income_taxes) * private_rent.sum() / rent_income_sum
             household_data.loc[ind_curr_btl, "Rental Income from Real Estate"] *= rescale_variable
     num_additional_properties = btl_counts.astype(int)
     landlord_ids = np.flatnonzero(num_additional_properties > 0)

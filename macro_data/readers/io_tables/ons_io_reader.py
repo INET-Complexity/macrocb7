@@ -14,9 +14,9 @@ Britain is split between domestic supply and imports using
 from the supply sheet. Exports stay on the GBR rows. The split is then scaled so the
 GBR and rest-of-world rows add up to domestic output and imports at basic prices.
 
-Imputed rent is handled as in the OECD reader: it is taken out of household demand and
-real-estate output and passed to the housing market, and owner-occupied housing (L68A)
-is folded into other real estate.
+Rent is handled as in the OECD reader: actual and imputed rent are taken out of
+household purchases (see remove_housing_services) and paid in the housing market, and
+owner-occupied housing (L68A) is folded into other real estate.
 """
 
 from __future__ import annotations
@@ -29,7 +29,7 @@ import pandas as pd
 
 from macro_data.configuration.countries import Country
 from macro_data.readers.economic_data.exchange_rates import ExchangeRatesReader
-from macro_data.readers.io_tables.icio_reader import ICIOReader, normalise_iot
+from macro_data.readers.io_tables.icio_reader import ICIOReader, normalise_iot, remove_housing_services
 from macro_data.readers.io_tables.industries import (
     ONS_AGGREGATE,
     ONS_INDUSTRIES,
@@ -55,6 +55,7 @@ VALUABLES = "Valuables"
 INVENTORIES = "Changes in inventories"
 EXPORTS = "Total exports of goods and services"
 IMPUTED_RENT = "Imputed rentals for households"
+ACTUAL_RENT = "Actual rentals for households"
 TAXES_ON_PRODUCTION = "Taxes less subsidies on production"
 
 
@@ -153,17 +154,12 @@ class ONSIOReader(ICIOReader):
         supply = _read_supply(pd.read_excel(workbook, sheet_name=supply_sheet, header=None), codes)
         use = _read_use(pd.read_excel(workbook, sheet_name=use_sheet, header=None), codes)
         final_demand = _read_final_demand(pd.read_excel(workbook, sheet_name=final_sheet, header=None), codes)
-        imputed_rent_gbp = _read_imputed_rent(pd.read_excel(workbook, sheet_name=hhfce_sheet, header=None), codes)
+        hhfce = pd.read_excel(workbook, sheet_name=hhfce_sheet, header=None)
+        imputed_rent = fold @ _read_hhfce_column(hhfce, codes, IMPUTED_RENT)
+        actual_rent = fold @ _read_hhfce_column(hhfce, codes, ACTUAL_RENT)
         supply = {name: fold @ values for name, values in supply.items()}
         use = {"intermediate": fold @ use["intermediate"] @ fold.T, "taxes": fold @ use["taxes"]}
         final_demand = {name: fold @ values for name, values in final_demand.items()}
-
-        # As in the OECD reader, imputed rent leaves household demand and real-estate
-        # output and is passed to the housing market. Removing it from output too stops
-        # _split_use from scaling the remaining sales back up to the published output.
-        rent_taken = np.minimum(fold @ imputed_rent_gbp, final_demand["households"])
-        final_demand["households"] = final_demand["households"] - rent_taken
-        supply["domestic"] = np.maximum(supply["domestic"] - rent_taken, 0.0)
 
         domestic, imported, exports = _split_use(supply, use, final_demand)
         # A product's basic-price supply can fall short of the same-named industry's
@@ -183,6 +179,13 @@ class ONSIOReader(ICIOReader):
             exports=exports * scale,
             taxes=use["taxes"] * scale,
         )
+        # As in the OECD reader, actual and imputed rent are paid in the housing market.
+        imputed_removed = paid_removed = 0.0
+        for position in np.flatnonzero(imputed_rent + actual_rent):
+            rent = imputed_rent[position] + actual_rent[position]
+            removed = remove_housing_services(iot, country, industries[position], rent * scale)
+            imputed_removed += removed * imputed_rent[position] / rent
+            paid_removed += removed * actual_rent[position] / rent
         iot = normalise_iot(
             iot,
             industries=industries,
@@ -191,14 +194,14 @@ class ONSIOReader(ICIOReader):
         )
         iot = _align_industries(iot, [country], industries)
 
-        imputed_rents = {country: float(rent_taken.sum()) * scale / yearly_factor * fx}
         return cls(
             iot=iot,
             considered_countries=[country],
             industries=industries,
-            imputed_rents=imputed_rents,
+            imputed_rents={country: float(imputed_removed) / yearly_factor * fx},
             year=year,
             yearly_factor=yearly_factor,
+            paid_rents={country: float(paid_removed) / yearly_factor * fx},
         )
 
 
@@ -305,11 +308,11 @@ def _read_final_demand(frame: pd.DataFrame, industries: list[str]) -> dict[str, 
     return demand
 
 
-def _read_imputed_rent(frame: pd.DataFrame, industries: list[str]) -> np.ndarray:
-    """Imputed rent by industry. The household sheet merges a few products, so missing rows stay zero."""
-    header_row = _find_header_row(frame, IMPUTED_RENT)
+def _read_hhfce_column(frame: pd.DataFrame, industries: list[str], label: str) -> np.ndarray:
+    """One household-spending column by product. The sheet merges a few products, so missing rows stay zero."""
+    header_row = _find_header_row(frame, label)
     columns = _header_columns(frame.loc[header_row])
-    column = columns[IMPUTED_RENT]
+    column = columns[label]
     rent = np.zeros(len(industries))
     position = {code: index for index, code in enumerate(industries)}
     for index, code in frame.iloc[:, 0].items():
