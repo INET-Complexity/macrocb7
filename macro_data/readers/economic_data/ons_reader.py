@@ -41,7 +41,7 @@ from scipy.special import zetac
 
 from macro_data.configuration.countries import Country
 from macro_data.configuration.region import Region
-from macro_data.readers.io_tables.industries import ONS_INDUSTRIES
+from macro_data.readers.io_tables.industries import ONS_INDUSTRIES, ONS_MERGED_CODES
 from macro_data.readers.socioeconomic_data.structural_mappings import (
     ONS_CAPITAL_LABEL_GROUPS,
     ONS_DETAIL_CODE_MAP,
@@ -208,7 +208,8 @@ class ONSReader:
             if raw_code_str == "" or raw_code_str.lower().startswith("total"):
                 continue
             if use_ons_industries:
-                wiod_code = raw_code_str if raw_code_str in ONS_INDUSTRIES else None
+                merged_code = ONS_MERGED_CODES.get(raw_code_str, raw_code_str)
+                wiod_code = merged_code if merged_code in ONS_INDUSTRIES else None
             else:
                 wiod_code = ONS_DETAIL_CODE_MAP.get(raw_code_str)
                 if wiod_code is None:
