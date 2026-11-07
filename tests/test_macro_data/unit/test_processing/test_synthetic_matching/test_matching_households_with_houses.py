@@ -15,6 +15,7 @@ from macro_data.processing.synthetic_matching.matching_households_with_houses im
     _btl_allocation,
     housing_info_from_population,
     match_renters_to_properties,
+    scale_private_rents,
     set_housing_df,
 )
 
@@ -156,6 +157,19 @@ def test_tenure_float_three_counts_as_private_renter():
     pop = SimpleNamespace(household_data=df.copy(), social_housing_rent=1.0)
     housing_info_from_population(0.0, pop)
     assert (pop.household_data["Tenure"] == -1).sum() == 2
+
+
+def test_scale_private_rents_meets_total_and_keeps_social_rent():
+    households = pd.DataFrame(
+        {"Tenure": [3, 3, -1, 1], "Rent Paid": [10.0, 30.0, 5.0, 0.0], "Rental Income from Real Estate": [0, 0, 0, 32.0]}
+    )
+    housing = pd.DataFrame({"Is Owner-Occupied": [True, False, False], "Rent": [7.0, 10.0, 30.0]})
+
+    scale_private_rents(households, housing, total_paid_rent=85.0)
+
+    assert households["Rent Paid"].tolist() == pytest.approx([20.0, 60.0, 5.0, 0.0])
+    assert households["Rental Income from Real Estate"].iloc[3] == pytest.approx(64.0)
+    assert housing["Rent"].tolist() == pytest.approx([7.0, 20.0, 60.0])
 
 
 def test_set_housing_df_with_was_synthetic_population_pipeline():
