@@ -143,7 +143,8 @@ def add_number_employees_compustat(
             )
 
         compustat_subset = compustat_data.iloc[current_firm_ind : current_firm_ind + n_firms_per_industry[industry]]
-        sizes = compustat_subset["Number of Employees"].values
+        # Compustat has a few negative headcounts; a negative share would leave a firm with no employees.
+        sizes = np.clip(compustat_subset["Number of Employees"].fillna(0.0).values, 0.0, None)
 
         sizes_norm = np.ones_like(sizes) if sizes.sum() == 0 else sizes / sizes.sum()
 
