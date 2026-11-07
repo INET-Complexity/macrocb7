@@ -428,11 +428,10 @@ class DataReaders:
             icio[simulation_year].considered_countries = countries_and_regions
 
             for large_country, regions in regions_dict.items():
-                for region in regions:
-                    icio[simulation_year].imputed_rents[region] = (
-                        icio[simulation_year].imputed_rents[large_country] * renorm_output[region]
-                    )
-                del icio[simulation_year].imputed_rents[large_country]
+                for rents in (icio[simulation_year].imputed_rents, icio[simulation_year].paid_rents):
+                    for region in regions:
+                        rents[region] = rents[large_country] * renorm_output[region]
+                    del rents[large_country]
 
             # country_names = all_countries
         else:
@@ -795,13 +794,16 @@ class DataReaders:
             sub_industries = [s_ind for s_ind in sub_industries if s_ind in consumption_shares.index]
 
             shares = consumption_shares.loc[sub_industries]
-            shares /= shares.sum()
+            # Sections households no longer buy from firms (rent in L) get zero weight.
+            shares = shares.div(shares.sum()).fillna(0.0)
             agg_weights = weights_by_income.loc[aggregate_industry]
             sub_weights = pd.DataFrame(
                 np.outer(shares.values, agg_weights.values), index=sub_industries, columns=weights_by_income.columns
             )
             weights_by_income_all.loc[sub_industries] = sub_weights
 
+        weights_by_income_all = weights_by_income_all.astype(float)
+        weights_by_income_all /= weights_by_income_all.sum(axis=0)
         weights_by_income_all.index = range(weights_by_income_all.shape[0])
         weights_by_income = weights_by_income_all
         return weights_by_income
