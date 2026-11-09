@@ -154,12 +154,15 @@ class TestCentralGovernment:
         assert all(price > 0 for price in prices.values())
 
     def test__forecast_gilt_prices_returns_empty_without_gilts(self, test_central_government):
-        assert test_central_government.forecast_gilt_prices(
-            maturities={8: 10.0},
-            policy_rate=0.02,
-            year=2019,
-            quarter=1,
-        ) == {}
+        assert (
+            test_central_government.forecast_gilt_prices(
+                maturities={8: 10.0},
+                policy_rate=0.02,
+                year=2019,
+                quarter=1,
+            )
+            == {}
+        )
 
     def test__issue_gilts(self, test_central_government):
         test_central_government.gilts_in_issue = pd.DataFrame(

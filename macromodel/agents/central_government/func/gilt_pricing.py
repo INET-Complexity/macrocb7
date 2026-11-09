@@ -205,7 +205,21 @@ def issue_gilts_to_stock(
         gilts_with_maturity, policy_rate, default_term_premium_per_year
     )
     risk_premium_pct = deficit_risk_premium_pct(deficit, debt, deficit_risk_premium_scale)
+    return issue_gilts_at_premia(
+        gilts, issuance_mix, policy_rate, year, quarter, term_premium_per_year, risk_premium_pct
+    )
 
+
+def issue_gilts_at_premia(
+    gilts: pd.DataFrame,
+    issuance_mix: dict[int, float],
+    policy_rate: float,
+    year: int,
+    quarter: int,
+    term_premium_per_year: float,
+    risk_premium_pct: float,
+) -> tuple[pd.DataFrame, dict[int, float]]:
+    """Issue new gilts at given term and risk premia; return the updated stock and realised prices."""
     new_rows = []
     realised_prices = {}
     for quarters_til_maturity, cash_target in issuance_mix.items():
@@ -331,3 +345,44 @@ class ScalarPremia(GiltPricingModel):
             default_term_premium_per_year=self.default_term_premium_per_year,
             deficit_risk_premium_scale=self.deficit_risk_premium_scale,
         )
+
+
+class PolicyRatePlusRiskPremium(GiltPricingModel):
+    """Gilt pricing with a flat yield curve at the policy rate.
+
+    New gilts carry a coupon at the policy rate (rounded to the nearest 0.25%) at every
+    maturity, and realised auction yields add the deficit-based risk premium on top.
+
+    Args:
+        deficit_risk_premium_scale: Percentage points of risk premium per unit of the
+            quarterly deficit-to-debt ratio.
+    """
+
+    def __init__(self, deficit_risk_premium_scale: float) -> None:
+        self.deficit_risk_premium_scale = deficit_risk_premium_scale
+
+    def deficit_risk_premium_pct(self, deficit: float, debt: float) -> float:
+        return deficit_risk_premium_pct(deficit, debt, self.deficit_risk_premium_scale)
+
+    def forecast_prices_by_maturity(
+        self,
+        maturities: dict[int, float],
+        gilts: pd.DataFrame,
+        policy_rate: float,
+        year: int,
+        quarter: int,
+    ) -> dict[int, float]:
+        return {maturity: gilt_price_at_maturity(maturity, policy_rate, 0.0)[2] for maturity in maturities}
+
+    def issue_gilts_to_stock(
+        self,
+        gilts: pd.DataFrame,
+        issuance_mix: dict[int, float],
+        policy_rate: float,
+        year: int,
+        quarter: int,
+        deficit: float,
+        debt: float,
+    ) -> tuple[pd.DataFrame, dict[int, float]]:
+        risk_premium_pct = self.deficit_risk_premium_pct(deficit, debt)
+        return issue_gilts_at_premia(gilts, issuance_mix, policy_rate, year, quarter, 0.0, risk_premium_pct)

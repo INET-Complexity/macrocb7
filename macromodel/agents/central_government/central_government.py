@@ -114,9 +114,7 @@ class CentralGovernment(Agent):
         self.functions = functions
         self.gilts_in_issue = gilts_in_issue.copy() if gilts_in_issue is not None else None
         self.initial_gilts_in_issue = self.gilts_in_issue.copy() if self.gilts_in_issue is not None else None
-        self.target_maturity_weights = (
-            dict(target_maturity_weights) if target_maturity_weights is not None else None
-        )
+        self.target_maturity_weights = dict(target_maturity_weights) if target_maturity_weights is not None else None
         self.initial_target_maturity_weights = (
             dict(self.target_maturity_weights) if self.target_maturity_weights is not None else None
         )
@@ -441,7 +439,7 @@ class CentralGovernment(Agent):
         current_ind_activity: np.ndarray,
         current_household_social_transfers: np.ndarray,
         current_government_nominal_amount_spent: np.ndarray,
-        government_interest_rates: float, 
+        government_interest_rates: float,
     ) -> np.ndarray:
         """Calculate the government deficit.
 
@@ -452,7 +450,7 @@ class CentralGovernment(Agent):
         - Government spending
         - Interest payments: policy rate on debt for non-GBR countries; gilt
           coupons and redemptions for GBR (recorded before ``compute_deficit``).
-        
+
         And:
         - Total revenue
 
@@ -475,10 +473,9 @@ class CentralGovernment(Agent):
             interest_payments = government_interest_rates * self._current_debt()
         else:
             interest_payments = (
-                self.ts.current("total_gilts_redemptions")[0]
-                + self.ts.current("total_gilts_coupons_paid")[0]
+                self.ts.current("total_gilts_redemptions")[0] + self.ts.current("total_gilts_coupons_paid")[0]
             )
-            
+
         return np.array(
             [
                 all_benefits
@@ -602,17 +599,11 @@ class CentralGovernment(Agent):
         Returns:
             dict[int, float]: New issuance amount (£) by ``quarters_til_maturity``
         """
-        if (
-            self.gilts_in_issue is None
-            or self.target_maturity_weights is None
-            or deficit <= 0
-        ):
+        if self.gilts_in_issue is None or self.target_maturity_weights is None or deficit <= 0:
             return {}
 
         gilts = self.gilts_in_issue.copy()
-        gilts["quarters_til_maturity"] = (gilts["maturity_year"] - year) * 4 + (
-            gilts["maturity_quarter"] - quarter
-        )
+        gilts["quarters_til_maturity"] = (gilts["maturity_year"] - year) * 4 + (gilts["maturity_quarter"] - quarter)
         current_weights = compute_maturity_weights(gilts)
 
         issue_weights = {
@@ -625,9 +616,7 @@ class CentralGovernment(Agent):
             total_issue_weight = sum(issue_weights.values())
 
         return {
-            maturity: deficit * weight / total_issue_weight
-            for maturity, weight in issue_weights.items()
-            if weight > 0
+            maturity: deficit * weight / total_issue_weight for maturity, weight in issue_weights.items() if weight > 0
         }
 
     def forecast_gilt_prices(

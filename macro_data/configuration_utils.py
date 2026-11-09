@@ -184,7 +184,7 @@ def default_data_configuration(
     scale: dict[str | Country, int] | int = 10_000,
     seed: Optional[int] = None,
     use_disagg_can_2014_reader: bool = False,
-    use_ons_io: bool = False,
+    use_ons_io: bool = True,
     time_unit: int = 3,
 ) -> DataConfiguration:
     """

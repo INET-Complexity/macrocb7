@@ -372,7 +372,6 @@ REPORTING_VARIABLES = {
     "Government Consumption": lambda c: c.government_entities.total_consumption(),
     "Central Bank Policy Rate": lambda c: _r_aggregate(c, "central_bank", "policy_rate"),
     "Deficit Risk Premium (pp)": lambda c: c.central_government.ts.get_aggregate("deficit_risk_premium_pct"),
-
     # Household flows
     "Household Income_nominal": _r_hh_income,
     "Household Income_real": _r_hh_income_real,

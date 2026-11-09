@@ -224,7 +224,7 @@ class TargetCapitalInputs(BaseModel):
         "FinancialTargetCapitalInputsSetter",
         "CapacityExpansionTargetCapitalInputsSetter",
         "BundleWeightedTargetCapitalInputsSetter",
-    ] = "FinancialTargetCapitalInputsSetter"
+    ] = "CapacityExpansionTargetCapitalInputsSetter"
     path_name: str = "target_capital_inputs"
     parameters: dict[str, Any] = {"target_capital_inputs_fraction": 0.0, "credit_gap_fraction": 0.0}
 
