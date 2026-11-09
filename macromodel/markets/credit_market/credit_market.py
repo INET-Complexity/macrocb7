@@ -356,6 +356,43 @@ class CreditMarket:
             )
         )
 
+        # Append clearing diagnostics if available
+        diagnostics = getattr(self.functions["clearing"], "_last_diagnostics", None)
+        if diagnostics is not None:
+            type_map = {
+                "firms_short_term": "firms_short_term",
+                "firms_long_term": "firms_long_term",
+                "households_consumption": "households_consumption",
+                "mortgages": "mortgages",
+            }
+            for key, suffix in type_map.items():
+                info = diagnostics[key]
+                getattr(self.ts, f"total_demand_{suffix}").append([info["demand"]])
+                getattr(self.ts, f"total_effective_demand_{suffix}").append([info["effective_demand"]])
+                getattr(self.ts, f"total_available_supply_{suffix}").append([info["available_supply"]])
+                getattr(self.ts, f"unmet_demand_borrower_restrictions_{suffix}").append(
+                    [info["unmet_demand_borrower_restrictions"]]
+                )
+                getattr(self.ts, f"unmet_demand_lender_supply_{suffix}").append([info["unmet_demand_lender_supply"]])
+                getattr(self.ts, f"supply_constrained_{suffix}").append([info["supply_constrained"]])
+                for restriction_name, unmet_value in info["unmet_by_restriction"].items():
+                    getattr(self.ts, f"unmet_demand_{restriction_name}_{suffix}").append([unmet_value])
+
+            self.ts.npl_rate_firm_loans.append([diagnostics["npl_rate_firm_loans"]])
+            self.ts.npl_rate_households_consumption.append([diagnostics["npl_rate_households_consumption"]])
+            self.ts.npl_rate_mortgages.append([diagnostics["npl_rate_mortgages"]])
+            self.ts.effective_supply_fraction_firms.append([diagnostics["effective_supply_fraction_firms"]])
+            self.ts.effective_supply_fraction_households_consumption.append(
+                [diagnostics["effective_supply_fraction_households_consumption"]]
+            )
+            self.ts.effective_supply_fraction_mortgages.append([diagnostics["effective_supply_fraction_mortgages"]])
+            self.ts.total_max_capital_adequacy_headroom.append([diagnostics["total_max_capital_adequacy_headroom"]])
+        else:
+            # Keep diagnostic series aligned with the simulation length for clearers without diagnostics
+            for name in self.ts.get_keys():
+                if not name.startswith(("total_newly_loans_granted", "total_outstanding_loans_granted")):
+                    self.ts.historic(name).append([np.nan])
+
     def pay_firm_installments(self) -> np.ndarray:
         """Process firm loan payments for the current period.
 

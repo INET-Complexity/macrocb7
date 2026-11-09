@@ -64,6 +64,18 @@ from macromodel.timeseries import TimeSeries
 from macromodel.util.function_mapping import functions_from_model, update_functions
 
 
+def _bounded_rate_from_log(log_rate: float, lower: float, upper: float) -> float:
+    """Convert a log forecast to a rate and keep it inside [lower, upper].
+
+    A rebound off a near-zero production base can make the forecast large
+    enough for exp to overflow, so the input is clipped to the log of the
+    allowed range first.
+    """
+    lower = float(max(lower, -1.0 + 1e-12))
+    clipped = float(np.clip(log_rate, np.log1p(lower), np.log1p(upper)))
+    return float(np.exp(clipped) - 1.0)
+
+
 class Economy:
     """Manages and tracks aggregate economic metrics and market-level interactions.
 
@@ -379,20 +391,15 @@ class Economy:
             if len(historic_cpi_inflation[~np.isnan(historic_cpi_inflation)]) < 3:
                 self.ts.estimated_cpi_inflation.append([default_inflation])
             else:
-                estimated_cpi_inflation = (
-                    np.exp(
-                        self.functions["inflation"].forecast_inflation(
-                            historic_inflation=historic_cpi_inflation,
-                            exogenous_inflation=exogenous_cpi_inflation_during,
-                            current_time=len(self.ts.historic("cpi")),
-                            assume_zero_noise=assume_zero_noise,
-                        )[0]
-                    )
-                    - 1.0
-                )
-                estimated_cpi_inflation = np.maximum(
+                estimated_cpi_inflation = _bounded_rate_from_log(
+                    self.functions["inflation"].forecast_inflation(
+                        historic_inflation=historic_cpi_inflation,
+                        exogenous_inflation=exogenous_cpi_inflation_during,
+                        current_time=len(self.ts.historic("cpi")),
+                        assume_zero_noise=assume_zero_noise,
+                    )[0],
                     min_inflation,
-                    np.minimum(max_inflation, estimated_cpi_inflation),
+                    max_inflation,
                 )
                 assert not np.isnan(estimated_cpi_inflation)
                 self.ts.estimated_cpi_inflation.append([estimated_cpi_inflation])
@@ -410,20 +417,15 @@ class Economy:
             if len(historic_ppi_inflation[~np.isnan(historic_ppi_inflation)]) < 3:
                 self.ts.estimated_ppi_inflation.append([default_inflation])
             else:
-                estimated_ppi_inflation = (
-                    np.exp(
-                        self.functions["inflation"].forecast_inflation(
-                            historic_inflation=historic_ppi_inflation,
-                            exogenous_inflation=exogenous_ppi_inflation_during,
-                            current_time=len(self.ts.historic("ppi")),
-                            assume_zero_noise=assume_zero_noise,
-                        )[0]
-                    )
-                    - 1.0
-                )
-                estimated_ppi_inflation = np.maximum(
+                estimated_ppi_inflation = _bounded_rate_from_log(
+                    self.functions["inflation"].forecast_inflation(
+                        historic_inflation=historic_ppi_inflation,
+                        exogenous_inflation=exogenous_ppi_inflation_during,
+                        current_time=len(self.ts.historic("ppi")),
+                        assume_zero_noise=assume_zero_noise,
+                    )[0],
                     min_inflation,
-                    np.minimum(max_inflation, estimated_ppi_inflation),
+                    max_inflation,
                 )
                 assert not np.isnan(estimated_ppi_inflation)
                 self.ts.estimated_ppi_inflation.append([estimated_ppi_inflation])
@@ -441,18 +443,16 @@ class Economy:
                         np.array(self.ts.historic("total_growth")).flatten(),
                     )
                 )
-                estimated_growth = (
-                    np.exp(
-                        self.functions["growth"].forecast_growth(
-                            historic_growth=historic_growth,
-                            exogenous_growth=exogenous_growth_during,
-                            current_time=len(self.ts.historic("ppi")),
-                            assume_zero_noise=assume_zero_noise,
-                        )[0]
-                    )
-                    - 1.0
+                estimated_growth = _bounded_rate_from_log(
+                    self.functions["growth"].forecast_growth(
+                        historic_growth=historic_growth,
+                        exogenous_growth=exogenous_growth_during,
+                        current_time=len(self.ts.historic("ppi")),
+                        assume_zero_noise=assume_zero_noise,
+                    )[0],
+                    min_growth,
+                    max_growth,
                 )
-                estimated_growth = np.maximum(min_growth, np.minimum(max_growth, estimated_growth))
                 assert not np.isnan(estimated_growth)
                 self.ts.estimated_growth.append([estimated_growth])
 
@@ -469,16 +469,15 @@ class Economy:
             if len(historic_hpi_growth[~np.isnan(historic_hpi_growth)]) < 3:
                 self.ts.estimated_hpi_inflation.append([default_hpi_growth])
             else:
-                estimated_hpi_inflation = (
-                    np.exp(
-                        self.functions["house_price_index"].forecast_hpi_growth(
-                            historic_hpi=historic_hpi_growth,
-                            min_hpi_growth=min_growth,
-                            max_hpi_growth=max_growth,
-                            assume_zero_noise=assume_zero_noise,
-                        )[0]
-                    )
-                    - 1.0
+                estimated_hpi_inflation = _bounded_rate_from_log(
+                    self.functions["house_price_index"].forecast_hpi_growth(
+                        historic_hpi=historic_hpi_growth,
+                        min_hpi_growth=min_growth,
+                        max_hpi_growth=max_growth,
+                        assume_zero_noise=assume_zero_noise,
+                    )[0],
+                    min_growth,
+                    max_growth,
                 )
                 assert not np.isnan(estimated_hpi_inflation)
                 self.ts.estimated_hpi_inflation.append([estimated_hpi_inflation])
@@ -1299,55 +1298,6 @@ class Economy:
             group (h5py.Group): HDF5 group to save data into
         """
         self.ts.write_to_h5("economy", group)
-
-    def gini_coefficient(
-        self,
-        income_values: np.ndarray,
-        income_weights: Optional[np.ndarray] = None,
-        shift_nonpositive: Optional[Boolean] = False,
-    ) -> float:
-        """Get Gini coefficient time series.
-
-        Returns:
-            float: Gini coefficient value
-        """
-
-        x = np.asarray(income_values, dtype=float)
-        w = np.ones_like(x) if income_weights is None else np.asarray(income_weights, dtype=float)
-
-        # Drop NaNs and negative weights
-        mask = ~(np.isnan(x) | np.isnan(w) | (w < 0))
-        x = x[mask]
-        w = w[mask]
-
-        if x.size == 0 or np.all(w == 0):
-            return np.nan
-
-        if shift_nonpositive and np.min(x) < 0:
-            x = x - np.min(x)
-
-        total = np.sum(x * w)
-        if total == 0:
-            return 0.0
-
-        order = np.argsort(x)
-        x = x[order]
-        w = w[order]
-
-        cum_w = np.cumsum(w)
-        cum_w /= cum_w[-1]  # P: cumulative population share
-
-        cum_xw = np.cumsum(x * w)
-        cum_xw /= total  # L: cumulative income/wealth share
-
-        # Prepend origin for Lorenz curve
-        P = np.concatenate(([0.0], cum_w))
-        L = np.concatenate(([0.0], cum_xw))
-
-        # Area under Lorenz curve via trapezoidal rule
-        area = np.trapz(L, P)
-        g = 1.0 - 2.0 * area
-        return float(np.clip(g, 0.0, 1.0))
 
     def total_imports(self):
         """Get aggregate imports time series.

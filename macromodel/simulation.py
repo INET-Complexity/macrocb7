@@ -78,6 +78,10 @@ class Simulation:
         object and a simulation configuration. It sets up all countries, markets, and economic
         relationships based on the provided data and configuration.
 
+        The DataWrapper is deep-copied first, because agents share and modify its arrays in
+        place. This keeps the caller's data unchanged, so repeated runs (e.g. Monte Carlo
+        seeds) all start from the same initial state.
+
         Args:
             datawrapper (DataWrapper): Preprocessed economic data for all countries
             simulation_configuration (SimulationConfiguration): Configuration parameters for the simulation
@@ -88,7 +92,7 @@ class Simulation:
         Raises:
             ValueError: If a country in the simulation configuration is not found in the data
         """
-
+        datawrapper = deepcopy(datawrapper)
         data_configuration = datawrapper.configuration
         for country, country_sim_conf in simulation_configuration.country_configurations.items():
             if country not in data_configuration.country_configs:
@@ -475,6 +479,13 @@ class Simulation:
         """
         return self.countries[country].shallow_output()
 
+    def get_country_inequality_output(self, country: str):
+        """Get inequality measures for a specific country.
+        Returns:
+            pd.DataFrame: DataFrame containing inequality measures for the country
+        """
+        return self.countries[country].inequality_output()
+
     def get_country_gdp_debug_output(self, country: str):
         """Get detailed GDP breakdown for a specific country.
 
@@ -496,6 +507,22 @@ class Simulation:
             pd.DataFrame: DataFrame containing detailed GDP breakdown for the country
         """
         return self.countries[country].gdp_components_df
+
+    def get_country_debt_debug_output(self, country: str):
+        """Get detailed debt breakdown for a specific country."""
+        return self.countries[country].debt_debug_output()
+
+    def get_country_housing_debug_output(self, country: str):
+        """Get detailed housing-market breakdown for a specific country."""
+        return self.countries[country].housing_debug_output()
+
+    def get_country_production_debug_output(self, country: str):
+        """Get detailed production breakdown for a specific country."""
+        return self.countries[country].production_debug_output()
+
+    def get_country_labour_debug_output(self, country: str):
+        """Get detailed labour market breakdown for a specific country."""
+        return self.countries[country].labour_debug_output()
 
 
 def check_compatibility(

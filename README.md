@@ -367,12 +367,14 @@ model.save(save_dir=Path("./output/"), file_name="multi_country_simulation.h5")
 pip install streamlit
 ```
 2. Create a new file or change the last lines of the python script you use to run simulations. You can use the `run_parallel_simulations` function from the `macromodel.mc_runs` module to run multiple simulations in parallel and save the results to a specified directory.
+
 ```python
-from macromodel.mc_runs import run_parallel_simulations
+from dev.basic_run.mc_runs import run_parallel_simulations
+
 # Repeat the code to run a single simulation as above to load data and create configuration
 n_runs = 100  # Number of parallel runs. If you are running on a laptop, you might want to set this to a lower number like 10 or 20.
-local_save_path = Path("./output/") # !!!!!!
-run_parallel_simulations(data, configuration, local_save_path, target_country = "GBR", n_runs=n_runs)
+local_save_path = Path("./output/")  # !!!!!!
+run_parallel_simulations(data, configuration, local_save_path, target_country="GBR", n_runs=n_runs)
 
 
 ```

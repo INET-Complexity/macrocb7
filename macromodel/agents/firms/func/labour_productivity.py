@@ -63,6 +63,7 @@ class LabourProductivitySetter(ABC):
         current_limiting_capital_inputs: np.ndarray,
         labour_inputs_from_employees: np.ndarray,
         industry_labour_productivity_by_firm: np.ndarray,
+        previous_labour_productivity_factor: np.ndarray | None = None,
     ) -> np.ndarray:
         """Calculate labor productivity adjustment factors for each firm.
 
@@ -81,6 +82,8 @@ class LabourProductivitySetter(ABC):
             labour_inputs_from_employees (np.ndarray): Current labor input levels
             industry_labour_productivity_by_firm (np.ndarray): Industry standard
                 productivity levels by firm
+                previous_labour_productivity_factor (np.ndarray | None): Previous
+                    period's productivity factor, when available
 
         Returns:
             np.ndarray: Labor productivity adjustment factors by firm
@@ -110,6 +113,7 @@ class WorkEffortLabourProductivitySetter(LabourProductivitySetter):
         current_limiting_capital_inputs: np.ndarray,
         labour_inputs_from_employees: np.ndarray,
         industry_labour_productivity_by_firm: np.ndarray,
+        previous_labour_productivity_factor: np.ndarray | None = None,
     ) -> np.ndarray:
         """Calculate productivity factors based on work effort adjustments.
 
@@ -143,10 +147,67 @@ class WorkEffortLabourProductivitySetter(LabourProductivitySetter):
             current_target_production
             + self.consider_capital_inputs * (current_limiting_capital_inputs - current_target_production),
         )
-        return 1.0 + self.work_effort_increase_speed * (
-            np.minimum(
-                self.max_increase_in_work_effort,
-                current_target_production / (labour_inputs_from_employees * industry_labour_productivity_by_firm),
-            )
-            - 1.0
+        labour_capacity = labour_inputs_from_employees * industry_labour_productivity_by_firm
+        # A firm with no employees has no work effort to adjust. Leave the factor at 1.
+        required_effort = np.divide(
+            current_target_production,
+            labour_capacity,
+            out=np.ones(current_target_production.shape, dtype=float),
+            where=labour_capacity != 0.0,
         )
+        return 1.0 + self.work_effort_increase_speed * (
+            np.minimum(self.max_increase_in_work_effort, required_effort) - 1.0
+        )
+
+
+class ExogenousLabourProductivitySetter(LabourProductivitySetter):
+    """Apply a fixed exogenous labour productivity growth rate each period."""
+
+    def __init__(self, growth_rate: float = 0.01, **kwargs) -> None:
+        """Initialize with a proportional growth rate.
+
+        Args:
+            growth_rate (float): Proportional increase applied each period.
+                Defaults to 0.01 (1%).
+            **kwargs: Ignored; accepts work-effort config keys so the shared
+                LabourProductivity parameter dict can instantiate this class.
+        """
+        self.growth_rate = growth_rate
+
+    def compute_labour_productivity_factor(
+        self,
+        current_target_production: np.ndarray,
+        current_limiting_intermediate_inputs: np.ndarray,
+        current_limiting_capital_inputs: np.ndarray,
+        labour_inputs_from_employees: np.ndarray,
+        industry_labour_productivity_by_firm: np.ndarray,
+        previous_labour_productivity_factor: np.ndarray | None = None,
+    ) -> np.ndarray:
+        """Calculate productivity factors based on work effort adjustments.
+
+        The method:
+        1. Adjusts targets for intermediate input constraints
+        2. Further adjusts for capital input constraints
+        3. Calculates required productivity increase
+        4. Applies speed and maximum constraints
+
+        Args:
+            current_target_production (np.ndarray): Target production levels
+            current_limiting_intermediate_inputs (np.ndarray): Intermediate
+                input production capacity
+            current_limiting_capital_inputs (np.ndarray): Capital input
+                production capacity
+            labour_inputs_from_employees (np.ndarray): Current labor inputs
+            industry_labour_productivity_by_firm (np.ndarray): Industry
+                standard productivity levels
+
+        Returns:
+            np.ndarray: Productivity adjustment factors, where each firm
+                receives the same exogenous increase.
+        """
+        if previous_labour_productivity_factor is None:
+            previous_labour_productivity_factor = np.ones_like(
+                industry_labour_productivity_by_firm,
+                dtype=float,
+            )
+        return previous_labour_productivity_factor * (1.0 + self.growth_rate)

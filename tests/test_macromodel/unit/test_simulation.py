@@ -9,7 +9,7 @@ import pytest
 from macro_data.configuration.countries import Country as CountryName
 from macromodel.configurations import CountryConfiguration, SimulationConfiguration
 from macromodel.simulation import Simulation, check_compatibility
-from macromodel.utils.prehooks import create_firms_energy_transition_hook
+from macromodel.utils_cb7.prehooks import create_firms_energy_transition_hook
 
 
 @pytest.mark.parametrize("seed", [0, 100, 150, 200, 145])
@@ -738,12 +738,12 @@ def test_firms_energy_transition_hook(datawrapper, tmp_path):
     industries = firms.industries
     assert "D" in industries, "Expected electricity sector 'D' to be present"
 
-    # Choose a few manufacturing industries if they exist; otherwise pick any non-D industry.
+    # Put a few manufacturing industries in the CSV; omitted industries keep multiplier 1.0.
     preferred = ["C25", "C26", "C27"]
     target_industries = [c for c in preferred if c in industries]
     if not target_industries:
         target_industries = [c for c in industries if c != "D"][:2]
-    assert target_industries, "Expected to find at least one target industry"
+    assert target_industries, "Expected to find at least one industry to put in the CSV"
 
     year = int(simulation.timestep.year)
     extra_factor = 1.5
@@ -769,9 +769,6 @@ def test_firms_energy_transition_hook(datawrapper, tmp_path):
     hook = create_firms_energy_transition_hook(
         country_code="FRA",
         csv_path=schedule_path,
-        target_industries_electricity=target_industries,
-        target_industries_oil=target_industries,
-        target_industries_gas=target_industries,
     )
     simulation.prehooks.append(hook)
 
@@ -867,8 +864,8 @@ def test_heterogeneous_investment_effectiveness(datawrapper):
     configuration = SimulationConfiguration(country_configurations={"FRA": CountryConfiguration()})
     configuration.seed = 0
 
-    # Get n_firms from the configuration
-    n_firms = configuration.country_configurations["FRA"].firms.n_firms
+    # Match heterogeneous params to the synthetic firm population (not config industry length)
+    n_firms = len(datawrapper.synthetic_countries["FRA"].firms.firm_data)
 
     # Set up productivity investment with heterogeneous parameters
     # Create a list of investment effectiveness values that vary across firms
