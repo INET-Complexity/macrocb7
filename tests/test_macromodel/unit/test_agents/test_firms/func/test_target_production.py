@@ -66,8 +66,8 @@ def test_target_is_a_weighted_average_of_previous_target_and_previous_demand():
         previous_target=np.array([100.0]),
         previous_demand=np.array([150.0]),
     )
-    # Default weight_B is 0.5: 0.5 * 100 + 0.5 * 150 = 125.
-    assert result[0] == 125.0
+    # Default weight_B is 0.7: 0.3 * 100 + 0.7 * 150 = 135.
+    assert result[0] == 135.0
 
 
 def _planning_setter(adjustment_speed: float = 0.2) -> DefaultTargetProductionSetter:
