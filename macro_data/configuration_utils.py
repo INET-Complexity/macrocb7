@@ -43,6 +43,7 @@ import yaml
 from macro_data import DataConfiguration
 from macro_data.configuration import CountryDataConfiguration
 from macro_data.configuration.countries import Country
+from macro_data.configuration.dataconfiguration import assert_ons_io_allowed
 
 COUNTRY_CONF_PATH = Path(__file__).parent / "default_country_conf.yaml"
 
@@ -59,7 +60,7 @@ def read_country_conf() -> CountryDataConfiguration:
     - Central bank (monetary policy)
     - Government entities
 
-    The function also sets single_firm_per_industry to True by default.
+    The function also sets single_firm_per_industry to False by default.
 
     Returns:
         CountryDataConfiguration: Default configuration for a country
@@ -71,7 +72,6 @@ def read_country_conf() -> CountryDataConfiguration:
     with open(COUNTRY_CONF_PATH, "r") as file:
         country_conf_dict = yaml.safe_load(file)
         country_conf = CountryDataConfiguration(**country_conf_dict)
-        country_conf.single_firm_per_industry = True
         return country_conf
 
 
@@ -79,49 +79,59 @@ def create_country_configurations(
     countries: list[str | Country],
     scale: dict[str | Country, int] | int,
     proxy_country_dict: Optional[dict[str | Country, Country | str]] = None,
-    use_compustat: bool = False,
+    use_compustat: bool = True,
 ) -> dict[Country, CountryDataConfiguration]:
     """
     Create a dictionary of country configurations with appropriate settings and relationships.
 
-    This function creates configuration objects for multiple countries, handling both EU
-    and non-EU countries. For non-EU countries, it requires a proxy EU country to be
-    specified. The function supports flexible scaling of synthetic agents either through
-    a uniform scale factor or country-specific scaling.
+    This function creates configuration objects for multiple countries, supporting
+    three modes per country:
+
+    1. Native microdata — country has its own household microdata and no proxy is
+       supplied; the country will use its native data source at build time
+       (e.g. HFCS for EU members, WAS for GBR).
+    2. Proxy override — an entry is supplied in ``proxy_country_dict`` for this
+       country; the country's ``eu_proxy_country`` is set to the proxy and the
+       proxy's microdata will be used at build time, even if the country has its
+       own native microdata. This lets callers force, for example, GBR to be
+       processed via a FRA (HFCS) proxy instead of the default WAS pipeline.
+    3. Proxy-required — country lacks native microdata and an entry in
+       ``proxy_country_dict`` is mandatory.
 
     Args:
-        countries (list[str | Country]): List of countries to configure. Can be either
-            string country codes or Country enum values.
+        countries (list[str | Country]): List of countries to configure.
         scale (dict[str | Country, int] | int): Scale factor for synthetic agents.
-            If an integer, applies the same scale to all countries.
-            If a dictionary, specifies country-specific scales.
-        proxy_country_dict (Optional[dict[str | Country, Country | str]]): Maps non-EU
-            countries to their EU proxy countries. Required if any non-EU country is
-            included in the countries list.
+        proxy_country_dict (Optional[dict[str | Country, Country | str]]): Optional
+            mapping from country to proxy country. When provided for a country, the
+            proxy is used regardless of whether the country has native microdata.
+            Required for any country that lacks native microdata.
         use_compustat (bool): Whether to use Compustat data for firms and banks.
-            If False, uses default constructors.
 
     Returns:
         dict[Country, CountryDataConfiguration]: Dictionary mapping countries to their
-            configuration objects.
+        configuration objects.
 
     Raises:
-        ValueError: If a non-EU country is included without a proxy, or if a non-EU
-            country is specified as a proxy.
+        ValueError: If a country lacks native microdata and no proxy is supplied,
+            or if a supplied proxy country itself has no microdata.
 
     Example:
         ```python
-        # Single EU country
+        # Single EU country using its native HFCS data
+        configs = create_country_configurations(countries=["FRA"], scale=10000)
+
+        # GBR forced through a FRA (HFCS) proxy instead of native WAS
         configs = create_country_configurations(
-            countries=["FRA"],
-            scale=10000
+            countries=["GBR"],
+            scale=10000,
+            proxy_country_dict={"GBR": "FRA"},
         )
 
-        # Multiple countries with proxy
+        # Non-microdata country requires a proxy
         configs = create_country_configurations(
             countries=["FRA", "USA"],
             scale={"FRA": 10000, "USA": 20000},
-            proxy_country_dict={"USA": "FRA"}
+            proxy_country_dict={"USA": "FRA"},
         )
         ```
     """
@@ -129,33 +139,40 @@ def create_country_configurations(
 
     countries = [Country(country) if isinstance(country, str) else country for country in countries]
 
-    if proxy_country_dict is None:
-        # if there is a non-EU country, raise an error
-        if any(not country.is_eu_country for country in countries):
-            raise ValueError("Non-EU countries must have a proxy country. Please provide a proxy country dictionary.")
+    # Normalise proxy dict keys to Country enums so lookups work whether the caller
+    # supplied strings or Country instances.
+    proxy_lookup: dict[Country, Country | str] = {}
+    if proxy_country_dict is not None:
+        for key, value in proxy_country_dict.items():
+            key_country = Country(key) if isinstance(key, str) else key
+            proxy_lookup[key_country] = value
 
     if isinstance(scale, int):
         scale = {country: scale for country in countries}
+
     for country in countries:
-        if country.is_eu_country:
-            country_configs[country] = read_country_conf().copy(update={"scale": scale[country]})
+        explicit_proxy = proxy_lookup.get(country)
+
+        if explicit_proxy is None and not country.has_microdata:
+            raise ValueError(f"{country} has no household microdata, please set a proxy country with microdata.")
+
+        if explicit_proxy is None:
+            country_configs[country] = read_country_conf().model_copy(update={"scale": scale[country]})
         else:
-            proxy_country = proxy_country_dict.get(country, None)
-            if proxy_country is None:
-                raise ValueError(f"{country} is not in EU: please set an EU proxy country.")
-            if isinstance(proxy_country, str):
-                proxy_country = Country(proxy_country)
-            if not proxy_country.is_eu_country:
+            proxy_country = Country(explicit_proxy) if isinstance(explicit_proxy, str) else explicit_proxy
+            if not proxy_country.has_microdata:
                 raise ValueError(
-                    f"{proxy_country} is not in EU, but was set as a proxy country for {country}."
-                    f"Please set an EU country as a proxy country."
+                    f"{proxy_country} has no household microdata, but was set as a proxy country for {country}. "
+                    f"Please set a country with microdata as proxy."
                 )
-            country_configs[country] = read_country_conf().copy(
+            country_configs[country] = read_country_conf().model_copy(
                 update={"eu_proxy_country": proxy_country, "scale": scale[country]}
             )
+
         if not use_compustat:
             country_configs[country].firms_configuration.constructor = "Default"
             country_configs[country].banks_configuration.constructor = "Default"
+
     return country_configs
 
 
@@ -167,6 +184,7 @@ def default_data_configuration(
     scale: dict[str | Country, int] | int = 10_000,
     seed: Optional[int] = None,
     use_disagg_can_2014_reader: bool = False,
+    use_ons_io: bool = False,
     time_unit: int = 3,
 ) -> DataConfiguration:
     """
@@ -243,6 +261,25 @@ def default_data_configuration(
         if countries != ["CAN"]:
             raise ValueError("If using the disaggregated reader for Canada, only CAN can be in the list of countries.")
 
+    if use_ons_io:
+        # The ONS workbook replaces both the 18-sector and the detailed ICIO lists.
+        aggregate_industries = False
+        country_objects = [Country(country) if isinstance(country, str) else country for country in countries]
+        proxies = []
+        if proxy_country_dict:
+            proxies = [
+                proxy
+                for key, proxy in proxy_country_dict.items()
+                if (Country(key) if isinstance(key, str) else key) in country_objects and proxy is not None
+            ]
+        assert_ons_io_allowed(
+            countries=country_objects,
+            proxy_countries=proxies,
+            aggregate_industries=False,
+            can_disaggregation=use_disagg_can_2014_reader,
+            aggregation_structure=None,
+        )
+
     country_configurations = create_country_configurations(countries, scale, proxy_country_dict)
     return DataConfiguration(
         year=year,
@@ -251,4 +288,5 @@ def default_data_configuration(
         aggregate_industries=aggregate_industries,
         seed=seed,
         can_disaggregation=use_disagg_can_2014_reader,
+        use_ons_io=use_ons_io,
     )

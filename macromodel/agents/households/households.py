@@ -365,11 +365,15 @@ class Households(Agent):
         Returns:
             np.ndarray: Employment income by household
         """
+        n_households = int(self.ts.current("n_households"))
+        corr_households = np.asarray(corr_households, dtype=int)
+        individual_income = np.asarray(individual_income, dtype=float)
+        valid = (corr_households >= 0) & (corr_households < n_households)
         return np.bincount(
-            corr_households,
-            weights=individual_income,
-            minlength=self.ts.current("n_households"),
-        )
+            corr_households[valid],
+            weights=individual_income[valid],
+            minlength=n_households,
+        )[:n_households]
 
     def compute_expected_social_transfer_income(
         self,
@@ -643,12 +647,12 @@ class Households(Agent):
 
         # Target consumption
         if assume_zero_growth:
-            return np.outer(
+            target_consumption = np.outer(
                 self.ts.initial("consumption"),
                 self.states["consumption_weights_data"],
             ).astype(float)
         else:
-            return self.functions["consumption"].compute_target_consumption(
+            target_consumption = self.functions["consumption"].compute_target_consumption(
                 expected_inflation=expected_inflation,
                 current_cpi=current_cpi,
                 initial_cpi=initial_cpi,
@@ -669,6 +673,13 @@ class Households(Agent):
                 initial_taxes=initial_taxes,
                 bundle_matrix=self.bundle_matrix,
             )
+
+        # Optional per-household energy scale from CCC retrofit consumption hook.
+        # Shape (n_households, n_industries); defaults to 1 for non-eligible households.
+        if "retrofit_energy_scale" in self.states:
+            target_consumption = target_consumption * self.states["retrofit_energy_scale"]
+
+        return target_consumption
 
     def compute_target_investment(
         self,
@@ -715,10 +726,11 @@ class Households(Agent):
             )
 
         if "extra_investment" in self.states:
-            return investment + self.states["extra_investment"]
-
+            extra_investment = self.states.get("extra_investment", np.zeros_like(investment))
         else:
-            return investment
+            extra_investment = np.zeros_like(investment)
+        self.ts.extra_investment.append(extra_investment)
+        return investment + extra_investment
 
     def prepare_housing_market_clearing(
         self,
@@ -767,8 +779,16 @@ class Households(Agent):
         self.ts.max_price_willing_to_pay.append(max_price_willing_to_pay)
         self.ts.max_rent_willing_to_pay.append(max_rent_willing_to_pay)
 
-        # Set price of properties of households that are hoping to move
-        ind_mhr_temp_sale = housing_data["Corresponding Owner Household ID"].isin(households_hoping_to_move)
+        # Set price of properties of households that are hoping to move.
+        # Compare owner IDs with moving household IDs, not mask positions.
+        household_ids_hoping_to_move = np.flatnonzero(households_hoping_to_move)
+        owner_ids = housing_data["Corresponding Owner Household ID"]
+        inhabitant_ids = housing_data["Corresponding Inhabitant Household ID"]
+        owner_wants_to_move = owner_ids.isin(household_ids_hoping_to_move)
+        # Owners can only list homes they can vacate: vacant or owner-occupied.
+        property_is_vacant = inhabitant_ids.isna() | inhabitant_ids.eq(-1)
+        property_is_owner_occupied = inhabitant_ids.eq(owner_ids)
+        ind_mhr_temp_sale = owner_wants_to_move & (property_is_vacant | property_is_owner_occupied)
         housing_data.loc[np.logical_not(ind_mhr_temp_sale), "Sale Price"] = np.nan
         ind_still_on_sale = housing_data["Temporarily for Sale"].copy()
         housing_data["Temporarily for Sale"] = False
@@ -792,9 +812,11 @@ class Households(Agent):
         )
 
         # Set what's up for rent
-        prev_up_for_rent = housing_data["Up for Rent"].values
-        now_up_for_rent = np.where(np.isnan(housing_data["Corresponding Inhabitant Household ID"].values))[0]
-        newly_up_for_rent = [ind for ind in now_up_for_rent if ind not in prev_up_for_rent]
+        # Rental availability is property-index based; NaN and -1 both mean vacancy.
+        prev_up_for_rent = np.flatnonzero(housing_data["Up for Rent"].eq(True).values)
+        inhabitant_ids = housing_data["Corresponding Inhabitant Household ID"].values
+        now_up_for_rent = np.where(np.logical_or(np.isnan(inhabitant_ids), inhabitant_ids == -1))[0]
+        newly_up_for_rent = np.setdiff1d(now_up_for_rent, prev_up_for_rent)
         housing_data["Up for Rent"] = False
         housing_data.loc[now_up_for_rent, "Up for Rent"] = True
         housing_data["Newly on the Rental Market"] = False
@@ -961,6 +983,7 @@ class Households(Agent):
         self.ts.target_consumption_loans.append(
             self.functions["target_credit"].compute_target_consumption_loans(
                 target_consumption=self.ts.current("target_consumption"),
+                target_investment=self.ts.current("target_investment"),
                 income=self.ts.current("expected_income"),
                 rent=self.ts.current("rent"),
                 wealth_in_financial_assets=self.ts.current("wealth_financial_assets"),
@@ -1434,6 +1457,18 @@ class Households(Agent):
         """
         return self.ts.get_aggregate("total_consumption")
 
+    def total_income(self) -> np.ndarray:
+        """Get total income time series.
+
+        Returns:
+            np.ndarray: Aggregate income over time
+        """
+        return self.ts.get_aggregate("income")
+
+    def gini_income(self) -> np.ndarray:
+        """Get Gini income time series."""
+        return self.ts.get_gini("income")
+
     def consumption_loan_debt(self) -> np.ndarray:
         """Get consumption loan debt time series.
 
@@ -1449,6 +1484,38 @@ class Households(Agent):
             np.ndarray: Aggregate mortgage debt over time
         """
         return self.ts.get_aggregate("mortgage_debt")
+
+    def total_debt(self) -> np.ndarray:
+        """Get total debt time series.
+
+        Returns:
+            np.ndarray: Aggregate total debt over time
+        """
+        return self.ts.get_aggregate("debt")
+
+    def total_wealth(self) -> np.ndarray:
+        """Get total wealth time series.
+
+        Returns:
+            np.ndarray: Aggregate total wealth over time
+        """
+        return self.ts.get_aggregate("net_wealth")
+
+    def total_investment(self) -> np.ndarray:
+        """Get total investment time series.
+
+        Returns:
+            np.ndarray: Aggregate total investment over time
+        """
+        return self.ts.get_aggregate("investment")
+
+    def total_investment(self) -> np.ndarray:
+        """Get total investment time series.
+
+        Returns:
+            np.ndarray: Aggregate total investment over time
+        """
+        return self.ts.get_aggregate("total_investment")
 
     def consumption_emissions(self) -> np.ndarray:
         """Get consumption emissions time series.

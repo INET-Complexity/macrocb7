@@ -54,11 +54,11 @@ class DefaultSyntheticCentralBank(SyntheticCentralBank):
     The parameter estimation uses the form:
     r_t = ρr_{t-1} + (1-ρ)[r* + π* + ξ_π(π_t - π*) + ξ_γγ_t]
     to extract parameters from historical data, where:
-        r_t: historical policy rate
+        r_t: historical policy rate (annual)
         ρ: smoothing parameter
-        r*: natural rate
-        π*: inflation target
-        π_t: historical inflation
+        r*: natural rate (annual)
+        π*: inflation target (annual)
+        π_t: historical CPI inflation, annualised from quarterly
         γ_t: historical growth
 
     Note:
@@ -128,7 +128,8 @@ class DefaultSyntheticCentralBank(SyntheticCentralBank):
             DefaultSyntheticCentralBank: Container with preprocessed parameters
         """
         policy_rates = readers.policy_rates.get_policy_rates(country_name)
-        inflation = exogenous_data.inflation["PPI Inflation"]
+        # Policy rate and inflation target are annual; annualise quarterly CPI inflation to match.
+        inflation = ((1 + exogenous_data.inflation["CPI Inflation"]) ** 4 - 1).rename("Annualised CPI Inflation")
         growth = exogenous_data.national_accounts["Gross Output (Growth)"]
         targeted_inflation_rate = central_bank_configuration.inflation_target
 
@@ -139,7 +140,7 @@ class DefaultSyntheticCentralBank(SyntheticCentralBank):
         merged = merged.dropna()
 
         # Prepare variables for estimation
-        excess_inflation = merged["PPI Inflation"].values - targeted_inflation_rate
+        excess_inflation = merged["Annualised CPI Inflation"].values - targeted_inflation_rate
         growth_values = merged["Gross Output (Growth)"].values
         exog = np.array(list(zip(excess_inflation, growth_values)))
         order = {i: [1] for i in range(exog.shape[1])}

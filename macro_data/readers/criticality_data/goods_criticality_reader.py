@@ -2,6 +2,8 @@ from pathlib import Path
 
 import pandas as pd
 
+from macro_data.readers.io_tables.industries import ONS_SECTION
+
 
 class GoodsCriticalityReader:
     def __init__(self, df):
@@ -12,6 +14,12 @@ class GoodsCriticalityReader:
         df = pd.read_csv(path, header=0, index_col=0)
         df = cls.aggregate(df)
         return cls(df)
+
+    def for_industries(self, industries: list[str]) -> pd.DataFrame:
+        """Repeat the section-level criticality matrix along an ONS industry list."""
+        sections = [ONS_SECTION[code] for code in industries]
+        expanded = self.criticality_matrix.reindex(index=sections, columns=sections)
+        return pd.DataFrame(expanded.to_numpy(), index=industries, columns=industries)
 
     @staticmethod
     def aggregate(df: pd.DataFrame) -> pd.DataFrame:

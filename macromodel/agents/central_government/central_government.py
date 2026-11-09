@@ -726,3 +726,25 @@ class CentralGovernment(Agent):
             float: Aggregate tax revenue from all product-related taxes
         """
         return self.ts.get_aggregate("taxes_on_products")
+
+    def total_revenue(self):
+        """Get total revenue time series.
+
+        Returns:
+            np.ndarray: Aggregate total revenue over time
+        """
+        return self.ts.get_aggregate("revenue")
+
+    def total_deficit(self):
+        """Get total deficit time series.
+        Returns:
+            np.ndarray: Aggregate total deficit over time
+        """
+        return self.ts.get_aggregate("deficit")
+
+    def total_debt(self):
+        """Get total debt time series.
+        Returns:
+            np.ndarray: Aggregate total debt over time
+        """
+        return self.ts.get_aggregate("debt")

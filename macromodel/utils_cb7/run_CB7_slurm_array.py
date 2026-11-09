@@ -1,31 +1,14 @@
-"""
-Script to run CCC shock experiments:
-    - Baseline
-    - mechanism-by-mechanism: A1, A2, B1, B2, C, D
-    - mechanism pairs:
-        - CAPEX only (with subsidy options): A<1|2> & B<1|2>
-        - energy only: C & D
-        - firms only (with subsidy options): A<1|2> & C
-        - households only (with subsidy options): B<1|2> & D
-    - CB7 full scenario with different subsidy arrangements: A<1|2> & B<1|2> & C & D
+"""Run one CB7 experiment selected by a SLURM array task index."""
 
-MUST HAVE: up to date firms_energy_linear_transition_v1.csv for generating firms_energy shock.
-
-Update with own results folder & data path
-If data already generated give pkl name that can be found in data_path / processed_data
-"""
-
+import argparse
 from pathlib import Path
 
-from macro_data import DataWrapper
-from macro_data.configuration_utils import default_data_configuration
 from macromodel import parallel_run
 
-################################### Experiment kwargs ###################################
-
-experiments = [
+EXPERIMENTS = [
     ######### Baseline #########
     {
+        "name": "Baseline",
         "ccc": False,
         "firms_CAPEX": None,
         "firms_energy": None,
@@ -35,8 +18,8 @@ experiments = [
         "hh_subsidy": None,
     },
     ######### All CB7 hooks #########
-    # CB7_firms_unsub_hh_unsub
     {
+        "name": "CB7_firms_unsub_hh_unsub",
         "ccc": True,
         "firms_CAPEX": True,
         "firms_energy": True,
@@ -45,8 +28,8 @@ experiments = [
         "hh_energy": True,
         "hh_subsidy": False,
     },
-    # CB7_firms_unsub_hh_sub
     {
+        "name": "CB7_firms_unsub_hh_sub",
         "ccc": True,
         "firms_CAPEX": True,
         "firms_energy": True,
@@ -55,8 +38,8 @@ experiments = [
         "hh_energy": True,
         "hh_subsidy": True,
     },
-    # CB7_firms_sub_hh_unsub
     {
+        "name": "CB7_firms_sub_hh_unsub",
         "ccc": True,
         "firms_CAPEX": True,
         "firms_energy": True,
@@ -65,8 +48,8 @@ experiments = [
         "hh_energy": True,
         "hh_subsidy": False,
     },
-    # CB7_firms_sub_hh_sub
     {
+        "name": "CB7_firms_sub_hh_sub",
         "ccc": True,
         "firms_CAPEX": True,
         "firms_energy": True,
@@ -75,7 +58,9 @@ experiments = [
         "hh_energy": True,
         "hh_subsidy": True,
     },
+    ######### Individual hooks #########
     {
+        "name": "firms_CAPEX_unsub",
         "ccc": True,
         "firms_CAPEX": True,
         "firms_energy": False,
@@ -84,8 +69,8 @@ experiments = [
         "hh_energy": False,
         "hh_subsidy": False,
     },
-    # firm_CAPEX_sub
     {
+        "name": "firms_CAPEX_sub",
         "ccc": True,
         "firms_CAPEX": True,
         "firms_energy": False,
@@ -94,8 +79,8 @@ experiments = [
         "hh_energy": False,
         "hh_subsidy": False,
     },
-    # hh_CAPEX_unsub
     {
+        "name": "hh_CAPEX_unsub",
         "ccc": True,
         "firms_CAPEX": False,
         "firms_energy": False,
@@ -104,8 +89,8 @@ experiments = [
         "hh_energy": False,
         "hh_subsidy": False,
     },
-    # hh_CAPEX_sub
     {
+        "name": "hh_CAPEX_sub",
         "ccc": True,
         "firms_CAPEX": False,
         "firms_energy": False,
@@ -114,8 +99,8 @@ experiments = [
         "hh_energy": False,
         "hh_subsidy": True,
     },
-    # firms_energy
     {
+        "name": "firms_energy",
         "ccc": True,
         "firms_CAPEX": False,
         "firms_energy": True,
@@ -124,8 +109,8 @@ experiments = [
         "hh_energy": False,
         "hh_subsidy": False,
     },
-    # hh_energy
     {
+        "name": "hh_energy",
         "ccc": True,
         "firms_CAPEX": False,
         "firms_energy": False,
@@ -135,8 +120,8 @@ experiments = [
         "hh_subsidy": False,
     },
     ######### Pairwise #########
-    # firms_shocks_sub
     {
+        "name": "firms_shocks_sub",
         "ccc": True,
         "firms_CAPEX": True,
         "firms_energy": True,
@@ -145,8 +130,8 @@ experiments = [
         "hh_energy": False,
         "hh_subsidy": False,
     },
-    # firms_shocks_unsub
     {
+        "name": "firms_shocks_unsub",
         "ccc": True,
         "firms_CAPEX": True,
         "firms_energy": True,
@@ -155,8 +140,8 @@ experiments = [
         "hh_energy": False,
         "hh_subsidy": False,
     },
-    # hh_shocks_sub
     {
+        "name": "hh_shocks_sub",
         "ccc": True,
         "firms_CAPEX": False,
         "firms_energy": False,
@@ -165,8 +150,8 @@ experiments = [
         "hh_energy": True,
         "hh_subsidy": True,
     },
-    # hh_shocks_unsub
     {
+        "name": "hh_shocks_unsub",
         "ccc": True,
         "firms_CAPEX": False,
         "firms_energy": False,
@@ -175,8 +160,8 @@ experiments = [
         "hh_energy": True,
         "hh_subsidy": False,
     },
-    # CAPEX_shocks_sub
     {
+        "name": "CAPEX_shocks_firms_sub_hh_sub",
         "ccc": True,
         "firms_CAPEX": True,
         "firms_energy": False,
@@ -185,8 +170,8 @@ experiments = [
         "hh_energy": False,
         "hh_subsidy": True,
     },
-    # CAPEX_shocks_unsub
     {
+        "name": "CAPEX_shocks_firms_unsub_hh_unsub",
         "ccc": True,
         "firms_CAPEX": True,
         "firms_energy": False,
@@ -195,8 +180,8 @@ experiments = [
         "hh_energy": False,
         "hh_subsidy": False,
     },
-    # energy_shocks
     {
+        "name": "energy_shocks",
         "ccc": True,
         "firms_CAPEX": False,
         "firms_energy": True,
@@ -207,24 +192,70 @@ experiments = [
     },
 ]
 
-################################### Folders ###################################
-# New folder location where raw_results, processed_results, plots will be saved
-results_folder = "dev/results/test"
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
+RESULTS_FOLDER = PROJECT_ROOT / "inet-macro-dev" / "output" / "WAS_CB7_v9"
+DATA_PATH = PROJECT_ROOT / "inet-macro-dev" / "data"
+PKL_NAME = "data_GBR_2019.pkl"
 
-# Existing folder containing raw_data folder and optional processed_data folder with pkl
-# <data_path>/raw_data must contain CCC data folder with up to date firms_energy_linear_transition_v1.csv
-data_path = ""
 
-pkl_name = "proxy_GBR.pkl"
+def run_experiment(
+    experiment_index: int,
+    results_folder: Path = RESULTS_FOLDER,
+    data_path: Path = DATA_PATH,
+    pkl_name: str = PKL_NAME,
+) -> None:
+    if not 0 <= experiment_index < len(EXPERIMENTS):
+        raise ValueError(
+            f"Experiment index {experiment_index} is out of range " f"(expected 0-{len(EXPERIMENTS) - 1})."
+        )
+
+    experiment = EXPERIMENTS[experiment_index]
+    experiment_name = experiment["name"]
+    experiment_kwargs = {key: value for key, value in experiment.items() if key != "name"}
+
+    print(f"Running experiment {experiment_index}: {experiment_name}", flush=True)
+    parallel_run(
+        runs=20,
+        t_max=128,
+        results_path=results_folder,
+        data_path=data_path,
+        pkl_name=pkl_name,
+        **experiment_kwargs,
+    )
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Run the CB7 experiment selected by a SLURM array task.")
+    parser.add_argument(
+        "experiment_index",
+        type=int,
+        help=f"Experiment index, from 0 to {len(EXPERIMENTS) - 1}.",
+    )
+    parser.add_argument(
+        "--results-folder",
+        type=Path,
+        default=RESULTS_FOLDER,
+        help=f"Folder for simulation results (default: {RESULTS_FOLDER}).",
+    )
+    parser.add_argument(
+        "--data-path",
+        type=Path,
+        default=DATA_PATH,
+        help=f"Folder containing the input data (default: {DATA_PATH}).",
+    )
+    parser.add_argument(
+        "--pkl-name",
+        default=PKL_NAME,
+        help=f"Input pickle filename (default: {PKL_NAME}).",
+    )
+    args = parser.parse_args()
+    run_experiment(
+        args.experiment_index,
+        results_folder=args.results_folder,
+        data_path=args.data_path,
+        pkl_name=args.pkl_name,
+    )
 
 
 if __name__ == "__main__":
-    for exp in experiments:
-        parallel_run(
-            runs=500,
-            t_max=148,  # 2014 Q1 - 2050 Q4
-            results_path=results_folder,
-            data_path=data_path,
-            pkl_name=pkl_name,
-            **exp,
-        )
+    main()

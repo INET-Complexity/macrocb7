@@ -81,6 +81,7 @@ class ICIOReader:
         considered_countries (list[str]): Countries included in analysis
         industries (list[str]): Industries tracked in the model
         imputed_rents (dict[str, float]): Imputed rents by country
+        paid_rents (dict[str, float]): Actual rents paid by households by country
         year (int): Reference year for the data
         investment_matrices (dict): Investment allocation matrices
         yearly_factor (float): Factor to convert annual to sub-annual values
@@ -141,6 +142,7 @@ class ICIOReader:
         imputed_rents: dict[str, float],
         year: int,
         yearly_factor: float = 4.0,
+        paid_rents: Optional[dict[str, float]] = None,
     ):
         """Initialize the ICIOReader.
 
@@ -148,15 +150,18 @@ class ICIOReader:
             iot (pd.DataFrame): Input-output table
             considered_countries (list[str]): Countries to include
             industries (list[str]): Industries to track
-            imputed_rents (dict[str, float]): Imputed rents by country
+            imputed_rents (dict[str, float]): Imputed rents by country, quarterly in LCU
             year (int): Reference year
             yearly_factor (float, optional): Factor to convert annual to sub-annual values.
                 Defaults to 4.0 (quarterly).
+            paid_rents (dict[str, float], optional): Actual rents paid by households by
+                country, quarterly in LCU. Defaults to none.
         """
         self.iot = iot
         self.considered_countries = considered_countries
         self.industries = industries
         self.imputed_rents = imputed_rents
+        self.paid_rents = paid_rents or {}
         self.year = year
         self.investment_matrices = {}
         self.yearly_factor = yearly_factor
@@ -228,7 +233,7 @@ class ICIOReader:
             aggregation = None
         agg_df = cls.aggregate_io(considered_countries, df, aggregation)
 
-        # Isolate-out imputed rents
+        # Isolate-out imputed rents - note this depends on Eurostat, check there if having issues
 
         avg_imputed_rent_fraction = sum(imputed_rent_fraction.values()) / len(imputed_rent_fraction)
 
@@ -236,32 +241,27 @@ class ICIOReader:
         for c in considered_countries:
             if c in imputed_rent_fraction.keys():
                 new_rent_fraction[c] = imputed_rent_fraction[c]
+            elif c.has_microdata:
+                # Countries with microdata but no direct rent data - use average as fallback
+                new_rent_fraction[c] = avg_imputed_rent_fraction
             else:
-                new_rent_fraction[c] = imputed_rent_fraction.get(proxy_country_dict[c], avg_imputed_rent_fraction)
+                # Countries without microdata - use proxy country's data if available
+                new_rent_fraction[c] = imputed_rent_fraction.get(proxy_country_dict.get(c), avg_imputed_rent_fraction)
 
-        imputed_rents = {}
+        # Households' purchases of L are taken to be rent: imputed (Eurostat CPA_L68A share)
+        # or actual. Eurostat does not split CPA_L68B, but in the UK supply-use tables actual
+        # rent is over 90% of it. Both kinds are paid in the housing market instead.
+        imputed_rents, paid_rents = {}, {}
         for country_name in considered_countries:
-            if country_name in new_rent_fraction.keys():
-                imputed_rents[country_name] = (
-                    (
-                        new_rent_fraction[country_name]
-                        * agg_df.at[
-                            (country_name, "L"),
-                            (country_name, "Household Consumption"),
-                        ]
-                    )
-                    / yearly_factor
-                    * exchange_rates.from_usd_to_lcu(country_name, year)
-                )
-                agg_df.at[(country_name, "L"), (country_name, "Household Consumption")] -= (
-                    new_rent_fraction[country_name]
-                    * agg_df.at[
-                        (country_name, "L"),
-                        (country_name, "Household Consumption"),
-                    ]
-                )
-            else:
-                imputed_rents[country_name] = None
+            rent = remove_housing_services(
+                agg_df,
+                country_name,
+                "L",
+                agg_df.at[(country_name, "L"), (country_name, "Household Consumption")],
+            )
+            quarterly_rent = rent / yearly_factor * exchange_rates.from_usd_to_lcu(country_name, year)
+            imputed_rents[country_name] = new_rent_fraction[country_name] * quarterly_rent
+            paid_rents[country_name] = quarterly_rent - imputed_rents[country_name]
 
         agg_df = normalise_iot(
             agg_df,
@@ -277,6 +277,7 @@ class ICIOReader:
             imputed_rents=imputed_rents,
             year=year,
             yearly_factor=yearly_factor,
+            paid_rents=paid_rents,
         )
 
     @staticmethod
@@ -407,7 +408,7 @@ class ICIOReader:
         output_shares_dict = {}
         output_series = self.get_total_output_series(country_name)
 
-        industry_dict = update_dictionary(self.industries, ICIO_AGGREGATE)
+        industry_dict = self.get_updated_dictionary()
 
         for agg_sector in AGGREGATED_INDUSTRIES:
             sub_sectors = industry_dict[agg_sector]
@@ -832,8 +833,8 @@ class ICIOReader:
                 if start_country == end_country == "ROW":
                     trade_proportions["value"] += list(np.zeros(len(self.industries)))
                 else:
-                    trade_proportions["value"] += list(
-                        (self.get_trade(start_country, end_country) / imports_total).values
+                    trade_proportions["value"] += _finite_shares(
+                        self.get_trade(start_country, end_country), imports_total
                     )
         return pd.DataFrame(trade_proportions).set_index(["start_country", "end_country", "industry"]).sort_index()
 
@@ -862,29 +863,43 @@ class ICIOReader:
                 if start_country == end_country == "ROW":
                     trade_proportions["value"] += list(np.zeros(len(self.industries)))
                 else:
-                    trade_proportions["value"] += list(
-                        (self.get_trade(start_country, end_country) / exports_total).values
+                    trade_proportions["value"] += _finite_shares(
+                        self.get_trade(start_country, end_country), exports_total
                     )
                 trade_proportions["start_country"] += [start_country] * len(self.industries)
                 trade_proportions["end_country"] += [end_country] * len(self.industries)
                 trade_proportions["industry"] += list(range(len(self.industries)))
         return pd.DataFrame(trade_proportions).set_index(["start_country", "end_country", "industry"]).sort_index()
 
-    def get_intermediate_inputs_matrix(self, country_name: str) -> pd.DataFrame:
-        """Calculate the intermediate inputs coefficient matrix.
+    def get_intermediate_input_weights(self, country_name: str) -> pd.DataFrame:
+        """Share of each product in an industry's intermediate purchases.
 
-        Computes the technical coefficients matrix showing the amount of
-        intermediate inputs required per unit of output for each industry.
-
-        Args:
-            country_name (str): Country to analyze
-
-        Returns:
-            pd.DataFrame: Matrix of input-output coefficients
+        Columns are buying industries and rows are products, both on this reader's
+        industry list. A column sums to 1 when the industry buys anything, and to 0
+        when it does not.
         """
-        total_output = self.get_total_output(country_name)
-        total_monthly_intermediate_inputs = self.get_intermediate_inputs_use(country_name)
-        return total_output[None, :] / total_monthly_intermediate_inputs  # noqa
+        use = self.get_intermediate_inputs_use(country_name)
+        use = use.reindex(index=self.industries, columns=self.industries)
+        return intermediate_column_shares(use)
+
+    def get_intermediate_inputs_matrix(self, country_name: str) -> pd.DataFrame:
+        """Intermediate-input productivity, output per unit of each product.
+
+        The input mix is the column share from :meth:`get_intermediate_input_weights`.
+        Productivity is industry output divided by the purchases that share implies.
+        A product the industry does not buy has infinite productivity, so it adds no
+        input requirement.
+        """
+        use = self.get_intermediate_inputs_use(country_name)
+        use = use.reindex(index=self.industries, columns=self.industries).astype(float)
+        use = use.where(np.isfinite(use), 0.0)
+        weights = intermediate_column_shares(use)
+        purchases = weights.mul(use.clip(lower=0).sum(axis=0), axis=1)
+        output = np.asarray(self.get_total_output(country_name), dtype=float)
+        with np.errstate(divide="ignore", invalid="ignore"):
+            productivity = output[None, :] / purchases.to_numpy()
+        productivity[~np.isfinite(productivity)] = np.inf
+        return pd.DataFrame(productivity, index=self.industries, columns=self.industries)
 
     def get_capital_inputs_matrix(
         self,
@@ -906,7 +921,11 @@ class ICIOReader:
         """
         norm_investment_matrix = self.investment_matrices[country_name].copy()
         norm_investment_matrix /= norm_investment_matrix.sum(axis=0)
-        cap_inputs_matrix = (self.get_total_output(country_name) / capital_stock) / norm_investment_matrix
+        # Division-by-zero is expected when an industry has zero capital stock or an
+        # investment column is all-zero; the final `fillna(np.inf)` preserves these
+        # cells as +inf by design, so silence numpy's warning for just this block.
+        with np.errstate(divide="ignore", invalid="ignore"):
+            cap_inputs_matrix = (self.get_total_output(country_name) / capital_stock) / norm_investment_matrix
         return cap_inputs_matrix.xs(country_name, axis=0, level=0).xs(country_name, axis=1, level=0).fillna(np.inf)
 
     def get_capital_inputs_depreciation(
@@ -970,6 +989,49 @@ class ICIOReader:
             for sub_sector in sub_sectors:
                 inverse_dict[sub_sector] = agg_sector
         return inverse_dict
+
+
+def intermediate_column_shares(use: pd.DataFrame) -> pd.DataFrame:
+    """Normalise an intermediate-use table so each buying industry sums to 1."""
+    values = use.astype(float).clip(lower=0).fillna(0.0)
+    values = values.where(np.isfinite(values), 0.0)
+    totals = values.sum(axis=0)
+    return values.div(totals.where(totals > 0), axis=1).fillna(0.0)
+
+
+def _finite_shares(numerator: pd.Series | np.ndarray, denominator: pd.Series | np.ndarray) -> list[float]:
+    """Trade share by industry. A zero or missing total is a zero share, not NaN."""
+    with np.errstate(divide="ignore", invalid="ignore"):
+        share = np.asarray(numerator, dtype=float) / np.asarray(denominator, dtype=float)
+    share[~np.isfinite(share)] = 0.0
+    return share.tolist()
+
+
+def remove_housing_services(iot: pd.DataFrame, country: Country | str, industry: str, rent: float) -> float:
+    """Take rent out of households' purchases from ``industry``, in place.
+
+    Actual and imputed rent are paid in the housing market, so they are not bought from
+    firms. The same share of the industry's inputs, taxes and value added is removed with
+    them, keeping value added non-negative. The removed inputs (maintenance, insurance and
+    similar) become household purchases, as households own the dwellings in the model.
+
+    Returns:
+        float: Rent removed, at most the industry's sales to households.
+    """
+    households = (country, "Household Consumption")
+    sales = iot.columns[
+        (iot.columns.get_level_values(0) != "TOTAL") & ~iot.columns.get_level_values(1).isin(["Output", "Gross Output"])
+    ]
+    output = iot.loc[(country, industry), sales].sum()
+    rent = min(rent, iot.at[(country, industry), households])
+    if output <= 0 or rent <= 0:
+        return 0.0
+    share = rent / output
+    inputs = (iot.index.get_level_values(0) != "TOTAL") & (iot.index.get_level_values(1) != "Taxes Less Subsidies")
+    iot.loc[inputs, households] += share * iot.loc[inputs, (country, industry)]
+    iot.loc[:, (country, industry)] *= 1.0 - share
+    iot.at[(country, industry), households] -= rent
+    return rent
 
 
 def normalise_iot(

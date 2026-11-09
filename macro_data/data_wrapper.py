@@ -55,6 +55,7 @@ from macro_data.processing.synthetic_rest_of_the_world.synthetic_rest_of_the_wor
 from macro_data.readers import (
     AGGREGATED_INDUSTRIES,
     ALL_INDUSTRIES,
+    ONS_INDUSTRIES,
     DataReaders,
     compile_industry_data,
 )
@@ -167,17 +168,22 @@ class DataWrapper:
             np.random.seed(int(time.time()))
 
         for country, country_config in configuration.country_configs.items():
-            if country_config.eu_proxy_country is None and not country.is_eu_country:
-                raise ValueError(f"{country} is not in EU: please set an EU proxy country.")
+            if country_config.eu_proxy_country is None and not country.has_microdata:
+                raise ValueError(f"{country} has no household microdata: please set a proxy country with microdata.")
 
         proxy_country_dict = {
             country: configuration.country_configs[country].eu_proxy_country
             for country in configuration.countries
-            if not country.is_eu_country
+            if configuration.country_configs[country].eu_proxy_country is not None
         }
 
         country_names = configuration.countries
-        industries = AGGREGATED_INDUSTRIES if configuration.aggregate_industries else ALL_INDUSTRIES
+        if configuration.use_ons_io:
+            industries = list(ONS_INDUSTRIES)
+        elif configuration.aggregate_industries:
+            industries = AGGREGATED_INDUSTRIES
+        else:
+            industries = ALL_INDUSTRIES
 
         year = configuration.year
         quarter = configuration.quarter
@@ -199,7 +205,7 @@ class DataWrapper:
 
         readers = DataReaders.from_raw_data(
             raw_data_path=raw_data_path,
-            country_names=country_names,
+            country_list=country_names,
             industries=industries,
             simulation_year=year,
             scale_dict=scale_dict,
@@ -210,6 +216,7 @@ class DataWrapper:
             aggregate_industries=configuration.aggregate_industries,
             use_disagg_can_2014_reader=configuration.can_disaggregation,
             use_provincial_can_reader=use_provincial_can_reader,
+            use_ons_io=configuration.use_ons_io,
             regions_dict=regions_dict,
         )
 
@@ -261,10 +268,15 @@ class DataWrapper:
 
         proxy_inflation = {}
 
-        non_eu_countries = [country for country in country_names if not country.is_eu_country]
+        # Include every country whose config has an eu_proxy_country set — this covers
+        # both non-microdata countries (proxy required) and has-microdata countries
+        # whose caller explicitly overrode the native source via proxy_country_dict.
+        countries_needing_proxy = [
+            country for country in country_names if configuration.country_configs[country].eu_proxy_country is not None
+        ]
 
-        for country in non_eu_countries:
-            if proxy_country_dict[country] is not None:
+        for country in countries_needing_proxy:
+            if proxy_country_dict.get(country) is not None:
                 proxy_country = proxy_country_dict[country]
                 inflation = readers.imf_reader.get_inflation(proxy_country)
                 if inflation is None:
@@ -284,20 +296,29 @@ class DataWrapper:
             quarter=quarter,
         )
 
-        # currently only EU countries implemented
+        synthetic_countries = {}
 
-        synthetic_countries = {
-            country: SyntheticCountry.eu_synthetic_country(
+        # Dispatch rule: an explicit proxy (eu_proxy_country) on the country config
+        # always wins, letting callers force a has-microdata country (e.g. GBR)
+        # through the HFCS proxy pipeline. Otherwise UK routes to the WAS builder
+        # and remaining has-microdata countries use the native HFCS builder.
+        for country in country_names:
+            country_config = configuration.country_configs[country]
+            common_kwargs = dict(
                 country=country,
                 year=year,
                 quarter=quarter,
-                country_configuration=configuration.country_configs[country],
+                country_configuration=country_config,
                 industries=industries,
                 readers=readers,
                 exogenous_country_data=exogenous_data[country],
                 country_industry_data=industry_data[country],
                 year_range=year_range,
-                goods_criticality_matrix=readers.goods_criticality.criticality_matrix,
+                goods_criticality_matrix=(
+                    readers.goods_criticality.for_industries(industries)
+                    if configuration.use_ons_io
+                    else readers.goods_criticality.criticality_matrix
+                ),
                 emission_factors=(
                     EmissionsData.from_readers(
                         emission_factors, exchange_rate=readers.exchange_rates.from_usd_to_lcu(country, year)
@@ -306,33 +327,20 @@ class DataWrapper:
                     else None
                 ),
             )
-            for country in country_names
-            if country.is_eu_country
-        }
 
-        for country in country_names:
-            if not country.is_eu_country:
+            if country_config.eu_proxy_country is not None:
                 synthetic_countries[country] = SyntheticCountry.proxied_synthetic_country(
-                    country=country,
-                    proxy_country=configuration.country_configs[country].eu_proxy_country,
-                    year=year,
-                    country_configuration=configuration.country_configs[country],
-                    industries=industries,
-                    readers=readers,
-                    exogenous_country_data=exogenous_data[country],
-                    country_industry_data=industry_data[country],
-                    year_range=year_range,
-                    goods_criticality_matrix=readers.goods_criticality.criticality_matrix,
-                    quarter=quarter,
+                    proxy_country=country_config.eu_proxy_country,
                     proxy_inflation_data=proxy_inflation[country],
-                    emission_factors=(
-                        EmissionsData.from_readers(
-                            emission_factors, exchange_rate=readers.exchange_rates.from_usd_to_lcu(country, year)
-                        )
-                        if add_emissions
-                        else None
-                    ),
+                    **common_kwargs,
                 )
+            elif country == Country.UNITED_KINGDOM:
+                synthetic_countries[country] = SyntheticCountry.uk_synthetic_country(**common_kwargs)
+            elif country.has_microdata:
+                synthetic_countries[country] = SyntheticCountry.eu_synthetic_country(**common_kwargs)
+            else:
+                # Defensive — already validated at the top of from_config.
+                raise ValueError(f"{country} has no microdata and no proxy country.")
 
         row_exports_growth = calibration_data[("ROW", "Exports (Growth)")]
         row_imports_growth = calibration_data[("ROW", "Imports (Growth)")]
@@ -506,11 +514,15 @@ def add_row_to_calibration(
 
     calibration_data[("ROW", "Exports (Value)")] = total_row_exports
     calibration_data[("ROW", "Imports (Value)")] = total_row_imports
-    calibration_data[("ROW", "Exports (Growth)")] = calibration_data[("ROW", "Exports (Value)")].pct_change()
-    calibration_data[("ROW", "Imports (Growth)")] = calibration_data[("ROW", "Imports (Value)")].pct_change()
+    calibration_data[("ROW", "Exports (Growth)")] = calibration_data[("ROW", "Exports (Value)")].pct_change(
+        fill_method=None
+    )
+    calibration_data[("ROW", "Imports (Growth)")] = calibration_data[("ROW", "Imports (Value)")].pct_change(
+        fill_method=None
+    )
 
     calibration_data[("ROW", "PPI (Value)")] = row_ppi
-    calibration_data[("ROW", "PPI (Growth)")] = calibration_data[("ROW", "PPI (Value)")].pct_change()
+    calibration_data[("ROW", "PPI (Growth)")] = calibration_data[("ROW", "PPI (Value)")].pct_change(fill_method=None)
 
     # real imports are imports over ppi
     calibration_data[("ROW", "Real Imports (Value)")] = (

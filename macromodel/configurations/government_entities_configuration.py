@@ -8,7 +8,9 @@ class Consumption(BaseModel):
         "AutoregressiveGovernmentConsumptionSetter",
         "ConstantGrowthGovernmentConsumptionSetter",
         "ExogenousGovernmentConsumptionSetter",
-    ] = "AutoregressiveGovernmentConsumptionSetter"
+        "AutoregressiveGrowthGovernmentConsumptionSetter",
+        "RevenueGrowthGovernmentConsumptionSetter",
+    ] = "RevenueGrowthGovernmentConsumptionSetter"
     path_name: str = "consumption"
     parameters: dict = {"consistency": 1.0}
 

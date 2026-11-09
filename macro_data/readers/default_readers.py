@@ -17,6 +17,7 @@ Key features:
 - Country-specific data processing
 """
 
+import logging
 import warnings
 from dataclasses import dataclass
 from datetime import date
@@ -27,6 +28,7 @@ import numpy as np
 import pandas as pd
 
 from macro_data.configuration.countries import Country
+from macro_data.configuration.dataconfiguration import assert_ons_io_allowed
 from macro_data.configuration.region import Region
 from macro_data.readers.criticality_data.goods_criticality_reader import (
     GoodsCriticalityReader,
@@ -47,8 +49,13 @@ from macro_data.readers.icio_sea_matching import (
     reconcile_value_added,
 )
 from macro_data.readers.io_tables.icio_reader import ICIOReader, split_gfcf_column
-from macro_data.readers.io_tables.industries import AGGREGATED_INDUSTRIES
+from macro_data.readers.io_tables.industries import (
+    AGGREGATED_INDUSTRIES,
+    ONS_SECTION,
+    uses_ons_industries,
+)
 from macro_data.readers.io_tables.mappings import ICIO_AGGREGATE, ICIO_ALL
+from macro_data.readers.io_tables.ons_io_reader import ONSIOReader
 from macro_data.readers.population_data.compustat_banks_reader import (
     CompustatBanksReader,
 )
@@ -56,6 +63,7 @@ from macro_data.readers.population_data.compustat_firms_reader import (
     CompustatFirmsReader,
 )
 from macro_data.readers.population_data.hfcs_reader import HFCSReader
+from macro_data.readers.population_data.was_reader import WASReader
 from macro_data.readers.socioeconomic_data.structural_data_reader import (
     StructuralDataReader,
 )
@@ -96,6 +104,7 @@ class DataPaths:
     exchange_rates_path: Path
     eurostat_path: Path
     hfcs_path: Path
+    was_path: Path
     icio_paths: dict[int, Path]
     icio_pivot_paths: dict[int, Path]
     oecd_econ_path: Path
@@ -128,6 +137,7 @@ class DataPaths:
             exchange_rates_path=raw_data_path / "exchange_rates" / "exchange_rates.csv",
             eurostat_path=raw_data_path / "eurostat",
             hfcs_path=raw_data_path / "hfcs",
+            was_path=raw_data_path / "was" / "stata",
             icio_paths={year: raw_data_path / "icio" / f"{year}_SML.csv" for year in icio_years},
             icio_pivot_paths={year: raw_data_path / "icio" / f"{year}_SML_P.csv" for year in icio_years},
             oecd_econ_path=raw_data_path / "oecd_econ",
@@ -167,6 +177,7 @@ class DataReaders:
         oecd_econ (OECDEconData): OECD economic data reader
         world_bank (WorldBankReader): World Bank data reader
         hfcs (dict[str, HFCSReader]): Household Finance and Consumption Survey readers
+        was (dict[str, WASReader]): Wealth and Assets Survey readers
         eurostat (EuroStatReader): Eurostat data reader
         ons (ONSReader): ONS data reader
         policy_rates (PolicyRatesReader): Policy rates reader
@@ -186,6 +197,7 @@ class DataReaders:
     oecd_econ: OECDEconData
     world_bank: WorldBankReader
     hfcs: dict[str, HFCSReader]
+    was: dict[str, WASReader]
     eurostat: EuroStatReader
     ons: ONSReader
     policy_rates: PolicyRatesReader
@@ -203,12 +215,12 @@ class DataReaders:
     def from_raw_data(
         cls,
         raw_data_path: Path | str,
-        country_names: list[Country | Region],
+        country_list: list[Country | Region],
         simulation_year: int,
         scale_dict: dict[Country, int],
         industries: list[str],
         aggregate_industries: bool = True,
-        imputed_rent_year: int = 2014,
+        imputed_rent_year: int = 2017,
         exog_data_range: Tuple[int, int] = (2010, 2018),
         prune_date: Optional[date] = None,
         force_single_hfcs_survey: bool = False,
@@ -216,17 +228,32 @@ class DataReaders:
         proxy_country_dict: dict[Country, Country] = None,
         use_disagg_can_2014_reader: bool = False,
         use_provincial_can_reader: bool = False,
+        use_ons_io: bool = False,
         regions_dict: dict[Country, list[Region]] = None,
     ):
         if regions_dict:
             all_regions = [region for regions in regions_dict.values() for region in regions]
-            country_names = list(set(country_names) - set(all_regions))
+            country_list = list(set(country_list) - set(all_regions))
 
         if proxy_country_dict is None:
-            proxy_country_dict = {country: country for country in country_names}
+            proxy_country_dict = {country: country for country in country_list}
+
+        if use_ons_io:
+            foreign_proxies = [
+                proxy
+                for country, proxy in proxy_country_dict.items()
+                if proxy not in (None, country) and country in country_list
+            ]
+            assert_ons_io_allowed(
+                countries=country_list,
+                proxy_countries=foreign_proxies,
+                aggregate_industries=aggregate_industries,
+                can_disaggregation=use_disagg_can_2014_reader,
+                aggregation_structure=regions_dict,
+            )
 
         raw_data_path = Path(raw_data_path)
-        short_names = {country_name: country_name.to_two_letter_code() for country_name in country_names}
+        short_names = {country_name: country_name.to_two_letter_code() for country_name in country_list}
 
         if single_icio_survey:
             all_years = [simulation_year]
@@ -242,57 +269,99 @@ class DataReaders:
 
         eurostat = EuroStatReader(path=datapaths.eurostat_path, country_code_path=datapaths.country_codes_path)
 
-        eu_only = [country for country in country_names if country.is_eu_country]
+        eu_only = [country for country in country_list if country.is_eu_country]
         proxy_eu = list(proxy_country_dict.values())
 
         eu_only = list(set(eu_only).union(set(proxy_eu)))
 
+        microdata_only = [country for country in country_list if country.has_microdata]
+        proxy_microdata = list(proxy_country_dict.values())
+        microdata_only = list(set(microdata_only).union(set(proxy_microdata)))
+
         def get_investment_year(year: int, country_names_: Optional[list[Country | Region]] = None):
             if country_names_ is None:
-                country_names_ = country_names
+                country_names_ = country_list
             return get_investment_fractions(country_names_, eurostat, proxy_country_dict, year)
 
-        icio = {
-            year: ICIOReader.agg_from_csv(
-                path=datapaths.icio_paths[year],
-                pivot_path=datapaths.icio_pivot_paths[year],
-                considered_countries=country_names,
-                industries=industries,
-                year=year,
-                exchange_rates=exchange_rates,
-                imputed_rent_fraction=eurostat.get_imputed_rent_fraction(eu_only, imputed_rent_year),
-                investment_fractions=get_investment_year(year),
-                proxy_country_dict=proxy_country_dict,
-                aggregation_type="Aggregate" if aggregate_industries else "All",
-            )
-            for year in all_years
-        }
+        if use_ons_io:
+            workbook = datapaths.ons_path / "ons_input_output_supply_use_tables.xlsx"
+            icio = {
+                year: ONSIOReader.from_supply_use(
+                    path=workbook,
+                    year=year,
+                    exchange_rates=exchange_rates,
+                    investment_fractions=_gbr_investment_fractions(eurostat, country_list[0], year),
+                    considered_countries=country_list,
+                )
+                for year in all_years
+            }
+        else:
+            icio = {
+                year: ICIOReader.agg_from_csv(
+                    path=datapaths.icio_paths[year],
+                    pivot_path=datapaths.icio_pivot_paths[year],
+                    considered_countries=country_list,
+                    industries=industries,
+                    year=year,
+                    exchange_rates=exchange_rates,
+                    imputed_rent_fraction=eurostat.get_imputed_rent_fraction(microdata_only, imputed_rent_year),
+                    investment_fractions=get_investment_year(year),
+                    proxy_country_dict=proxy_country_dict,
+                    aggregation_type="Aggregate" if aggregate_industries else "All",
+                )
+                for year in all_years
+            }
 
         total_output = {}
-        for country in country_names:
+        for country in country_list:
             total_output[country] = icio[simulation_year].get_total_output(country).sum()
 
         eurostat = EuroStatReader(
             path=datapaths.eurostat_path, country_code_path=datapaths.country_codes_path, total_output=total_output
         )
 
-        proxified = [country if country.is_eu_country else proxy_country_dict[country] for country in country_names]
+        # Resolve each country to the source whose microdata should back it: an
+        # explicit proxy override always wins, otherwise fall back to the country
+        # itself. This ensures, for example, that GBR→FRA loads HFCS under the FRA
+        # key rather than GBR.
+        proxified = [proxy_country_dict.get(country, country) for country in country_list]
 
         hfcs = {
             proxy_country: HFCSReader.from_csv(
                 country_name=proxy_country,
                 country_name_short=proxy_country.to_two_letter_code(),
                 hfcs_data_path=datapaths.hfcs_path,
-                year=simulation_year,
+                year=2017,  # temporary fix
                 exchange_rates=exchange_rates,
                 num_surveys=1 if force_single_hfcs_survey else 5,
             )
-            for country_name, proxy_country in zip(country_names, proxified)
+            for country_name, proxy_country in zip(country_list, proxified)
         }
+
+        # Load WAS only when GBR is present without an explicit proxy override —
+        # when a proxy is set the dispatch in DataWrapper will route GBR through
+        # the HFCS proxy path and WAS will be unused.
+        was = {}
+        for country_name in country_list:
+            two_letter_code = country_name.to_two_letter_code()
+            country_code = country_name.convert_two_letter_to_three(two_letter_code)
+            if country_code != "GBR":
+                continue
+            if proxy_country_dict.get(country_name) not in (None, country_name):
+                continue
+            try:
+                was[country_name] = WASReader.from_stata(
+                    country_name=country_name,
+                    country_name_short=country_name.to_two_letter_code(),
+                    was_data_path=datapaths.was_path,
+                    year=simulation_year,
+                )
+            except FileNotFoundError:
+                logging.warning("WAS data files not found for GBR. Falling back to HFCS data.")
 
         if use_disagg_can_2014_reader:
             # check that only Canada is in the country names
-            if country_names != [Country("CAN")]:
+            if country_list != [Country("CAN")]:
                 raise ValueError("Only Canada is supported for this reader.")
 
             if simulation_year != 2014:
@@ -313,7 +382,7 @@ class DataReaders:
 
         if use_provincial_can_reader:
             # check that Canada is in the country names
-            if Country("CAN") not in country_names:
+            if Country("CAN") not in country_list:
                 raise ValueError("Canada must be in the country names for this reader.")
             if not regions_dict:
                 raise ValueError("Must provide regional disaggregation dictionary.")
@@ -328,7 +397,7 @@ class DataReaders:
             for key, value in regions_dict.items():
                 all_provinces.extend(value)
 
-            countries_set = set(all_provinces).union(set(country_names)) - set(regions_dict.keys())
+            countries_set = set(all_provinces).union(set(country_list)) - set(regions_dict.keys())
             # countries_set = countries_set.union(Country("ROW"))
 
             countries_and_regions = list(countries_set)
@@ -364,11 +433,10 @@ class DataReaders:
             icio[simulation_year].considered_countries = countries_and_regions
 
             for large_country, regions in regions_dict.items():
-                for region in regions:
-                    icio[simulation_year].imputed_rents[region] = (
-                        icio[simulation_year].imputed_rents[large_country] * renorm_output[region]
-                    )
-                del icio[simulation_year].imputed_rents[large_country]
+                for rents in (icio[simulation_year].imputed_rents, icio[simulation_year].paid_rents):
+                    for region in regions:
+                        rents[region] = rents[large_country] * renorm_output[region]
+                    del rents[large_country]
 
             # country_names = all_countries
         else:
@@ -380,7 +448,7 @@ class DataReaders:
             value_added_dict = {
                 country_name: icio[simulation_year].get_value_added_series(country_name)
                 * icio[simulation_year].yearly_factor
-                for country_name in country_names
+                for country_name in country_list
             }
         else:
             value_added_dict = {
@@ -395,33 +463,34 @@ class DataReaders:
             year=simulation_year,
             industries=industries,
             exchange_rates=exchange_rates,
-            country_names=country_names,
+            country_names=country_list,
             value_added_dict=value_added_dict,
             aggregation_type="Aggregate" if aggregate_industries else "All",
             proxy_country_dict=proxy_country_dict,
             regions_dict=regions_dict,
             eurostat_reader=eurostat,
             ons_reader=ons_reader,
+            use_ons_industries=use_ons_io,
         )
 
         reconcile_value_added(
             icio_reader=icio[simulation_year],
             sea_reader=structural_data,
-            country_names=country_names,
+            country_names=country_list,
             regions_dict=regions_dict,
         )
 
         add_investment_matrix_to_icio(
             icio_reader=icio[simulation_year],
             sea_reader=structural_data,
-            country_names=country_names,
+            country_names=country_list,
             regions_dict=regions_dict,
         )
 
         match_iot_with_sea(
             icio_reader=icio[simulation_year],
             sea_reader=structural_data,
-            country_names=country_names,
+            country_names=country_list,
             regions_dict=regions_dict,
         )
 
@@ -440,7 +509,7 @@ class DataReaders:
 
         ecb_reader = ECBReader(path=datapaths.ecb_path)
 
-        all_countries = list(set(country_names).union(set(proxy_country_dict.values())))
+        all_countries = list(set(country_list).union(set(proxy_country_dict.values())))
 
         compustat_firms = CompustatFirmsReader.from_raw_data(
             year=simulation_year,
@@ -472,6 +541,7 @@ class DataReaders:
             oecd_econ=oecd_econ,
             world_bank=world_bank,
             hfcs=hfcs,
+            was=was,
             eurostat=eurostat,
             ons=ons_reader,
             policy_rates=policy_rates,
@@ -696,7 +766,9 @@ class DataReaders:
 
         This method calculates consumption weights for each industry and income
         quantile, using OECD data for income distribution and ICIO data for
-        consumption shares.
+        consumption shares. An ONS industry list takes its industry mix from the
+        104-sector household-consumption column. The OECD table only tilts that
+        mix across quintiles.
 
         Args:
             year (int): Reference year
@@ -705,9 +777,16 @@ class DataReaders:
         Returns:
             pd.DataFrame: Consumption weights by industry and income quantile
         """
+        reader = self.icio[year]
+        if uses_ons_industries(list(reader.industries)):
+            household_consumption = reader.get_hh_consumption_series(country).reindex(reader.industries)
+            section_weights = self.oecd_econ.get_household_consumption_by_income_quantile(country=country, year=year)
+            section_weights.index = AGGREGATED_INDUSTRIES
+            return ons_household_quantile_weights(household_consumption, section_weights)
+
         weights_by_income = self.oecd_econ.get_household_consumption_by_income_quantile(country=country, year=year)
         weights_by_income.index = AGGREGATED_INDUSTRIES
-        consumption_shares = self.icio[year].get_consumption_shares_series(country)
+        consumption_shares = reader.get_consumption_shares_series(country)
 
         weights_by_income_all = pd.DataFrame(index=consumption_shares.index, columns=weights_by_income.columns)
 
@@ -721,13 +800,16 @@ class DataReaders:
             sub_industries = [s_ind for s_ind in sub_industries if s_ind in consumption_shares.index]
 
             shares = consumption_shares.loc[sub_industries]
-            shares /= shares.sum()
+            # Sections households no longer buy from firms (rent in L) get zero weight.
+            shares = shares.div(shares.sum()).fillna(0.0)
             agg_weights = weights_by_income.loc[aggregate_industry]
             sub_weights = pd.DataFrame(
                 np.outer(shares.values, agg_weights.values), index=sub_industries, columns=weights_by_income.columns
             )
             weights_by_income_all.loc[sub_industries] = sub_weights
 
+        weights_by_income_all = weights_by_income_all.astype(float)
+        weights_by_income_all /= weights_by_income_all.sum(axis=0)
         weights_by_income_all.index = range(weights_by_income_all.shape[0])
         weights_by_income = weights_by_income_all
         return weights_by_income
@@ -736,6 +818,63 @@ class DataReaders:
     def wiod_sea(self) -> StructuralDataReader:
         """Backward-compatible alias for the structural-data reader."""
         return self.structural_data
+
+
+def ons_household_quantile_weights(
+    household_consumption: pd.Series,
+    section_quantile_weights: pd.DataFrame,
+) -> pd.DataFrame:
+    """Quintile consumption shares whose industry mix is the ONS household column.
+
+    ``section_quantile_weights`` is the OECD section-by-quintile table. It changes
+    how much of a section each quintile buys. The products inside a section stay in
+    the proportions of ``household_consumption``.
+    """
+    consumption = household_consumption.astype(float).clip(lower=0).fillna(0.0)
+    if float(consumption.sum()) <= 0:
+        consumption = pd.Series(1.0, index=consumption.index)
+    ons_share = consumption / float(consumption.sum())
+
+    section_weights = section_quantile_weights.astype(float).clip(lower=0).fillna(0.0)
+    section_mean = section_weights.mean(axis=1).replace(0.0, np.nan)
+    tilt = section_weights.div(section_mean, axis=0).fillna(1.0)
+    neutral = pd.Series(1.0, index=tilt.columns)
+
+    def section_tilt(code: str) -> pd.Series:
+        section = ONS_SECTION[str(code)]
+        return tilt.loc[section] if section in tilt.index else neutral
+
+    aligned_tilt = pd.DataFrame(
+        [section_tilt(code) for code in ons_share.index],
+        index=ons_share.index,
+        columns=tilt.columns,
+    )
+
+    weighted = aligned_tilt.mul(ons_share, axis=0)
+    column_totals = weighted.sum(axis=0).replace(0.0, np.nan)
+    weighted = weighted.div(column_totals, axis=1).fillna(0.0)
+    weighted.index = range(len(weighted))
+    return weighted
+
+
+def _gbr_investment_fractions(
+    eurostat: EuroStatReader,
+    country: Country | str,
+    year: int,
+) -> dict[Country | str, dict[str, float]]:
+    """Firm, household and government GFCF shares for the ONS reader.
+
+    Eurostat's investment file has no GBR row. Falling through to the reader proxy
+    would either recurse or use another country, so stop here instead.
+    """
+    code = country.value if isinstance(country, Country) else str(country)
+    investment = eurostat.data["investment_percentage_of_gdp"]
+    if investment.loc[investment["geo"] == code].empty:
+        raise ValueError(
+            "ONS supply and use tables need Eurostat investment shares for GBR "
+            "(firm, household and government), and tec00132 has no GBR row."
+        )
+    return {country: eurostat.get_investment_fractions_of_country(country, year)}
 
 
 def prune_icio_dict(icio_dict: dict[int, Any], prune_date: date):
