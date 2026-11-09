@@ -134,6 +134,29 @@ def _r_hh_insolvency_rate(c):
     return c.economy.ts.get_aggregate("household_insolvency_rate")
 
 
+def _r_hm_housing_vacancy_rate(c):
+    hm_ts = c.housing_market.ts
+    houses_unoccupied = np.asarray(hm_ts.get_aggregate("total_number_of_houses_unoccupied"), dtype=float)
+    housing_stock = (
+        houses_unoccupied
+        + np.asarray(hm_ts.get_aggregate("total_number_of_houses_rented"), dtype=float)
+        + np.asarray(hm_ts.get_aggregate("total_number_of_houses_owner_occupied"), dtype=float)
+    )
+    return _safe_div(houses_unoccupied, housing_stock)
+
+
+def _r_firm_average_work_effort(c):
+    labour_inputs = np.asarray(c.firms.ts.get_aggregate("labour_inputs"), dtype=float)
+    normalised_labour_inputs = np.asarray(c.firms.ts.get_aggregate("normalised_labour_inputs"), dtype=float)
+    return _safe_div(labour_inputs, normalised_labour_inputs)
+
+
+def _r_firm_labour_inputs_per_employee(c):
+    labour_inputs = np.asarray(c.firms.ts.get_aggregate("labour_inputs"), dtype=float)
+    employees = np.asarray(c.firms.ts.get_aggregate("number_of_employees"), dtype=float)
+    return _safe_div(labour_inputs, employees)
+
+
 def _r_retrofitted_housing_proportion(c):
     """Share of houses marked retrofitted at each timestep.
 
@@ -170,6 +193,10 @@ def _r_hh_realised_investment(c):
 
 def _r_hh_extra_investment(c):
     return c.households.ts.get_aggregate("extra_investment")
+
+
+def _r_aggregate(c, agent_name: str, series_name: str):
+    return getattr(c, agent_name).ts.get_aggregate(series_name)
 
 
 def _r_hh_industry_consumption(c, industry_code: str):
@@ -316,25 +343,28 @@ def profits_by_industry(country) -> pd.DataFrame:
 
 
 REPORTING_VARIABLES = {
-    # Price / deflator indices (unsuffixed)
-    "CPI Level": _cpi,
-    "HPI Level": _hpi,
-    "Sector Price Index Electricity": lambda c: _fuel_price_index(c, _ELECTRICITY_CODES),
-    "Sector Price Index Gas": lambda c: _fuel_price_index(c, _GAS_CODES),
-    "Sector Price Index Oil": lambda c: _fuel_price_index(c, _OIL_CODES),
-    "HH Investment Price Index": _hh_investment_price_index,
-    "GDP Deflator": _gdp_deflator,
     # GDP
     "GDP_nominal": _r_gdp_nominal,
     "GDP_real": _r_gdp_real,
+    # Price / deflator indices (unsuffixed)
+    "CPI Level": _cpi,
+    "Sector Price Index Electricity": lambda c: _fuel_price_index(c, _ELECTRICITY_CODES),
+    "Sector Price Index Gas": lambda c: _fuel_price_index(c, _GAS_CODES),
+    "Sector Price Index Oil": lambda c: _fuel_price_index(c, _OIL_CODES),
+    # Jobs
+    "Unemployment Rate": lambda c: c.economy.unemployment_rate(),
+    "Wages": lambda c: c.firms.total_wages(),
     # Government
     "Government Debt_nominal": _r_gov_debt,
     "Government Debt_real": _r_gov_debt_real,
-    "Government Debt / GDP_nominal": _r_gov_debt_to_gdp_nominal,
+    "Government Debt / GDP": _r_gov_debt_to_gdp_nominal,
     "Government Revenue_nominal": _r_gov_revenue,
     "Government Revenue_real": _r_gov_revenue_real,
     "Government Deficit_nominal": _r_gov_deficit,
     "Government Deficit_real": _r_gov_deficit_real,
+    "Taxes Paid on Production": lambda c: c.firms.total_taxes_paid_on_production(),
+    "Government Consumption": lambda c: c.government_entities.total_consumption(),
+    "Central Bank Policy Rate": lambda c: _r_aggregate(c, "central_bank", "policy_rate"),
     # Household flows
     "Household Income_nominal": _r_hh_income,
     "Household Income_real": _r_hh_income_real,
@@ -361,6 +391,8 @@ REPORTING_VARIABLES = {
     # Household stocks
     "Household Debt Total_nominal": _r_hh_debt_total,
     "Household Debt Total_real": _r_hh_debt_total_real,
+    "Consumption Loan Debt": lambda c: c.households.consumption_loan_debt(),
+    "Mortgage Debt": lambda c: c.households.mortgage_debt(),
     "Household Wealth Total_nominal": _r_hh_wealth_total,
     "Household Wealth Total_real": _r_hh_wealth_total_real,
     "Household Property Wealth_nominal": _r_hh_wealth_property,
@@ -372,6 +404,80 @@ REPORTING_VARIABLES = {
     # Rates / shares (unsuffixed)
     "Retrofitted Housing Proportion": _r_retrofitted_housing_proportion,
     "Household Insolvency Rate": _r_hh_insolvency_rate,
+    # Debt and credit-market diagnostics
+    "Bank equity": lambda c: _r_aggregate(c, "banks", "equity"),
+    "Bank total outstanding loans": lambda c: _r_aggregate(c, "banks", "total_outstanding_loans"),
+    "Firm deposits": lambda c: _r_aggregate(c, "firms", "total_deposits"),
+    "Bank new loans fraction firms": lambda c: _r_aggregate(c, "banks", "new_loans_fraction_firms"),
+    "Bank new loans fraction households consumption": lambda c: _r_aggregate(
+        c, "banks", "new_loans_fraction_hh_cons"
+    ),
+    "Bank new loans fraction mortgages": lambda c: _r_aggregate(c, "banks", "new_loans_fraction_mortgages"),
+    "CM NPL firm loans": lambda c: _r_aggregate(c, "credit_market", "npl_rate_firm_loans"),
+    "CM NPL households consumption": lambda c: _r_aggregate(
+        c, "credit_market", "npl_rate_households_consumption"
+    ),
+    "CM NPL mortgages": lambda c: _r_aggregate(c, "credit_market", "npl_rate_mortgages"),
+    "CM mortgages supply constrained": lambda c: _r_aggregate(c, "credit_market", "supply_constrained_mortgages"),
+    "CM mortgages unmet demand": lambda c: _r_aggregate(c, "credit_market", "unmet_demand_mortgages"),
+    "CM mortgages unmet loan-to-income": lambda c: _r_aggregate(
+        c, "credit_market", "unmet_demand_loan_to_income_mortgages"
+    ),
+    "CM mortgages unmet loan-to-value": lambda c: _r_aggregate(
+        c, "credit_market", "unmet_demand_loan_to_value_mortgages"
+    ),
+    # Housing
+    "Houses bought": lambda c: _r_aggregate(c, "housing_market", "total_number_of_bought_houses"),
+    "Houses rented": lambda c: _r_aggregate(c, "housing_market", "total_number_of_houses_rented"),
+    "Houses sold": lambda c: _r_aggregate(c, "housing_market", "total_number_of_houses_sold"),
+    "Houses owner-occupied": lambda c: _r_aggregate(c, "housing_market", "total_number_of_houses_owner_occupied"),
+    "Houses unoccupied": lambda c: _r_aggregate(c, "housing_market", "total_number_of_houses_unoccupied"),
+    "Housing vacancy rate": _r_hm_housing_vacancy_rate,
+    "Total property value": lambda c: _r_aggregate(c, "housing_market", "property_values"),
+    "Total rent paid": lambda c: _r_aggregate(c, "economy", "total_real_rent_paid"),
+    "Total imputed rent": lambda c: _r_aggregate(c, "economy", "total_imp_rent_paid"),
+    "Total rental income": lambda c: _r_aggregate(c, "economy", "total_real_rent_rec"),
+    "Household main residence wealth": lambda c: _r_aggregate(c, "households", "wealth_main_residence"),
+    "Household other property wealth": lambda c: _r_aggregate(c, "households", "wealth_other_properties"),
+    "Target mortgages": lambda c: _r_aggregate(c, "households", "target_mortgage"),
+    "Received mortgages": lambda c: _r_aggregate(c, "households", "received_mortgages"),
+    # Goods 
+    "Imports": lambda c: c.economy.total_imports(),
+    "Exports": lambda c: c.economy.total_exports(),
+    "Sales": lambda c: c.firms.total_sales(),
+    "Gross Output": lambda c: c.firms.total_sales() + c.firms.total_taxes_paid_on_production(),
+    "Used Input Costs": lambda c: c.firms.total_used_input_costs(),
+    "Bought Input Costs": lambda c: c.firms.total_bought_input_costs(),
+    "Operating Surplus": lambda c: c.firms.total_operating_surplus(),
+    "Profits": lambda c: c.firms.total_profits(),
+    "Capital Bought": lambda c: c.firms.total_capital_bought(),
+    "Firm target production": lambda c: _r_aggregate(c, "firms", "target_production"),
+    "Firm realised production": lambda c: _r_aggregate(c, "firms", "production"),
+    "Firm estimated demand": lambda c: _r_aggregate(c, "firms", "estimated_demand"),
+    "Firm realised demand": lambda c: _r_aggregate(c, "firms", "demand"),
+    "Firm inventory": lambda c: _r_aggregate(c, "firms", "inventory"),
+    "Firm desired labour inputs": lambda c: _r_aggregate(c, "firms", "desired_labour_inputs"),
+    "Firm unconstrained target capital inputs": lambda c: _r_aggregate(
+        c, "firms", "unconstrained_target_capital_inputs"
+    ),
+    "Firm unconstrained target intermediate inputs": lambda c: _r_aggregate(
+        c, "firms", "unconstrained_target_intermediate_inputs"
+    ),
+    "Firm limiting labour inputs": lambda c: _r_aggregate(c, "firms", "labour_inputs"),
+    "Firm limiting intermediate inputs": lambda c: _r_aggregate(c, "firms", "limiting_intermediate_inputs"),
+    "Firm limiting capital inputs": lambda c: _r_aggregate(c, "firms", "limiting_capital_inputs"),
+    "Firm target capital inputs": lambda c: _r_aggregate(c, "firms", "target_capital_inputs_production"),
+    "Firm target intermediate inputs": lambda c: _r_aggregate(c, "firms", "target_intermediate_inputs_production"),
+    # Labour-market diagnostics
+    "LM desired hires": lambda c: _r_aggregate(c, "labour_market", "num_individuals_desired_hires"),
+    "LM realised hires": lambda c: _r_aggregate(c, "labour_market", "num_individuals_newly_joining"),
+    "LM regular firings": lambda c: _r_aggregate(c, "labour_market", "num_individuals_newly_fired"),
+    "LM total separations": lambda c: _r_aggregate(c, "labour_market", "num_individuals_newly_leaving"),
+    "LM employed before clearing": lambda c: _r_aggregate(
+        c, "labour_market", "num_employed_individuals_before_clearing"
+    ),
+    "Firm average work effort": _r_firm_average_work_effort,
+    "Vacancy rate": lambda c: _r_aggregate(c, "economy", "vacancy_rate"),
 }
 
 
@@ -380,7 +486,7 @@ def custom_shallow_output(
     country_code,
     variables: Dict[str, Union[Tuple[str, str], Callable]] = REPORTING_VARIABLES,
     # file_path: str,
-    include_defaults: bool = True,
+    include_defaults: bool = False,
 ):
     """
     Create and save a shallow output csv with custom variables.
