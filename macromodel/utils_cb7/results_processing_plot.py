@@ -450,9 +450,18 @@ READABLE_SCENARIOS = {
 
 def readable_scenario_name(scenario_name: str) -> str:
     """Return the human-readable scenario label, falling back to the raw name."""
-    if scenario_name in READABLE_SCENARIOS:
-        return READABLE_SCENARIOS[scenario_name]
-    return scenario_name.replace("_", " ").title()
+    if scenario_name == "ff_export_phaseout":
+        return "Fossil export phase-out"
+    phaseout_suffix = "_ff_export_phaseout"
+    phaseout = scenario_name.endswith(phaseout_suffix)
+    base_name = scenario_name[: -len(phaseout_suffix)] if phaseout else scenario_name
+    if base_name in READABLE_SCENARIOS:
+        label = READABLE_SCENARIOS[base_name]
+    else:
+        label = base_name.replace("_", " ").title()
+    if phaseout:
+        return f"{label}, fossil export phase-out"
+    return label
 
 
 SCENARIO_COLOURS = {

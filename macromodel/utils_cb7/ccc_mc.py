@@ -26,6 +26,8 @@ from macromodel.utils_cb7.extract_industry_to_industry_sales import (
 )
 from macromodel.utils_cb7.prehooks import (
     create_firm_capex_shock_hook,
+    create_firms_energy_transition_hook,
+    create_fossil_fuel_export_phaseout_hook,
     create_hh_consumption_weights_prehook,
     create_targeted_hh_inv_prehook,
 )
@@ -56,6 +58,7 @@ def ccc_hooks(
     hh_energy: bool,
     country_code: str = "GBR",
     industries: list[str] | None = None,
+    fossil_fuel_export_phaseout: bool = False,
 ):
 
     hooks = []
@@ -112,6 +115,9 @@ def ccc_hooks(
             )
         )
 
+    if fossil_fuel_export_phaseout:
+        hooks.append(create_fossil_fuel_export_phaseout_hook(country_code))
+
     return hooks
 
 
@@ -125,6 +131,7 @@ def _worker_init(
     hh_CAPEX: bool,
     hh_subsidy: bool,
     hh_energy: bool,
+    fossil_fuel_export_phaseout: bool,
     t_max,
 ):
 
@@ -155,6 +162,7 @@ def _worker_init(
             hh_energy=hh_energy,
             country_code="GBR",
             industries=list(_WORKER_DATA.industries),
+            fossil_fuel_export_phaseout=fossil_fuel_export_phaseout,
         )
 
 
@@ -301,6 +309,7 @@ def parallel_run(
     hh_CAPEX: bool | None = None,
     hh_subsidy: bool | None = None,
     hh_energy: bool | None = None,
+    fossil_fuel_export_phaseout: bool = False,
 ):
 
     if isinstance(runs, int):
@@ -384,13 +393,21 @@ def parallel_run(
             exp_name = None
 
         if exp_name is None:
-            raise ValueError("Unexpected experiment type")
+            if fossil_fuel_export_phaseout and hook_combos == 0:
+                exp_name = "ff_export_phaseout"
+            else:
+                raise ValueError("Unexpected experiment type")
+        elif fossil_fuel_export_phaseout:
+            exp_name = f"{exp_name}_ff_export_phaseout"
 
         results_path = Path(results_path).resolve() / "raw_results" / exp_name
 
         os.makedirs(results_path, exist_ok=True)
 
     else:
+
+        if fossil_fuel_export_phaseout:
+            raise ValueError("fossil_fuel_export_phaseout=True requires ccc=True.")
 
         ccc_data_path = None
 
@@ -415,6 +432,7 @@ def parallel_run(
             hh_CAPEX,
             hh_subsidy,
             hh_energy,
+            fossil_fuel_export_phaseout,
             t_max,
         ),
     ) as pool:
