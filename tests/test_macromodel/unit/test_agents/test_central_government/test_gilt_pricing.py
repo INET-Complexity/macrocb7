@@ -10,6 +10,8 @@ from macromodel.agents.central_government.func.gilt_pricing import (
     realised_prices_by_maturity,
 )
 
+PREMIA = {"default_term_premium_per_year": 0.001, "deficit_risk_premium_scale": 7.0}
+
 
 class TestGiltPricing:
     def test_gilt_clean_price_is_par_when_coupon_equals_yield(self):
@@ -25,9 +27,9 @@ class TestGiltPricing:
         assert nearest_quarter_coupon_pct(1.62) == pytest.approx(1.5)
 
     def test_deficit_risk_premium_scales_with_deficit_to_debt(self):
-        assert deficit_risk_premium_pct(deficit=10.0, debt=1000.0) == pytest.approx(0.07)
-        assert deficit_risk_premium_pct(deficit=20.0, debt=1000.0) == pytest.approx(0.14)
-        assert deficit_risk_premium_pct(deficit=-5.0, debt=1000.0) == pytest.approx(-0.035)
+        assert deficit_risk_premium_pct(deficit=10.0, debt=1000.0, scale=7.0) == pytest.approx(0.07)
+        assert deficit_risk_premium_pct(deficit=20.0, debt=1000.0, scale=7.0) == pytest.approx(0.14)
+        assert deficit_risk_premium_pct(deficit=-5.0, debt=1000.0, scale=7.0) == pytest.approx(-0.035)
 
     def test_forecast_prices_by_maturity(self):
         gilts = pd.DataFrame(
@@ -45,6 +47,7 @@ class TestGiltPricing:
             policy_rate=0.01,
             year=2019,
             quarter=1,
+            default_term_premium_per_year=PREMIA["default_term_premium_per_year"],
         )
 
         assert set(prices) == {20, 40}
@@ -68,6 +71,7 @@ class TestGiltPricing:
             policy_rate=0.01,
             year=2019,
             quarter=1,
+            default_term_premium_per_year=PREMIA["default_term_premium_per_year"],
         )
         realised_prices = realised_prices_by_maturity(
             maturities=maturities,
@@ -77,6 +81,7 @@ class TestGiltPricing:
             quarter=1,
             deficit=20.0,
             debt=1000.0,
+            **PREMIA,
         )
 
         assert realised_prices[20] <= forecast_prices[20]
@@ -104,6 +109,7 @@ class TestGiltPricing:
             quarter=1,
             deficit=10.0,
             debt=1000.0,
+            **PREMIA,
         )
 
         assert len(updated_gilts) == 2

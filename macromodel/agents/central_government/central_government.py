@@ -25,7 +25,6 @@ from macro_data.processing.synthetic_central_government.default_synthetic_centra
     compute_maturity_weights,
     total_gilts_in_issue,
 )
-from macromodel.agents.central_government.func.gilt_pricing import deficit_risk_premium_pct
 from macromodel.agents.agent import Agent
 from macromodel.agents.central_government.central_government_ts import (
     create_central_government_timeseries,
@@ -695,7 +694,7 @@ class CentralGovernment(Agent):
             return {}
 
         debt = self._current_debt()
-        deficit_risk_premium = deficit_risk_premium_pct(deficit, debt)
+        deficit_risk_premium = self.functions["gilt_pricing"].deficit_risk_premium_pct(deficit, debt)
         self.ts.deficit_risk_premium_pct.append([deficit_risk_premium])
         self.gilts_in_issue, realised_prices = self.functions["gilt_pricing"].issue_gilts_to_stock(
             gilts=self.gilts_in_issue,

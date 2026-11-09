@@ -5,16 +5,18 @@ from abc import ABC, abstractmethod
 import numpy as np
 import pandas as pd
 
-DEFAULT_TERM_PREMIUM_PER_YEAR = 0.001
-DEFICIT_RISK_PREMIUM_SCALE = 7.0
 
+def estimate_term_premium_per_year(
+    gilts: pd.DataFrame, policy_rate: float, default_term_premium_per_year: float
+) -> float:
+    """Estimate the average annual term premium over the policy rate from the gilt stock.
 
-def estimate_term_premium_per_year(gilts: pd.DataFrame, policy_rate: float) -> float:
-    """Estimate the average annual term premium over the policy rate from the gilt stock."""
+    Falls back to ``default_term_premium_per_year`` when no gilt has a positive maturity.
+    """
     years = gilts["quarters_til_maturity"] / 4
     positive_maturity = years > 0
     if not positive_maturity.any():
-        return DEFAULT_TERM_PREMIUM_PER_YEAR
+        return default_term_premium_per_year
 
     spread_per_year = (gilts.loc[positive_maturity, "interest_rate"] / 100 - policy_rate) / years[positive_maturity]
     return float(
@@ -40,14 +42,14 @@ def nearest_quarter_coupon_pct(rate_pct: float) -> float:
     return float(np.round(rate_pct * 4) / 4)
 
 
-def deficit_risk_premium_pct(deficit: float, debt: float) -> float:
+def deficit_risk_premium_pct(deficit: float, debt: float, scale: float) -> float:
     """Return the auction risk premium in percentage points from the fiscal position.
 
-    Scaled as ``7 * deficit / debt``, so a quarterly deficit of 1% of debt adds 0.07pp
-    to the realised yield and a 2% deficit-to-debt ratio adds 0.14pp.
+    Computed as ``scale * deficit / debt``. With a scale of 7, a quarterly deficit of 1%
+    of debt adds 0.07pp to the realised yield and a 2% deficit-to-debt ratio adds 0.14pp.
     """
     reference_stock = max(debt, 1.0)
-    return DEFICIT_RISK_PREMIUM_SCALE * (deficit / reference_stock)
+    return scale * (deficit / reference_stock)
 
 
 def gilt_clean_price(coupon_pct: float, yield_pct: float, quarters_til_maturity: int) -> float:
@@ -92,13 +94,16 @@ def forecast_prices_by_maturity(
     policy_rate: float,
     year: int,
     quarter: int,
+    default_term_premium_per_year: float,
 ) -> dict[int, float]:
     """Forecast clean auction prices for issuance at each requested maturity bucket."""
     if not maturities:
         return {}
 
     gilts_with_maturity = _gilts_with_current_maturity(gilts, year, quarter)
-    term_premium_per_year = estimate_term_premium_per_year(gilts_with_maturity, policy_rate)
+    term_premium_per_year = estimate_term_premium_per_year(
+        gilts_with_maturity, policy_rate, default_term_premium_per_year
+    )
 
     prices = {}
     for quarters_til_maturity in maturities:
@@ -120,14 +125,18 @@ def realised_prices_by_maturity(
     quarter: int,
     deficit: float,
     debt: float,
+    default_term_premium_per_year: float,
+    deficit_risk_premium_scale: float,
 ) -> dict[int, float]:
     """Return realised clean auction prices including a deficit-based risk premium."""
     if not maturities:
         return {}
 
     gilts_with_maturity = _gilts_with_current_maturity(gilts, year, quarter)
-    term_premium_per_year = estimate_term_premium_per_year(gilts_with_maturity, policy_rate)
-    risk_premium_pct = deficit_risk_premium_pct(deficit, debt)
+    term_premium_per_year = estimate_term_premium_per_year(
+        gilts_with_maturity, policy_rate, default_term_premium_per_year
+    )
+    risk_premium_pct = deficit_risk_premium_pct(deficit, debt, deficit_risk_premium_scale)
 
     prices = {}
     for quarters_til_maturity in maturities:
@@ -184,14 +193,18 @@ def issue_gilts_to_stock(
     quarter: int,
     deficit: float,
     debt: float,
+    default_term_premium_per_year: float,
+    deficit_risk_premium_scale: float,
 ) -> tuple[pd.DataFrame, dict[int, float]]:
     """Issue new gilts and return the updated stock plus realised prices by maturity."""
     if not issuance_mix:
         return gilts, {}
 
     gilts_with_maturity = _gilts_with_current_maturity(gilts, year, quarter)
-    term_premium_per_year = estimate_term_premium_per_year(gilts_with_maturity, policy_rate)
-    risk_premium_pct = deficit_risk_premium_pct(deficit, debt)
+    term_premium_per_year = estimate_term_premium_per_year(
+        gilts_with_maturity, policy_rate, default_term_premium_per_year
+    )
+    risk_premium_pct = deficit_risk_premium_pct(deficit, debt, deficit_risk_premium_scale)
 
     new_rows = []
     realised_prices = {}
@@ -254,13 +267,31 @@ class GiltPricingModel(ABC):
         """Issue new gilts and return the updated stock plus realised prices by maturity."""
         pass
 
+    @abstractmethod
+    def deficit_risk_premium_pct(self, deficit: float, debt: float) -> float:
+        """Return the auction risk premium in percentage points from the fiscal position."""
+        pass
+
 
 class ScalarPremia(GiltPricingModel):
     """Gilt pricing from a single stock-implied term premium per year of maturity.
 
     Forecast yields are ``policy_rate + term_premium_per_year * years``. Realised
     auction yields add a deficit-based risk premium on top.
+
+    Args:
+        default_term_premium_per_year: Term premium used when no gilt in issue has a
+            positive maturity.
+        deficit_risk_premium_scale: Percentage points of risk premium per unit of the
+            quarterly deficit-to-debt ratio.
     """
+
+    def __init__(self, default_term_premium_per_year: float, deficit_risk_premium_scale: float) -> None:
+        self.default_term_premium_per_year = default_term_premium_per_year
+        self.deficit_risk_premium_scale = deficit_risk_premium_scale
+
+    def deficit_risk_premium_pct(self, deficit: float, debt: float) -> float:
+        return deficit_risk_premium_pct(deficit, debt, self.deficit_risk_premium_scale)
 
     def forecast_prices_by_maturity(
         self,
@@ -276,6 +307,7 @@ class ScalarPremia(GiltPricingModel):
             policy_rate=policy_rate,
             year=year,
             quarter=quarter,
+            default_term_premium_per_year=self.default_term_premium_per_year,
         )
 
     def issue_gilts_to_stock(
@@ -296,4 +328,6 @@ class ScalarPremia(GiltPricingModel):
             quarter=quarter,
             deficit=deficit,
             debt=debt,
+            default_term_premium_per_year=self.default_term_premium_per_year,
+            deficit_risk_premium_scale=self.deficit_risk_premium_scale,
         )
