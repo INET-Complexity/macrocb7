@@ -11,16 +11,12 @@ class TestDMOReader:
         assert len(reader.gilts_in_issue) == 74
         assert len(reader.gilt_holders) == 8
         assert reader.gilts_in_issue["amount_in_issue_mn"].sum() == pytest.approx(1_484_727.7)
-        assert reader.gilt_holders.loc[
-            reader.gilt_holders["holder"] == "overseas", "amount_mn"
-        ].iloc[0] == pytest.approx(556_491.0)
+        assert reader.gilt_holders.loc[reader.gilt_holders["holder"] == "overseas", "amount_mn"].iloc[
+            0
+        ] == pytest.approx(556_491.0)
 
-        gilts_display = reader.gilts_in_issue[
-            ["name", "gilt_type", "maturity_date", "amount_in_issue_mn"]
-        ]
-        holdings_display = reader.gilt_holders[
-            ["holder", "holder_label_raw", "amount_mn", "share_pct"]
-        ]
+        gilts_display = reader.gilts_in_issue[["name", "gilt_type", "maturity_date", "amount_in_issue_mn"]]
+        holdings_display = reader.gilt_holders[["holder", "holder_label_raw", "amount_mn", "share_pct"]]
 
         print("\nGilts in issue:")
         print(gilts_display.to_string(index=False))

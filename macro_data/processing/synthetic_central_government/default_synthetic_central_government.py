@@ -79,9 +79,7 @@ def process_gilt_holders(gilt_holders: pd.DataFrame) -> pd.DataFrame:
 def recompute_coupon_due(gilts: pd.DataFrame) -> pd.DataFrame:
     """Set semi-annual ``coupon_due`` from coupon rate (percent) and amount in issue."""
     gilts = gilts.copy()
-    gilts["coupon_due"] = (
-        0.5 * (gilts["interest_rate"].astype(float) / 100) * gilts["amount_in_issue"].astype(float)
-    )
+    gilts["coupon_due"] = 0.5 * (gilts["interest_rate"].astype(float) / 100) * gilts["amount_in_issue"].astype(float)
     return gilts
 
 
@@ -156,9 +154,7 @@ def process_gilts_in_issue(gilts_in_issue: pd.DataFrame, year: int, quarter: int
     gilts["maturity_year"] = gilts["name"].map(_maturity_year_from_name)
     gilts["maturity_quarter"] = ((maturity_dates.dt.month - 1) // 3 + 1).astype("Int64")
 
-    gilts["quarters_til_maturity"] = (gilts["maturity_year"] - year) * 4 + (
-        gilts["maturity_quarter"] - quarter
-    )
+    gilts["quarters_til_maturity"] = (gilts["maturity_year"] - year) * 4 + (gilts["maturity_quarter"] - quarter)
 
     index_linked = gilts["gilt_type"] == "index-linked"
     missing_uplifted = gilts["uplifted_amount"].isna()

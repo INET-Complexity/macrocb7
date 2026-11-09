@@ -59,9 +59,7 @@ def resolve_initialisation_csv(directory: Path, year_month: str) -> Path:
 
     matches = sorted(path for path in directory.glob("*.csv") if path.name[:7] == year_month)
     if not matches:
-        raise FileNotFoundError(
-            f"No DMO CSV found with filename prefix {year_month} in {directory}"
-        )
+        raise FileNotFoundError(f"No DMO CSV found with filename prefix {year_month} in {directory}")
     return matches[0]
 
 

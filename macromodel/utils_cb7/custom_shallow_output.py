@@ -371,6 +371,7 @@ REPORTING_VARIABLES = {
     "Taxes Paid on Production": lambda c: c.firms.total_taxes_paid_on_production(),
     "Government Consumption": lambda c: c.government_entities.total_consumption(),
     "Central Bank Policy Rate": lambda c: _r_aggregate(c, "central_bank", "policy_rate"),
+    "Deficit Risk Premium (pp)": lambda c: c.central_government.ts.get_aggregate("deficit_risk_premium_pct"),
     # Household flows
     "Household Income_nominal": _r_hh_income,
     "Household Income_real": _r_hh_income_real,
@@ -417,34 +418,7 @@ REPORTING_VARIABLES = {
     "Bank new loans fraction firms": lambda c: _r_aggregate(c, "banks", "new_loans_fraction_firms"),
     "Bank new loans fraction households consumption": lambda c: _r_aggregate(c, "banks", "new_loans_fraction_hh_cons"),
     "Bank new loans fraction mortgages": lambda c: _r_aggregate(c, "banks", "new_loans_fraction_mortgages"),
-    "CM NPL firm loans": lambda c: _r_aggregate(c, "credit_market", "npl_rate_firm_loans"),
-    "CM NPL households consumption": lambda c: _r_aggregate(c, "credit_market", "npl_rate_households_consumption"),
-    "CM NPL mortgages": lambda c: _r_aggregate(c, "credit_market", "npl_rate_mortgages"),
-    "CM mortgages supply constrained": lambda c: _r_aggregate(c, "credit_market", "supply_constrained_mortgages"),
-    "CM mortgages unmet borrower restrictions": lambda c: _r_aggregate(
-        c, "credit_market", "unmet_demand_borrower_restrictions_mortgages"
-    ),
-    "CM mortgages unmet lender supply": lambda c: _r_aggregate(
-        c, "credit_market", "unmet_demand_lender_supply_mortgages"
-    ),
-    "CM mortgages unmet loan-to-income": lambda c: _r_aggregate(
-        c, "credit_market", "unmet_demand_loan_to_income_mortgages"
-    ),
-    "CM mortgages unmet loan-to-value": lambda c: _r_aggregate(
-        c, "credit_market", "unmet_demand_loan_to_value_mortgages"
-    ),
     # Housing
-    "Houses bought": lambda c: _r_aggregate(c, "housing_market", "total_number_of_bought_houses"),
-    "Houses rented": lambda c: _r_aggregate(c, "housing_market", "total_number_of_houses_rented"),
-    "Houses owner-occupied": lambda c: _r_aggregate(c, "housing_market", "total_number_of_houses_owner_occupied"),
-    "Houses unoccupied": lambda c: _r_aggregate(c, "housing_market", "total_number_of_houses_unoccupied"),
-    "Housing vacancy rate": _r_hm_housing_vacancy_rate,
-    "Total property value": lambda c: _r_aggregate(c, "housing_market", "property_values"),
-    "Total rent paid": lambda c: _r_aggregate(c, "economy", "total_real_rent_paid"),
-    "Total imputed rent": lambda c: _r_aggregate(c, "economy", "total_imp_rent_paid"),
-    "Total rental income": lambda c: _r_aggregate(c, "economy", "total_real_rent_rec"),
-    "Household main residence wealth": lambda c: _r_aggregate(c, "households", "wealth_main_residence"),
-    "Household other property wealth": lambda c: _r_aggregate(c, "households", "wealth_other_properties"),
     "Target mortgages": lambda c: _r_aggregate(c, "households", "target_mortgage"),
     "Received mortgages": lambda c: _r_aggregate(c, "households", "received_mortgages"),
     # Goods
@@ -461,27 +435,7 @@ REPORTING_VARIABLES = {
     "Firm realised production": lambda c: _r_aggregate(c, "firms", "production"),
     "Firm estimated demand": lambda c: _r_aggregate(c, "firms", "estimated_demand"),
     "Firm realised demand": lambda c: _r_aggregate(c, "firms", "demand"),
-    "Firm inventory": lambda c: _r_aggregate(c, "firms", "inventory"),
-    "Firm desired labour inputs": lambda c: _r_aggregate(c, "firms", "desired_labour_inputs"),
-    "Firm unconstrained target capital inputs": lambda c: _r_aggregate(
-        c, "firms", "unconstrained_target_capital_inputs"
-    ),
-    "Firm unconstrained target intermediate inputs": lambda c: _r_aggregate(
-        c, "firms", "unconstrained_target_intermediate_inputs"
-    ),
-    "Firm limiting labour inputs": lambda c: _r_aggregate(c, "firms", "labour_inputs"),
-    "Firm limiting intermediate inputs": lambda c: _r_aggregate(c, "firms", "limiting_intermediate_inputs"),
-    "Firm limiting capital inputs": lambda c: _r_aggregate(c, "firms", "limiting_capital_inputs"),
-    "Firm target capital inputs": lambda c: _r_aggregate(c, "firms", "target_capital_inputs_production"),
-    "Firm target intermediate inputs": lambda c: _r_aggregate(c, "firms", "target_intermediate_inputs_production"),
     # Labour-market diagnostics
-    "LM desired hires": lambda c: _r_aggregate(c, "labour_market", "num_individuals_desired_hires"),
-    "LM realised hires": lambda c: _r_aggregate(c, "labour_market", "num_individuals_newly_joining"),
-    "LM regular firings": lambda c: _r_aggregate(c, "labour_market", "num_individuals_newly_fired"),
-    "LM total separations": lambda c: _r_aggregate(c, "labour_market", "num_individuals_newly_leaving"),
-    "LM employed before clearing": lambda c: _r_aggregate(
-        c, "labour_market", "num_employed_individuals_before_clearing"
-    ),
     "Firm average work effort": _r_firm_average_work_effort,
     "Vacancy rate": lambda c: _r_aggregate(c, "economy", "vacancy_rate"),
 }
