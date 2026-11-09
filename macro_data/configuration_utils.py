@@ -184,7 +184,7 @@ def default_data_configuration(
     scale: dict[str | Country, int] | int = 10_000,
     seed: Optional[int] = None,
     use_disagg_can_2014_reader: bool = False,
-    use_ons_io: bool = True,
+    use_ons_io: Optional[bool] = None,
     time_unit: int = 3,
 ) -> DataConfiguration:
     """
@@ -216,6 +216,9 @@ def default_data_configuration(
             system time.
         use_disagg_can_2014_reader (bool): Whether to use Canada's disaggregated
             energy sector reader. Only applicable when modeling Canada alone.
+        use_ons_io (Optional[bool]): Whether to use the ONS supply-use tables instead of
+            the OECD ICIO for GBR. If None, uses them only when GBR is the sole country
+            and has no proxy country.
 
     Returns:
         DataConfiguration: Complete configuration object ready for model initialization.
@@ -261,17 +264,18 @@ def default_data_configuration(
         if countries != ["CAN"]:
             raise ValueError("If using the disaggregated reader for Canada, only CAN can be in the list of countries.")
 
+    country_objects = [Country(country) if isinstance(country, str) else country for country in countries]
+    proxies = [
+        proxy
+        for key, proxy in (proxy_country_dict or {}).items()
+        if (Country(key) if isinstance(key, str) else key) in country_objects and proxy is not None
+    ]
+    if use_ons_io is None:
+        use_ons_io = country_objects == [Country("GBR")] and not proxies
+
     if use_ons_io:
         # The ONS workbook replaces both the 18-sector and the detailed ICIO lists.
         aggregate_industries = False
-        country_objects = [Country(country) if isinstance(country, str) else country for country in countries]
-        proxies = []
-        if proxy_country_dict:
-            proxies = [
-                proxy
-                for key, proxy in proxy_country_dict.items()
-                if (Country(key) if isinstance(key, str) else key) in country_objects and proxy is not None
-            ]
         assert_ons_io_allowed(
             countries=country_objects,
             proxy_countries=proxies,

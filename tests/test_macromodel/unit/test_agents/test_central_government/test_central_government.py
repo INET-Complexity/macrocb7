@@ -190,7 +190,8 @@ class TestCentralGovernment:
 
         assert len(test_central_government.gilts_in_issue) == 2
         assert 20 in realised_prices
-        assert test_central_government.ts.current("deficit_risk_premium_pct")[0] == pytest.approx(0.07)
+        scale = test_central_government.functions["gilt_pricing"].deficit_risk_premium_scale
+        assert test_central_government.ts.current("deficit_risk_premium_pct")[0] == pytest.approx(scale * 10.0 / 1000.0)
         new_gilt = test_central_government.gilts_in_issue.iloc[-1]
         assert new_gilt["interest_rate"] % 0.25 == pytest.approx(0.0)
         assert new_gilt["amount_in_issue"] * realised_prices[20] / 100 == pytest.approx(50.0)
