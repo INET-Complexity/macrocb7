@@ -436,7 +436,6 @@ REPORTING_VARIABLES = {
     # Housing
     "Houses bought": lambda c: _r_aggregate(c, "housing_market", "total_number_of_bought_houses"),
     "Houses rented": lambda c: _r_aggregate(c, "housing_market", "total_number_of_houses_rented"),
-    "Houses sold": lambda c: _r_aggregate(c, "housing_market", "total_number_of_houses_sold"),
     "Houses owner-occupied": lambda c: _r_aggregate(c, "housing_market", "total_number_of_houses_owner_occupied"),
     "Houses unoccupied": lambda c: _r_aggregate(c, "housing_market", "total_number_of_houses_unoccupied"),
     "Housing vacancy rate": _r_hm_housing_vacancy_rate,
