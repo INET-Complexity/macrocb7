@@ -13,13 +13,19 @@ The central government plays a crucial role in:
 - Public finance management
 """
 
-from typing import Any
+from typing import Any, Optional
 
 import h5py
 import numpy as np
+import pandas as pd
 
 from macro_data import SyntheticCentralGovernment
 from macro_data.processing import TaxData
+from macro_data.processing.synthetic_central_government.default_synthetic_central_government import (
+    compute_maturity_weights,
+    total_gilts_in_issue,
+)
+from macromodel.agents.central_government.func.gilt_pricing import deficit_risk_premium_pct
 from macromodel.agents.agent import Agent
 from macromodel.agents.central_government.central_government_ts import (
     create_central_government_timeseries,
@@ -28,6 +34,28 @@ from macromodel.agents.individuals.individual_properties import ActivityStatus
 from macromodel.configurations import CentralGovernmentConfiguration
 from macromodel.timeseries import TimeSeries
 from macromodel.util.function_mapping import functions_from_model, update_functions
+
+INDEX_LINKED_GILT_TYPE = "index-linked"
+
+
+def _index_linked_mask(gilts: pd.DataFrame) -> pd.Series:
+    return gilts["gilt_type"] == INDEX_LINKED_GILT_TYPE
+
+
+def _coupon_payments_due(gilts: pd.DataFrame, paying: pd.Series) -> float:
+    payments = gilts.loc[paying, "coupon_due"].astype(float).copy()
+    if "gilt_type" in gilts.columns and "index_ratio" in gilts.columns:
+        index_linked = paying & _index_linked_mask(gilts)
+        payments.loc[index_linked] *= gilts.loc[index_linked, "index_ratio"].astype(float)
+    return float(payments.sum())
+
+
+def _redemption_amount_due(gilts: pd.DataFrame, maturing: pd.Series) -> float:
+    amounts = gilts.loc[maturing, "amount_in_issue"].astype(float).copy()
+    if "gilt_type" in gilts.columns and "uplifted_amount" in gilts.columns:
+        index_linked = maturing & _index_linked_mask(gilts)
+        amounts.loc[index_linked] = gilts.loc[index_linked, "uplifted_amount"].astype(float)
+    return float(amounts.sum())
 
 
 class CentralGovernment(Agent):
@@ -50,6 +78,8 @@ class CentralGovernment(Agent):
         states (dict[str, float | np.ndarray]): Current state variables including
             tax rates and benefit models
         ts (TimeSeries): Time series data for government variables
+        gilts_in_issue (Optional[pd.DataFrame]): Processed UK gilts in issue (GBR only)
+        target_maturity_weights (Optional[dict[int, float]]): Target gilt stock mix by quarters to maturity
     """
 
     def __init__(
@@ -60,6 +90,8 @@ class CentralGovernment(Agent):
         functions: dict[str, Any],
         ts: TimeSeries,
         states: dict[str, float | np.ndarray | list[np.ndarray]],
+        gilts_in_issue: Optional[pd.DataFrame] = None,
+        target_maturity_weights: Optional[dict[int, float]] = None,
     ):
         """Initialize the Central Government agent.
 
@@ -81,6 +113,14 @@ class CentralGovernment(Agent):
             states,
         )
         self.functions = functions
+        self.gilts_in_issue = gilts_in_issue.copy() if gilts_in_issue is not None else None
+        self.initial_gilts_in_issue = self.gilts_in_issue.copy() if self.gilts_in_issue is not None else None
+        self.target_maturity_weights = (
+            dict(target_maturity_weights) if target_maturity_weights is not None else None
+        )
+        self.initial_target_maturity_weights = (
+            dict(self.target_maturity_weights) if self.target_maturity_weights is not None else None
+        )
 
     @classmethod
     def from_pickled_agent(
@@ -137,6 +177,19 @@ class CentralGovernment(Agent):
             number_of_unemployed_individuals=number_of_unemployed_individuals,
         )
 
+        gilts_in_issue = (
+            synthetic_central_government.gilts_in_issue.copy()
+            if synthetic_central_government.gilts_in_issue is not None
+            else None
+        )
+        target_maturity_weights = (
+            dict(synthetic_central_government.maturity_weights)
+            if synthetic_central_government.maturity_weights is not None
+            else None
+        )
+        if gilts_in_issue is not None and not gilts_in_issue.empty:
+            ts.dicts["debt"] = [np.array([total_gilts_in_issue(gilts_in_issue)])]
+
         return cls(
             country_name,
             all_country_names,
@@ -144,6 +197,8 @@ class CentralGovernment(Agent):
             functions,
             ts,
             states,
+            gilts_in_issue=gilts_in_issue,
+            target_maturity_weights=target_maturity_weights,
         )
 
     def reset(self, configuration: CentralGovernmentConfiguration):
@@ -157,6 +212,10 @@ class CentralGovernment(Agent):
                 parameters for the reset state
         """
         self.gen_reset()
+        if self.initial_gilts_in_issue is not None:
+            self.gilts_in_issue = self.initial_gilts_in_issue.copy()
+        if self.initial_target_maturity_weights is not None:
+            self.target_maturity_weights = dict(self.initial_target_maturity_weights)
         update_functions(
             model=configuration.functions, loc="macromodel.agents.central_government", functions=self.functions
         )
@@ -371,12 +430,19 @@ class CentralGovernment(Agent):
             + household_rent_paid_to_government
         )
 
+    def _current_debt(self) -> float:
+        """Return the latest debt level as a scalar (£)."""
+        debt = self.ts.current("debt")
+        if isinstance(debt, (np.ndarray, list)):
+            return float(debt[0])
+        return float(debt)
+
     def compute_deficit(
         self,
         current_ind_activity: np.ndarray,
         current_household_social_transfers: np.ndarray,
         current_government_nominal_amount_spent: np.ndarray,
-        government_interest_rates: float,
+        government_interest_rates: float, 
     ) -> np.ndarray:
         """Calculate the government deficit.
 
@@ -385,7 +451,9 @@ class CentralGovernment(Agent):
         - Unemployment benefits
         - Social transfers
         - Government spending
-        - Interest payments
+        - Interest payments: policy rate on debt for non-GBR countries; gilt
+          coupons and redemptions for GBR (recorded before ``compute_deficit``).
+        
         And:
         - Total revenue
 
@@ -404,26 +472,242 @@ class CentralGovernment(Agent):
         )
         total_household_social_transfers = np.sum(current_household_social_transfers)
         all_benefits = total_unemployment_benefits + total_household_social_transfers
-        interest_payments = government_interest_rates * self.ts.current("debt")[0]
+        if self.gilts_in_issue is None:
+            interest_payments = government_interest_rates * self._current_debt()
+        else:
+            interest_payments = (
+                self.ts.current("total_gilts_redemptions")[0]
+                + self.ts.current("total_gilts_coupons_paid")[0]
+            )
+            
         return np.array(
             [
                 all_benefits
                 + np.sum(current_government_nominal_amount_spent)
-                + interest_payments
                 - self.ts.current("revenue")[0]
+                + interest_payments
             ]
         )
 
     def compute_debt(self) -> np.ndarray:
-        """Update government debt level.
+        """Return government debt from the current gilt stock.
 
-        Calculates new debt level by adding current deficit
-        to existing debt stock.
+        When ``gilts_in_issue`` is tracked, debt is the sum of nominal amounts for
+        conventional gilts and uplifted amounts for index-linked gilts. This should
+        be appended after gilt issuance each period so debt reflects the updated
+        stock rather than the fiscal deficit directly.
 
         Returns:
-            np.ndarray: Updated government debt level
+            np.ndarray: Government debt level (£)
         """
-        return np.array([self.ts.current("debt")[0] + self.ts.current("deficit")[0]])
+        if self.gilts_in_issue is not None:
+            return np.array([total_gilts_in_issue(self.gilts_in_issue)])
+
+        return np.array([self._current_debt() + self.ts.current("deficit")[0]])
+
+    def revalue_ilg(self, rpi_inflation: float) -> None:
+        """Revalue index-linked gilts for the current period's RPI inflation.
+
+        Updates ``index_ratio`` and ``uplifted_amount`` for index-linked
+        gilts before coupon payments and redemptions are calculated.
+
+        Args:
+            rpi_inflation (float): Quarterly RPI inflation rate (decimal)
+        """
+        if self.gilts_in_issue is None or self.gilts_in_issue.empty:
+            return
+        if "gilt_type" not in self.gilts_in_issue.columns:
+            return
+
+        index_linked = _index_linked_mask(self.gilts_in_issue)
+        if not index_linked.any():
+            return
+
+        inflation_factor = 1.0 + rpi_inflation
+        self.gilts_in_issue.loc[index_linked, "index_ratio"] *= inflation_factor
+
+        if "uplifted_amount" not in self.gilts_in_issue.columns:
+            self.gilts_in_issue["uplifted_amount"] = np.nan
+
+        missing_uplifted = index_linked & self.gilts_in_issue["uplifted_amount"].isna()
+        self.gilts_in_issue.loc[missing_uplifted, "uplifted_amount"] = (
+            self.gilts_in_issue.loc[missing_uplifted, "amount_in_issue"]
+            * self.gilts_in_issue.loc[missing_uplifted, "index_ratio"]
+        )
+        self.gilts_in_issue.loc[index_linked, "uplifted_amount"] *= inflation_factor
+
+    def make_coupon_payments(self, quarter: int) -> float:
+        """Pay gilt coupons due in the current quarter.
+
+        In quarters 1 and 3, sums ``coupon_due`` for gilts with ``coupon_q1q3 == 1``.
+        In quarters 2 and 4, sums ``coupon_due`` for gilts with ``coupon_q2q4 == 1``.
+
+        Args:
+            quarter (int): Current calendar quarter (1-4)
+
+        Returns:
+            float: Total coupon payments in £ (zero for non-GBR countries)
+        """
+        if self.gilts_in_issue is None or self.gilts_in_issue.empty:
+            total_coupons_paid = 0.0
+        elif quarter in (1, 3):
+            paying = self.gilts_in_issue["coupon_q1q3"] == 1
+            total_coupons_paid = _coupon_payments_due(self.gilts_in_issue, paying)
+        elif quarter in (2, 4):
+            paying = self.gilts_in_issue["coupon_q2q4"] == 1
+            total_coupons_paid = _coupon_payments_due(self.gilts_in_issue, paying)
+        else:
+            total_coupons_paid = 0.0
+
+        self.ts.total_gilts_coupons_paid.append([total_coupons_paid])
+        return total_coupons_paid
+
+    def make_redemptions(self, year: int, quarter: int) -> float:
+        """Redeem gilts maturing in the current quarter.
+
+        Sums ``amount_in_issue`` for maturing gilts and removes them from
+        ``gilts_in_issue``.
+
+        Args:
+            year (int): Current calendar year
+            quarter (int): Current calendar quarter (1-4)
+
+        Returns:
+            float: Total redemptions in £mn (zero for non-GBR countries)
+        """
+        if self.gilts_in_issue is None or self.gilts_in_issue.empty:
+            total_gilts_redemptions = 0.0
+        else:
+            maturing = (self.gilts_in_issue["maturity_year"] == year) & (
+                self.gilts_in_issue["maturity_quarter"] == quarter
+            )
+            total_gilts_redemptions = _redemption_amount_due(self.gilts_in_issue, maturing)
+            self.gilts_in_issue = self.gilts_in_issue.loc[~maturing].reset_index(drop=True)
+
+        self.ts.total_gilts_redemptions.append([total_gilts_redemptions])
+        return total_gilts_redemptions
+
+    def target_maturity_mix(self, deficit: float, year: int, quarter: int) -> dict[int, float]:
+        """Split issuance across maturities to move the stock mix toward its target.
+
+        Compares the target stock weights from initialisation with the current mix
+        (after redemptions, with ``quarters_til_maturity`` updated for the date).
+        Issuance is allocated across buckets with positive weight gaps; if no bucket
+        is underweight, issuance follows the target mix.
+
+        Args:
+            deficit (float): Fiscal deficit to cover through new issuance (£)
+            year (int): Current calendar year
+            quarter (int): Current calendar quarter (1-4)
+
+        Returns:
+            dict[int, float]: New issuance amount (£) by ``quarters_til_maturity``
+        """
+        if (
+            self.gilts_in_issue is None
+            or self.target_maturity_weights is None
+            or deficit <= 0
+        ):
+            return {}
+
+        gilts = self.gilts_in_issue.copy()
+        gilts["quarters_til_maturity"] = (gilts["maturity_year"] - year) * 4 + (
+            gilts["maturity_quarter"] - quarter
+        )
+        current_weights = compute_maturity_weights(gilts)
+
+        issue_weights = {
+            maturity: max(self.target_maturity_weights[maturity] - current_weights.get(maturity, 0.0), 0.0)
+            for maturity in self.target_maturity_weights
+        }
+        total_issue_weight = sum(issue_weights.values())
+        if total_issue_weight == 0:
+            issue_weights = dict(self.target_maturity_weights)
+            total_issue_weight = sum(issue_weights.values())
+
+        return {
+            maturity: deficit * weight / total_issue_weight
+            for maturity, weight in issue_weights.items()
+            if weight > 0
+        }
+
+    def forecast_gilt_prices(
+        self,
+        maturities: dict[int, float],
+        policy_rate: float,
+        year: int,
+        quarter: int,
+    ) -> dict[int, float]:
+        """Estimate clean auction prices for planned gilt issuance by maturity.
+
+        Forecasts a maturity-specific yield from the policy rate plus an estimated
+        term premium, sets the new-issue coupon at the DMO 0.25% tick below that
+        yield, and prices the gilt on a semi-annual convention.
+
+        Args:
+            maturities (dict[int, float]): Planned issuance buckets keyed by
+                ``quarters_til_maturity`` (values are cash amounts, only keys are used)
+            policy_rate (float): Current central bank policy rate (decimal, e.g. 0.02)
+            year (int): Current calendar year
+            quarter (int): Current calendar quarter (1-4)
+
+        Returns:
+            dict[int, float]: Forecast clean price per £100 nominal by maturity bucket
+        """
+        if self.gilts_in_issue is None or self.gilts_in_issue.empty or not maturities:
+            return {}
+
+        return self.functions["gilt_pricing"].forecast_prices_by_maturity(
+            maturities=maturities,
+            gilts=self.gilts_in_issue,
+            policy_rate=policy_rate,
+            year=year,
+            quarter=quarter,
+        )
+
+    def issue_gilts(
+        self,
+        issuance_mix: dict[int, float],
+        policy_rate: float,
+        year: int,
+        quarter: int,
+        deficit: float,
+    ) -> dict[int, float]:
+        """Issue new gilts to meet the cash targets in ``issuance_mix``.
+
+        Realised yields add a deficit-based risk premium to the forecast yield curve.
+        Nominal issued in each bucket is ``cash_target / (realised_price / 100)``.
+
+        Args:
+            issuance_mix (dict[int, float]): Cash to raise (£) by ``quarters_til_maturity``
+            policy_rate (float): Current central bank policy rate (decimal)
+            year (int): Current calendar year
+            quarter (int): Current calendar quarter (1-4)
+            deficit (float): Current fiscal deficit (£)
+
+        Returns:
+            dict[int, float]: Realised clean price per £100 nominal by maturity bucket
+        """
+        if self.gilts_in_issue is None or self.gilts_in_issue.empty or not issuance_mix:
+            self.ts.deficit_risk_premium_pct.append([0.0])
+            if self.gilts_in_issue is not None:
+                self.ts.debt.append(self.compute_debt())
+            return {}
+
+        debt = self._current_debt()
+        deficit_risk_premium = deficit_risk_premium_pct(deficit, debt)
+        self.ts.deficit_risk_premium_pct.append([deficit_risk_premium])
+        self.gilts_in_issue, realised_prices = self.functions["gilt_pricing"].issue_gilts_to_stock(
+            gilts=self.gilts_in_issue,
+            issuance_mix=issuance_mix,
+            policy_rate=policy_rate,
+            year=year,
+            quarter=quarter,
+            deficit=deficit,
+            debt=debt,
+        )
+        self.ts.debt.append(self.compute_debt())
+        return realised_prices
 
     def save_to_h5(self, group: h5py.Group):
         """Save government data to HDF5 format.

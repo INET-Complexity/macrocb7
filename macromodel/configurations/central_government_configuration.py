@@ -17,9 +17,16 @@ class SocialHousing(BaseModel):
     parameters: dict = {"rent_as_fraction_of_unemployment_rate": 0.25}
 
 
+class GiltPricing(BaseModel):
+    name: Literal["ScalarPremia"] = "ScalarPremia"
+    path_name: str = "gilt_pricing"
+    parameters: dict = {}
+
+
 class CentralGovernmentFunctions(BaseModel):
     social_benefits: SocialBenefits = SocialBenefits()
     social_housing: SocialHousing = SocialHousing()
+    gilt_pricing: GiltPricing = GiltPricing()
 
 
 class CentralGovernmentConfiguration(BaseModel):

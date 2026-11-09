@@ -97,6 +97,7 @@ class DataPaths:
         compustat_firms_quarterly_path (Path): Path to quarterly Compustat firms data
         compustat_banks_path (Path): Path to Compustat banks data
         emissions_path (Path): Path to emissions data
+        dmo_path (Path): Path to UK DMO gilt data
     """
 
     goods_criticality_path: Path
@@ -118,6 +119,7 @@ class DataPaths:
     compustat_firms_quarterly_path: Path
     compustat_banks_path: Path
     emissions_path: Path
+    dmo_path: Path
 
     @classmethod
     def default_paths(cls, raw_data_path: Path, icio_years: Iterable[int]):
@@ -150,6 +152,7 @@ class DataPaths:
             compustat_firms_quarterly_path=raw_data_path / "compustat" / "firms_quarterly.csv",
             compustat_banks_path=raw_data_path / "compustat" / "banks.csv",
             emissions_path=raw_data_path / "emissions",
+            dmo_path=raw_data_path / "DMO",
         )
 
     # @classmethod
@@ -185,6 +188,7 @@ class DataReaders:
         compustat_firms (CompustatFirmsReader): Compustat firms data reader
         compustat_banks (CompustatBanksReader): Compustat banks data reader
         emissions (EmissionsReader): Emissions data reader
+        dmo_path (Path): Path to UK DMO gilt data
         regions_dict (Optional[dict[Country, list[Region]]]): Regional disaggregation mapping
     """
 
@@ -204,6 +208,7 @@ class DataReaders:
     compustat_firms: CompustatFirmsReader
     compustat_banks: CompustatBanksReader
     emissions: EmissionsReader
+    dmo_path: Path
     regions_dict: Optional[dict[Country, list[Region]]] = None
 
     @classmethod
@@ -547,6 +552,7 @@ class DataReaders:
             compustat_firms=compustat_firms,
             compustat_banks=compustat_banks,
             emissions=emissions,
+            dmo_path=datapaths.dmo_path,
             regions_dict=regions_dict,
         )
 
