@@ -421,7 +421,12 @@ REPORTING_VARIABLES = {
     "CM NPL households consumption": lambda c: _r_aggregate(c, "credit_market", "npl_rate_households_consumption"),
     "CM NPL mortgages": lambda c: _r_aggregate(c, "credit_market", "npl_rate_mortgages"),
     "CM mortgages supply constrained": lambda c: _r_aggregate(c, "credit_market", "supply_constrained_mortgages"),
-    "CM mortgages unmet demand": lambda c: _r_aggregate(c, "credit_market", "unmet_demand_mortgages"),
+    "CM mortgages unmet borrower restrictions": lambda c: _r_aggregate(
+        c, "credit_market", "unmet_demand_borrower_restrictions_mortgages"
+    ),
+    "CM mortgages unmet lender supply": lambda c: _r_aggregate(
+        c, "credit_market", "unmet_demand_lender_supply_mortgages"
+    ),
     "CM mortgages unmet loan-to-income": lambda c: _r_aggregate(
         c, "credit_market", "unmet_demand_loan_to_income_mortgages"
     ),
