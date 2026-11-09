@@ -336,6 +336,9 @@ _PLOT_SPEC_OVERRIDES = {
     "Unemployment Rate": PlotSpec(
         prefix="", suffix="pp", relative_function=absolute_difference, relative_label="difference from Baseline (pp)"
     ),
+    "GDP Growth": PlotSpec(
+        prefix="", suffix="%", relative_function=absolute_difference, relative_label="difference from Baseline (pp)"
+    ),
     "CPI": PlotSpec(
         prefix="", suffix="%", relative_function=absolute_difference, relative_label="difference from Baseline (%)"
     ),

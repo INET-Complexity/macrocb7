@@ -79,6 +79,11 @@ def _r_gdp_nominal(c):
     return np.asarray(c.economy.gdp_output(), dtype=float)
 
 
+def _r_gdp_growth(c):
+    """Return quarter-on-quarter growth in output-approach GDP."""
+    return np.asarray(c.economy.ts.get_aggregate("gdp_output_growth"), dtype=float)
+
+
 def _r_gov_debt(c):
     return c.central_government.ts.get_aggregate("debt")
 
@@ -346,6 +351,7 @@ REPORTING_VARIABLES = {
     # GDP
     "GDP_nominal": _r_gdp_nominal,
     "GDP_real": _r_gdp_real,
+    "GDP Growth": _r_gdp_growth,
     # Price / deflator indices (unsuffixed)
     "CPI Level": _cpi,
     "Sector Price Index Electricity": lambda c: _fuel_price_index(c, _ELECTRICITY_CODES),
