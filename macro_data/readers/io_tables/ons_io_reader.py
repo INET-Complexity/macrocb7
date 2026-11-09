@@ -29,7 +29,11 @@ import pandas as pd
 
 from macro_data.configuration.countries import Country
 from macro_data.readers.economic_data.exchange_rates import ExchangeRatesReader
-from macro_data.readers.io_tables.icio_reader import ICIOReader, normalise_iot, remove_housing_services
+from macro_data.readers.io_tables.icio_reader import (
+    ICIOReader,
+    normalise_iot,
+    remove_housing_services,
+)
 from macro_data.readers.io_tables.industries import (
     ONS_AGGREGATE,
     ONS_INDUSTRIES,

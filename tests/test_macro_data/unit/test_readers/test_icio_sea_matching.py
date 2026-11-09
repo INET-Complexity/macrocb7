@@ -2,7 +2,9 @@ import numpy as np
 import pandas as pd
 
 from macro_data.readers.icio_sea_matching import get_sea
-from macro_data.readers.socioeconomic_data.structural_data_reader import StructuralDataReader
+from macro_data.readers.socioeconomic_data.structural_data_reader import (
+    StructuralDataReader,
+)
 
 
 def test_get_sea_follows_the_reader_industry_order():

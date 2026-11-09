@@ -409,14 +409,10 @@ REPORTING_VARIABLES = {
     "Bank total outstanding loans": lambda c: _r_aggregate(c, "banks", "total_outstanding_loans"),
     "Firm deposits": lambda c: _r_aggregate(c, "firms", "total_deposits"),
     "Bank new loans fraction firms": lambda c: _r_aggregate(c, "banks", "new_loans_fraction_firms"),
-    "Bank new loans fraction households consumption": lambda c: _r_aggregate(
-        c, "banks", "new_loans_fraction_hh_cons"
-    ),
+    "Bank new loans fraction households consumption": lambda c: _r_aggregate(c, "banks", "new_loans_fraction_hh_cons"),
     "Bank new loans fraction mortgages": lambda c: _r_aggregate(c, "banks", "new_loans_fraction_mortgages"),
     "CM NPL firm loans": lambda c: _r_aggregate(c, "credit_market", "npl_rate_firm_loans"),
-    "CM NPL households consumption": lambda c: _r_aggregate(
-        c, "credit_market", "npl_rate_households_consumption"
-    ),
+    "CM NPL households consumption": lambda c: _r_aggregate(c, "credit_market", "npl_rate_households_consumption"),
     "CM NPL mortgages": lambda c: _r_aggregate(c, "credit_market", "npl_rate_mortgages"),
     "CM mortgages supply constrained": lambda c: _r_aggregate(c, "credit_market", "supply_constrained_mortgages"),
     "CM mortgages unmet demand": lambda c: _r_aggregate(c, "credit_market", "unmet_demand_mortgages"),
@@ -441,7 +437,7 @@ REPORTING_VARIABLES = {
     "Household other property wealth": lambda c: _r_aggregate(c, "households", "wealth_other_properties"),
     "Target mortgages": lambda c: _r_aggregate(c, "households", "target_mortgage"),
     "Received mortgages": lambda c: _r_aggregate(c, "households", "received_mortgages"),
-    # Goods 
+    # Goods
     "Imports": lambda c: c.economy.total_imports(),
     "Exports": lambda c: c.economy.total_exports(),
     "Sales": lambda c: c.firms.total_sales(),

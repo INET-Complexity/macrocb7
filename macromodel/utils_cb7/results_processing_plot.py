@@ -302,6 +302,7 @@ def _industries_with_variable(frame: pd.DataFrame, variable: str, codes: tuple[s
     present = {industry for industry, name in frame.columns if name == variable}
     return [code for code in codes if code in present]
 
+
 # The simulation's custom shallow output is the source of truth for global
 # variables. These are the additional sector-level columns appended by ccc_mc.
 INDUSTRY_OUTPUT_VARIABLES = frozenset(
@@ -332,34 +333,48 @@ class PlotSpec:
 
 _PLOT_SPEC_OVERRIDES = {
     # Percentage, rate, and index variables.
-    "Unemployment Rate": PlotSpec(prefix="", suffix="pp", relative_function=absolute_difference,
-                                  relative_label="difference from Baseline (pp)"),
-    "CPI": PlotSpec(prefix="", suffix="%", relative_function=absolute_difference,
-                   relative_label="difference from Baseline (%)"),
-    "Government Debt / GDP": PlotSpec(prefix="", suffix="%", relative_function=absolute_difference,
-                                      relative_label="difference from Baseline (%)"),
-    "Government Debt / GDP_nominal": PlotSpec(prefix="", suffix="%", relative_function=absolute_difference,
-                                              relative_label="difference from Baseline (%)"),
-    "inflation": PlotSpec(prefix="", suffix="%", relative_function=absolute_difference,
-                          relative_label="difference from Baseline (%)"),
-    "CPI Level": PlotSpec(suffix="pp", relative_function=absolute_difference,
-                         relative_label="difference from Baseline (pp)"),
-    "Sector Price Index Electricity": PlotSpec(prefix="", suffix="%", relative_function=absolute_difference,
-                                               relative_label="difference from Baseline (%)"),
-    "Sector Price Index Gas": PlotSpec(prefix="", suffix="%", relative_function=absolute_difference,
-                                       relative_label="difference from Baseline (%)"),
-    "Sector Price Index Oil": PlotSpec(prefix="", suffix="%", relative_function=absolute_difference,
-                                       relative_label="difference from Baseline (%)"),
-    "GDP Deflator": PlotSpec(prefix="", suffix="%", relative_function=absolute_difference,
-                             relative_label="difference from Baseline (%)"),
-    "Retrofitted Housing Proportion": PlotSpec(prefix="", suffix="%", relative_function=absolute_difference,
-                                               relative_label="difference from Baseline (%)"),
-    "Household Insolvency Rate": PlotSpec(prefix="", suffix="%", relative_function=absolute_difference,
-                                          relative_label="difference from Baseline (%)"),
-    "Vacancy rate": PlotSpec(prefix="", suffix="%", relative_function=absolute_difference,
-                             relative_label="difference from Baseline (%)"),
-    "HM housing vacancy rate": PlotSpec(prefix="", suffix="%", relative_function=absolute_difference,
-                                        relative_label="difference from Baseline (%)"),
+    "Unemployment Rate": PlotSpec(
+        prefix="", suffix="pp", relative_function=absolute_difference, relative_label="difference from Baseline (pp)"
+    ),
+    "CPI": PlotSpec(
+        prefix="", suffix="%", relative_function=absolute_difference, relative_label="difference from Baseline (%)"
+    ),
+    "Government Debt / GDP": PlotSpec(
+        prefix="", suffix="%", relative_function=absolute_difference, relative_label="difference from Baseline (%)"
+    ),
+    "Government Debt / GDP_nominal": PlotSpec(
+        prefix="", suffix="%", relative_function=absolute_difference, relative_label="difference from Baseline (%)"
+    ),
+    "inflation": PlotSpec(
+        prefix="", suffix="%", relative_function=absolute_difference, relative_label="difference from Baseline (%)"
+    ),
+    "CPI Level": PlotSpec(
+        suffix="pp", relative_function=absolute_difference, relative_label="difference from Baseline (pp)"
+    ),
+    "Sector Price Index Electricity": PlotSpec(
+        prefix="", suffix="%", relative_function=absolute_difference, relative_label="difference from Baseline (%)"
+    ),
+    "Sector Price Index Gas": PlotSpec(
+        prefix="", suffix="%", relative_function=absolute_difference, relative_label="difference from Baseline (%)"
+    ),
+    "Sector Price Index Oil": PlotSpec(
+        prefix="", suffix="%", relative_function=absolute_difference, relative_label="difference from Baseline (%)"
+    ),
+    "GDP Deflator": PlotSpec(
+        prefix="", suffix="%", relative_function=absolute_difference, relative_label="difference from Baseline (%)"
+    ),
+    "Retrofitted Housing Proportion": PlotSpec(
+        prefix="", suffix="%", relative_function=absolute_difference, relative_label="difference from Baseline (%)"
+    ),
+    "Household Insolvency Rate": PlotSpec(
+        prefix="", suffix="%", relative_function=absolute_difference, relative_label="difference from Baseline (%)"
+    ),
+    "Vacancy rate": PlotSpec(
+        prefix="", suffix="%", relative_function=absolute_difference, relative_label="difference from Baseline (%)"
+    ),
+    "HM housing vacancy rate": PlotSpec(
+        prefix="", suffix="%", relative_function=absolute_difference, relative_label="difference from Baseline (%)"
+    ),
     # Series whose existing labels use counts or price units rather than £B.
     "C27_to_D351_sales_LCU": PlotSpec(suffix="M"),
     "real_amount_bought_as_capital_goods": PlotSpec(suffix="M"),
@@ -387,9 +402,7 @@ def plot_spec(var_name: str) -> PlotSpec:
 # These mappings remain as compatibility views for callers outside this module.
 VAR_PREFIX = {name: plot_spec(name).prefix for name in CUSTOM_OUTPUT_VARIABLES}
 VAR_SUFFIX = {name: plot_spec(name).suffix for name in CUSTOM_OUTPUT_VARIABLES}
-COL_RELATIVE_FUNCTION_MAPPING = {
-    name: plot_spec(name).relative_function for name in CUSTOM_OUTPUT_VARIABLES
-}
+COL_RELATIVE_FUNCTION_MAPPING = {name: plot_spec(name).relative_function for name in CUSTOM_OUTPUT_VARIABLES}
 
 READABLE_INDUSTRY_VARIABLES = {
     "real_amount_bought_as_capital_goods": "Capital expenditure",

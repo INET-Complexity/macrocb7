@@ -291,7 +291,9 @@ class CapacityExpansionTargetCapitalInputsSetter(FinancialTargetCapitalInputsSet
             out=np.zeros_like(current_target_production),
             where=initial_production != 0.0,
         )
-        shortfall = np.maximum(0.0, production_ratio[:, None] * initial_capital_inputs_stock - prev_capital_inputs_stock)
+        shortfall = np.maximum(
+            0.0, production_ratio[:, None] * initial_capital_inputs_stock - prev_capital_inputs_stock
+        )
         return replacement + self.capacity_adjustment_speed * shortfall
 
 

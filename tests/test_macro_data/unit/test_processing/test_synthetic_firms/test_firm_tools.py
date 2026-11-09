@@ -1,7 +1,9 @@
 import numpy as np
 import pandas as pd
 
-from macro_data.processing.synthetic_firms.firm_tools import add_number_employees_compustat
+from macro_data.processing.synthetic_firms.firm_tools import (
+    add_number_employees_compustat,
+)
 
 
 def test_negative_compustat_headcounts_still_give_every_firm_an_employee():

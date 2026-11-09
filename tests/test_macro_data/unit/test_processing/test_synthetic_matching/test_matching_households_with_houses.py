@@ -161,7 +161,11 @@ def test_tenure_float_three_counts_as_private_renter():
 
 def test_scale_private_rents_meets_total_and_keeps_social_rent():
     households = pd.DataFrame(
-        {"Tenure": [3, 3, -1, 1], "Rent Paid": [10.0, 30.0, 5.0, 0.0], "Rental Income from Real Estate": [0, 0, 0, 32.0]}
+        {
+            "Tenure": [3, 3, -1, 1],
+            "Rent Paid": [10.0, 30.0, 5.0, 0.0],
+            "Rental Income from Real Estate": [0, 0, 0, 32.0],
+        }
     )
     housing = pd.DataFrame({"Is Owner-Occupied": [True, False, False], "Rent": [7.0, 10.0, 30.0]})
 
