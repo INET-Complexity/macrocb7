@@ -1,0 +1,71 @@
+# DataConfiguration
+
+The `DataConfiguration` class is the top-level Pydantic model for synthetic data generation in `macro_data`. It fixes the simulation calendar, the set of countries to build, rest-of-world trade settings, industry aggregation, and optional regional aggregation.
+
+Each country is described by a nested `CountryDataConfiguration`, which in turn holds firm, bank, and central-bank settings. The usual way to construct a valid instance is `default_data_configuration` in `macro_data.configuration_utils`.
+
+## Role
+
+`DataConfiguration` is the object passed into `DataWrapper.from_config`. It controls:
+
+- The start date of the synthetic dataset (`year`, `quarter`, `time_unit`)
+- Which countries are generated (`country_configs`)
+- How countries without household microdata borrow a proxy (`eu_proxy_country` on each country config)
+- Whether industries are aggregated, and whether Canada's energy-sector disaggregation is enabled
+- Optional mapping from parent countries/regions to components (`aggregation_structure`)
+- Reproducibility (`seed`) and provenance (`purpose`, `author`)
+
+## DataConfiguration attributes
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `year` | `int` | required | Initial year of the synthetic dataset |
+| `quarter` | `int` | `1` | Initial quarter (`1`–`4`) |
+| `time_unit` | `int` | `3` | Simulation time step in months (`1`–`12`) |
+| `prune_date` | `date` or `None` | `None` | Drop source data before this date when set |
+| `country_configs` | `dict[Country, CountryDataConfiguration]` | required | Per-country configurations |
+| `row_data_config` | `ROWDataConfiguration` | `ROWDataConfiguration()` | Rest-of-world settings |
+| `purpose` | `str` | `""` | Free-text description of the run |
+| `author` | `str` | `"INET"` | Author of the configuration |
+| `aggregate_industries` | `bool` | `False` | Use aggregated industry classifications |
+| `can_disaggregation` | `bool` | `False` | Enable Canadian energy-sector disaggregation |
+| `seed` | `int` or `None` | `None` | Random seed for reproducibility |
+| `aggregation_structure` | `dict[Country, list[Country \| Region]]` or `None` | `None` | Parent entity to component mapping |
+
+
+
+## Nested configuration types
+
+These models live in `macro_data.configuration.dataconfiguration` and are composed into `DataConfiguration`.
+
+
+### CountryDataConfiguration
+
+Per-country settings for agents, scaling, and microdata proxies.
+
+| Field | Type | Default | Description | Overwritten by  |
+| --- | --- | --- | --- | --- |
+| `firms_configuration` | `FirmsDataConfiguration` | required | Firm construction settings |
+| `banks_configuration` | `BanksDataConfiguration` | required | Bank construction settings |
+| `central_bank_configuration` | `CentralBankDataConfiguration` | required | Central-bank settings |
+| `single_bank` | `bool` | required | Use one synthetic bank for the country |  default_country_conf.yaml 
+| `single_firm_per_industry` | `bool` | required | Use one firm per industry | default_country_conf.yaml 
+| `single_government_entity` | `bool` | required | Use a single government entity | default_country_conf.yaml 
+| `scale` | `int` | required | Number of real agents represented by each synthetic agent | default_data_configuration()
+| `eu_proxy_country` | `Country` or `None` | `None` | Country whose household microdata is used as a proxy | default_data_configuration()
+| `carbon_price` | `float` | `0.0` | Carbon price per tonne of CO2 in local currency |
+
+Countries without native household microdata must set `eu_proxy_country` to a country that has microdata. This is enforced when the parent `DataConfiguration` is constructed.
+
+### FirmsDataConfiguration
+
+Controls how synthetic firm balance sheets and utilisation rates are built.
+
+| Field | Type | Default | Description                                                                       |
+| --- | --- | --- |-----------------------------------------------------------------------------------|
+| `constructor` | `"Compustat"` or `"Default"` | `"Compustat"` | Firm data constructor                                                             |
+| `zero_initial_deposits` | `bool` | `True` | Firms start with zero deposits. **Value overwritten by default_country_conf.yaml** |
+| `zero_initial_debt` | `bool` | `True` | Firms start with zero debt. **Value overwritten by default_country_conf.yaml**     |
+| `initial_inventory_to_input_fraction` | `float` | `0` | Initial inventory as a fraction of inputs                                         |
+| `intermediate_inputs_utilisation_rate` | `float` | `1.0` | Utilisation of intermediate inputs                                                |
+| `capital_inputs_utilisation_rate` | `float` | `1.0` | Utilisation of capital inputs                                                     |
