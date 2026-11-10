@@ -301,7 +301,9 @@ class TargetProduction(BaseModel):
         "growth_rate": 0.05,
         "demand_tolerance": 0.05,
         "weight_B": 0.7,
-        # Shared planning target for hiring, intermediate purchases, and capital purchases
+        # When capital capacity is below the headline production target, move
+        # this fraction of the way toward that capacity. Hiring, intermediate
+        # purchases, and capital purchases all use the updated target.
         "adjustment_speed": 0.5,
     }
 
