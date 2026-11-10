@@ -84,7 +84,7 @@ def test_depreciation_above_the_stock_is_not_bought_back_beyond_the_required_sto
 
 
 def test_purchase_uses_the_supplied_planning_target():
-    """The capacity blend is applied before this setter. A target of 100 is ordered in full."""
+    """The capital-capacity blend is applied before this setter. A target of 100 is ordered in full."""
     setter = _setter(adjustment_speed=0.2)
     purchase = _purchase(
         setter,

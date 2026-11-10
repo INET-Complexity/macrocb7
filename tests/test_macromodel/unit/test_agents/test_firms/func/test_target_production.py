@@ -95,22 +95,46 @@ def _planning_target(setter, headline, labour, intermediate, capital):
     )
 
 
-def test_planning_target_keeps_the_lowest_adjustment_toward_binding_capacity():
+def test_planning_target_moves_only_toward_capital_capacity():
     setter = _planning_setter(adjustment_speed=0.2)
-    # Labour pull is 94, capital pull is 92, intermediates are above the headline.
-    result = _planning_target(setter, headline=[100.0], labour=[70.0], intermediate=[150.0], capital=[60.0])
+    # Labour at 70 and intermediates at 40 are both below the headline.
+    # Only capital binds: 100 + 0.2 * (60 - 100) = 92.
+    result = _planning_target(setter, headline=[100.0], labour=[70.0], intermediate=[40.0], capital=[60.0])
     assert result[0] == 92.0
 
 
-def test_planning_target_is_unchanged_when_every_input_can_support_the_headline():
+def test_planning_target_ignores_labour_and_intermediate_shortfalls():
     setter = _planning_setter(adjustment_speed=0.2)
-    result = _planning_target(setter, headline=[50.0], labour=[80.0], intermediate=[90.0], capital=[70.0])
+    result = _planning_target(setter, headline=[100.0], labour=[10.0], intermediate=[10.0], capital=[150.0])
+    assert result[0] == 100.0
+
+
+def test_planning_target_is_unchanged_when_capital_can_support_the_headline():
+    setter = _planning_setter(adjustment_speed=0.2)
+    result = _planning_target(setter, headline=[50.0], labour=[10.0], intermediate=[10.0], capital=[70.0])
     assert result[0] == 50.0
 
 
-def test_planning_target_ignores_non_finite_capacity():
+def test_planning_target_ignores_non_finite_capital_capacity():
     setter = _planning_setter(adjustment_speed=0.2)
-    result = _planning_target(setter, headline=[100.0], labour=[np.nan], intermediate=[np.inf], capital=[60.0])
+    result = _planning_target(setter, headline=[100.0], labour=[10.0], intermediate=[10.0], capital=[np.nan])
+    assert result[0] == 100.0
+
+
+def test_intermediate_target_uses_the_capital_adjusted_production_target():
+    setter = _planning_setter(adjustment_speed=0.2)
+    result = setter.compute_constrained_intermediate_inputs_target_production(
+        previous_production=np.array([80.0]),
+        current_target_production=np.array([100.0]),
+        current_limiting_labour_inputs=np.array([10.0]),
+        current_limiting_intermediate_inputs=np.array([40.0]),
+        current_limiting_capital_inputs=np.array([60.0]),
+        current_firm_equity=np.array([0.0]),
+        current_firm_debt=np.array([0.0]),
+        previous_loans_applied_for=np.array([0.0]),
+    )
+    # Only capital binds: 100 + 0.2 * (60 - 100) = 92. The lower intermediate
+    # capacity does not pull the target any further.
     assert result[0] == 92.0
 
 

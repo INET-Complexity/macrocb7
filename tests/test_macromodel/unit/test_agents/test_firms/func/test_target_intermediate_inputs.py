@@ -72,8 +72,8 @@ def test_use_above_the_stock_is_not_bought_back_beyond_the_required_stock():
     np.testing.assert_allclose(purchase, np.array([[10.0]]))
 
 
-def test_purchase_uses_the_supplied_planning_target():
-    """The capacity blend is applied before this setter. A target of 100 is ordered in full."""
+def test_purchase_uses_the_supplied_production_target():
+    """A short stock does not reduce the target. A target of 100 is ordered in full."""
     setter = _setter(adjustment_speed=0.2)
     purchase = _purchase(
         setter,
