@@ -22,7 +22,7 @@ FOOD_AND_DRINK = [
     "C1107",
 ]
 CHEMICALS = ["C203", "C204", "C205", "C20A", "C20B", "C20C"]
-# Manufacturing codes with no other CCC capex match, plus C32. Other industry is split equally across them.
+# Manufacturing codes with no other CCC capex match. Other industry is split equally across them.
 OTHER_INDUSTRY = [
     "C13",
     "C14",
