@@ -1,13 +1,13 @@
 import numpy as np
 
-from macromodel.agents.firms.func.target_intermediate_inputs import FinancialTargetIntermediateInputsSetter
+from macromodel.agents.firms.func.target_intermediate_inputs import StockReplacementTargetIntermediateInputsSetter
 
 
 def _setter(
     adjustment_speed: float = 0.0,
     spare_capacity_fraction: float = 0.0,
-) -> FinancialTargetIntermediateInputsSetter:
-    return FinancialTargetIntermediateInputsSetter(
+) -> StockReplacementTargetIntermediateInputsSetter:
+    return StockReplacementTargetIntermediateInputsSetter(
         target_intermediate_inputs_fraction=0.0,
         credit_gap_fraction=0.0,
         adjustment_speed=adjustment_speed,

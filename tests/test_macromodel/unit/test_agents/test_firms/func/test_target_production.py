@@ -1,7 +1,8 @@
 import numpy as np
 
 from macromodel.agents.firms.func.target_production import (
-    DefaultTargetProductionSetter,
+    CapitalAdjustedTargetProductionSetter,
+    DemandWeightedTargetProductionSetter,
     GrowthSeekingTargetProductionSetter,
 )
 from macromodel.configurations.firms_configuration import (
@@ -19,8 +20,54 @@ def test_growth_seeking_target_production_resolves_via_functions_from_model():
     assert isinstance(functions["target_production"], GrowthSeekingTargetProductionSetter)
 
 
-def _growth_seeking_setter() -> GrowthSeekingTargetProductionSetter:
-    return GrowthSeekingTargetProductionSetter(
+def test_capital_adjusted_target_production_resolves_via_functions_from_model():
+    functions = functions_from_model(
+        FirmsFunctions(target_production=TargetProduction(name="CapitalAdjustedTargetProductionSetter")),
+        "macromodel.agents.firms",
+    )
+    assert isinstance(functions["target_production"], CapitalAdjustedTargetProductionSetter)
+
+
+def test_growth_seeking_caps_production_when_demand_is_already_met():
+    setter = GrowthSeekingTargetProductionSetter(
+        existing_inventory_fraction=0.0,
+        target_inventory_to_production_fraction=0.0,
+        financial_constrains_fraction=0.0,
+        maximum_debt_to_equity_ratio=2.0,
+        intermediate_inputs_target_considers_labour_inputs=0.0,
+        intermediate_inputs_target_considers_intermediate_inputs=0.0,
+        intermediate_inputs_target_considers_capital_inputs=0.0,
+        capital_inputs_target_considers_labour_inputs=0.0,
+        capital_inputs_target_considers_intermediate_inputs=0.0,
+        capital_inputs_target_considers_capital_inputs=0.0,
+        growth_rate=0.05,
+        demand_tolerance=0.05,
+        weight_B=0.7,
+        adjustment_speed=0.5,
+    )
+    zeros = np.zeros(1)
+    result = setter.compute_target_production(
+        current_estimated_demand=np.array([150.0]),
+        initial_inventory=zeros,
+        previous_inventory=zeros,
+        previous_production=np.array([100.0]),
+        current_target_production=np.array([100.0]),
+        current_limiting_intermediate_inputs=zeros,
+        current_limiting_capital_inputs=zeros,
+        current_firm_equity=zeros,
+        current_firm_debt=zeros,
+        previous_loans_applied_for=zeros,
+        current_firm_deposits=zeros,
+        interest_on_overdraft_rates=zeros,
+        interest_paid_on_loans=zeros,
+        previous_demand=np.array([100.0]),
+    )
+    # Unmet demand is zero, so the default target of 150 is capped at previous production.
+    assert result[0] == 100.0
+
+
+def _demand_weighted_setter() -> DemandWeightedTargetProductionSetter:
+    return DemandWeightedTargetProductionSetter(
         existing_inventory_fraction=0.0,
         target_inventory_to_production_fraction=0.0,
         financial_constrains_fraction=0.0,
@@ -60,7 +107,7 @@ def _target(setter, previous_target, previous_demand, estimated_demand=None):
 
 
 def test_target_is_a_weighted_average_of_previous_target_and_previous_demand():
-    setter = _growth_seeking_setter()
+    setter = _demand_weighted_setter()
     result = _target(
         setter,
         previous_target=np.array([100.0]),
@@ -70,8 +117,8 @@ def test_target_is_a_weighted_average_of_previous_target_and_previous_demand():
     assert result[0] == 135.0
 
 
-def _planning_setter(adjustment_speed: float = 0.2) -> DefaultTargetProductionSetter:
-    return DefaultTargetProductionSetter(
+def _planning_setter(adjustment_speed: float = 0.2) -> CapitalAdjustedTargetProductionSetter:
+    return CapitalAdjustedTargetProductionSetter(
         existing_inventory_fraction=0.0,
         target_inventory_to_production_fraction=0.0,
         financial_constrains_fraction=0.0,
@@ -139,7 +186,7 @@ def test_intermediate_target_uses_the_capital_adjusted_production_target():
 
 
 def test_missing_previous_target_uses_previous_demand():
-    setter = _growth_seeking_setter()
+    setter = _demand_weighted_setter()
     result = _target(
         setter,
         previous_target=np.array([np.nan]),
