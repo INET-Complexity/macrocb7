@@ -83,10 +83,10 @@ def _buyer_on_model_list(code: str, industries: set[str]) -> str | None:
 
 def _mapped_ccc_demand(sector: pd.DataFrame, subsector: pd.DataFrame) -> pd.DataFrame:
     """Map CCC sector and subsector rows onto the energy-buyer codes."""
-    frames = [_expand_industry_codes(sector, "sector", _sector_map("C205", "E39"))]
+    frames = [_expand_industry_codes(sector, "sector", _sector_map("E39"))]
     for label, mapping in (
         ("Industry", _industry_subsector_map(OTHER_MANUFACTURING)),
-        ("Fuel supply", _fuel_subsector_map("C20B")),
+        ("Fuel supply", _fuel_subsector_map()),
         ("Land use", LANDUSE_SUBSECTOR_MAP),
     ):
         rows = subsector.loc[subsector["sector"] == label]

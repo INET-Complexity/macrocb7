@@ -201,13 +201,13 @@ def _expand_industry_codes(df: pd.DataFrame, label_column: str, mapping: dict[st
     return df.drop(columns="_codes").reset_index(drop=True)
 
 
-def _sector_map(f_gases: str, engineered_removals: str) -> dict[str, list[str]]:
+def _sector_map(engineered_removals: str) -> dict[str, list[str]]:
     return {
         "Agriculture": ["A01"],
         "Aviation": ["H51"],
         "Electricity supply": [ELECTRICITY],
         "Engineered removals": [engineered_removals],
-        "F-gases": [f_gases],
+        "F-gases": ["C20A"],
         "Non-residential buildings": [CONSTRUCTION],
         "Shipping": ["H50"],
         "Surface transport": ["H493T495"],
@@ -230,12 +230,12 @@ def _industry_subsector_map(other_industry: list[str]) -> dict[str, list[str]]:
     }
 
 
-def _fuel_subsector_map(synthetic_fuels: str) -> dict[str, list[str]]:
+def _fuel_subsector_map() -> dict[str, list[str]]:
     return {
         "Fossil fuel supply": ["C19"],
         "Bioenergy supply": ["Other"],
         "Low-carbon hydrogen supply": ["C20A"],
-        "Synthetic fuels": [synthetic_fuels],
+        "Synthetic fuels": ["C20B"],
     }
 
 
@@ -278,13 +278,13 @@ def process_ccc(
     data = {}
 
     # Read CCC sector level data. Capex and the energy buyers share this map except
-    # F-gases (capex C20A, energy C205), engineered removals (capex is split below;
-    # energy buyers stay on E39), and, below, other industry (capex C32).
+    # engineered removals (capex is split below; energy buyers stay on E39) and,
+    # below, other industry (capex C32). F-gases is C20A for both.
     sector_rows = pd.read_csv(
         sector_path, encoding="latin1", usecols=["sector", "year", "variable", "scenario", "value"]
     )
-    ccc_sector = _expand_industry_codes(sector_rows, "sector", _sector_map("C20A", "C28"))
-    energy_sector = _expand_industry_codes(sector_rows, "sector", _sector_map("C205", "E39"))
+    ccc_sector = _expand_industry_codes(sector_rows, "sector", _sector_map("C28"))
+    energy_sector = _expand_industry_codes(sector_rows, "sector", _sector_map("E39"))
 
     # Read CCC subsector level data for fuel, industry, land, hh dissaggregation
     ccc_subsector = pd.read_csv(
@@ -298,9 +298,9 @@ def process_ccc(
             industry_rows, "subsector", _industry_subsector_map(OTHER_MANUFACTURING)
         )
         fuel_rows = ccc_subsector.loc[ccc_subsector["sector"] == "Fuel supply"].copy()
-        # Synthetic fuels: capex C20A, energy buyers C20B.
-        fuel_subsector = _expand_industry_codes(fuel_rows, "subsector", _fuel_subsector_map("C20A"))
-        energy_fuel = _expand_industry_codes(fuel_rows, "subsector", _fuel_subsector_map("C20B"))
+        # Synthetic fuels is C20B for both capex and energy demand.
+        fuel_subsector = _expand_industry_codes(fuel_rows, "subsector", _fuel_subsector_map())
+        energy_fuel = _expand_industry_codes(fuel_rows, "subsector", _fuel_subsector_map())
         landuse_subsector = _expand_industry_codes(
             ccc_subsector.loc[ccc_subsector["sector"] == "Land use"].copy(),
             "subsector",
