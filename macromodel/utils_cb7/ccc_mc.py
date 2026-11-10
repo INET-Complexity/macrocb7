@@ -166,10 +166,26 @@ def _worker_init(
         )
 
 
+def apply_firm_target_setting(country_config: CountryConfiguration) -> None:
+    """Select the optional firm target-setting mechanisms.
+
+    Hiring and both input purchases use the capital-adjusted production target.
+    Labour need falls as the real capital stock grows, and input purchases
+    replace what was used plus any stock still required. The CCC flag does not
+    change this choice: it only attaches the policy hooks.
+    """
+    firms = country_config.firms.functions
+    firms.target_production.name = "CapitalAdjustedTargetProductionSetter"
+    firms.desired_labour.name = "CapitalSubstitutingDesiredLabourSetter"
+    firms.target_intermediate_inputs.name = "StockReplacementTargetIntermediateInputsSetter"
+    firms.target_capital_inputs.name = "StockReplacementTargetCapitalInputsSetter"
+
+
 def model_run_worker(seed):
     """Run one simulation and write shallow CSV for that seed."""
     try:
         country_config = CountryConfiguration.n_industry_default(n_industries=_WORKER_DATA.n_industries)
+        apply_firm_target_setting(country_config)
         config = SimulationConfiguration(
             seed=seed,
             t_max=_WORKER_T_MAX,
