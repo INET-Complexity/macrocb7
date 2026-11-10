@@ -54,6 +54,11 @@ from scipy.special import zetac
 from macro_data.configuration.countries import Country
 from macro_data.configuration.region import Region
 from macro_data.readers.economic_data.oecd_mappings import INDUSTRY_MAPPING
+from macro_data.readers.io_tables.industries import (
+    AGGREGATED_INDUSTRIES,
+    ONS_INDUSTRIES,
+    ONS_SECTION,
+)
 from macro_data.readers.io_tables.mappings import ICIO_AGGREGATE
 from macro_data.readers.util.prune_util import DataFilterWarning
 
@@ -150,6 +155,28 @@ force_tau_income = {
     "ZAF": 0.18,
     "TWN": 0.05,
 }
+
+
+def _output_uses_ons_industries(output: pd.Series) -> bool:
+    """True when output is indexed by the 104 ONS supply-and-use industries."""
+    labels = {str(code) for code in output.index}
+    return bool(labels) and labels.issubset(ONS_INDUSTRIES) and not labels.issubset(AGGREGATED_INDUSTRIES)
+
+
+def _allocate_integer(total: int, weights: np.ndarray) -> np.ndarray:
+    """Split a positive integer across weights, preserving the total."""
+    weights = np.asarray(weights, dtype=float)
+    if total <= 0 or len(weights) == 0:
+        return np.zeros(len(weights), dtype=int)
+    if weights.sum() <= 0:
+        weights = np.ones(len(weights))
+    raw = total * weights / weights.sum()
+    counts = np.floor(raw).astype(int)
+    remainder = total - int(counts.sum())
+    order = np.argsort(-(raw - counts))
+    for step in range(remainder):
+        counts[order[step % len(counts)]] += 1
+    return counts
 
 
 class OECDEconData:
@@ -311,6 +338,9 @@ class OECDEconData:
         if isinstance(country, Region):
             country = country.parent_country
 
+        if _output_uses_ons_industries(output):
+            return self._ons_business_demography(country, output, year)
+
         # Load data
 
         # TODO: OECD data doesn't have US data for this, so we use Canada as a proxy
@@ -364,6 +394,28 @@ class OECDEconData:
         isic_table[isic_table == 0] = 1
 
         return isic_table.values.astype(int)
+
+    def _ons_business_demography(self, country: Country | Region, output: pd.Series, year: int) -> np.ndarray:
+        """Spread OECD section enterprise counts across ONS industries by output."""
+        output = output.astype(float)
+        section_output = pd.Series(0.0, index=AGGREGATED_INDUSTRIES)
+        for code, value in output.items():
+            section_output[ONS_SECTION[str(code)]] += max(float(value), 0.0)
+        section_firms = self.read_business_demography(
+            country=country,
+            output=pd.Series(section_output.to_numpy()),
+            year=year,
+        )
+
+        counts = np.zeros(len(output), dtype=int)
+        codes = [str(code) for code in output.index]
+        for section, total in zip(AGGREGATED_INDUSTRIES, section_firms, strict=True):
+            positions = [index for index, code in enumerate(codes) if ONS_SECTION[code] == section]
+            if not positions or int(total) <= 0:
+                continue
+            weights = np.array([max(float(output.iloc[index]), 0.0) for index in positions])
+            counts[positions] = _allocate_integer(int(total), weights)
+        return counts
 
     @staticmethod
     def zeta_dist(x: np.ndarray, a: float) -> np.ndarray:

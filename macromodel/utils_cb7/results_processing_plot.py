@@ -10,13 +10,14 @@ Processes Global level data & sector level data seperately
 """
 
 import datetime as dt
-import inspect
 import os
 import re
 import sys
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor, as_completed
+from dataclasses import dataclass
 from itertools import product
 from pathlib import Path
+from typing import Callable
 
 import matplotlib
 
@@ -152,433 +153,155 @@ cb_names = lambda date: (
 )
 
 INDUSTRIES = {
+    # OECD 42-sector codes, plus the ONS 104-sector codes. Shared codes keep one name.
     "A01": "Agriculture",
+    "A02": "Forestry",
     "A03": "Fishing",
-    "B05": "Coal & Gas",
-    "B07": "Meatal Ore",
-    "B09": "Mining Support",
+    "B05": "Coal",
+    "B06 & B07": "Oil & gas extraction",
+    "B07": "Metal ore",
+    "B08": "Other mining",
+    "B09": "Mining support",
+    "C101": "Meat",
+    "C102_3": "Fish & fruit",
+    "C104": "Vegetable oils",
+    "C105": "Dairy",
+    "C106": "Grain",
+    "C107": "Bakery",
+    "C108": "Other food",
+    "C109": "Animal feed",
     "C10T12": "Food",
+    "C1101T1106 & C12": "Drinks & tobacco",
+    "C1107": "Soft drinks",
+    "C13": "Textiles",
     "C13T15": "Textiles",
+    "C14": "Clothing",
+    "C15": "Leather",
     "C16": "Wood",
     "C17": "Paper",
+    "C18": "Printing",
     "C19": "Petroleum",
     "C20": "Chemicals",
+    "C203": "Paints",
+    "C204": "Cleaning products",
+    "C205": "Other chemicals",
+    "C20A": "Industrial gases",
+    "C20B": "Petrochemicals",
+    "C20C": "Inorganic chemicals",
     "C21": "Pharmaceutical",
     "C22": "Plastic",
     "C23": "Minerals",
-    "C24": "Metals Basic",
-    "C25": "Metals Fab.",
+    "C235_6": "Cement",
+    "C23OTHER": "Glass & minerals",
+    "C24": "Metals basic",
+    "C241T243": "Iron & steel",
+    "C244_5": "Non-ferrous metals",
+    "C25": "Metals fab.",
     "C26": "Electronics",
     "C27": "Electricals",
     "C28": "Machinery",
     "C29": "Vehicles",
-    "C30": "Transport",
+    "C30": "Other transport eq.",
+    "C301": "Ships",
+    "C303": "Aircraft",
+    "C30OTHER": "Other transport eq.",
+    "C31": "Furniture",
     "C31T33": "Furniture",
-    "D": "Electricity & Gas",
-    "E": "Water & Waste",
+    "C32": "Other manufacturing",
+    "C3315": "Machinery repair",
+    "C3316": "Aircraft & ship repair",
+    "C33OTHER": "Other repair",
+    "D": "Electricity & gas",
+    "D351": "Electricity",
+    "D352_3": "Gas",
+    "E": "Water & waste",
+    "E36": "Water",
+    "E37": "Sewerage",
+    "E38": "Waste",
+    "E39": "Remediation",
     "F": "Construction",
+    "F41, F42 & F43": "Construction",
     "G": "Retail",
-    "H49": "Transp. Land",
-    "H50": "Transp. Water",
-    "H51": "Transp. Air",
+    "G45": "Motor trade",
+    "G46": "Wholesale",
+    "G47": "Retail",
+    "H49": "Land transport",
+    "H491_2": "Rail",
+    "H493T495": "Road transport",
+    "H50": "Water transport",
+    "H51": "Air transport",
     "H52": "Warehousing",
     "H53": "Postal",
     "I": "Hospitality",
+    "I55": "Accommodation",
+    "I56": "Food service",
+    "J58": "Publishing",
     "J58T60": "Publishing",
+    "J59 & J60": "Film & broadcasting",
     "J61": "Telecomms",
     "J62": "IT",
+    "J63": "Information services",
     "K": "Finance",
-    "L": "Real Estate",
+    "K64": "Banking",
+    "K65.1-2 & K65.3": "Insurance",
+    "K66": "Auxiliary finance",
+    "L": "Real estate",
+    "L68A": "Imputed rent",
+    "L68BXL683": "Real estate",
+    "L683": "Real estate services",
     "M": "Professional",
+    "M691": "Legal",
+    "M692": "Accounting",
+    "M70": "Head offices",
+    "M71": "Architecture & engineering",
+    "M72": "R&D",
+    "M73": "Advertising",
+    "M74": "Other professional",
+    "M75": "Veterinary",
     "N": "Admin",
-    "O": "Public & Defence",
+    "N77": "Rental",
+    "N78": "Employment services",
+    "N79": "Travel",
+    "N80": "Security",
+    "N81": "Building services",
+    "N82": "Office admin",
+    "O": "Public admin",
+    "O84": "Public admin",
     "P": "Education",
-    "Q": "Medicine & Social",
-    "R_S": "Entertainment",
+    "P85": "Education",
+    "Q": "Health & social",
+    "Q86": "Health",
+    "Q87 & Q88": "Social care",
+    "R_S": "Arts & other services",
+    "R90": "Arts",
+    "R91": "Libraries & museums",
+    "R92": "Gambling",
+    "R93": "Sport",
+    "S94": "Membership organisations",
+    "S95": "Repair of goods",
+    "S96": "Personal services",
+    "T97": "Households as employers",
 }
 
-VAR_PREFIX = {
-    "GDP": "£",
-    "Real GDP": "£",
-    "GDP_nominal": "£",
-    "GDP_real": "£",
-    # 'Employment Rate',
-    "Unemployment Rate": "",
-    # 'Inequality (Gini)',
-    "Imports": "£",
-    "Exports": "£",
-    # 'PPI',
-    "CPI": "",
-    # 'CFPI',
-    "Sales": "£",
-    "Production": "£",
-    # 'Taxes Paid on Production',
-    # 'Used Input Costs',
-    # 'Bought Input Costs',
-    # 'Operating Surplus',
-    # 'Wages',
-    # 'Inventory Changes',
-    "Profits": "£",
-    "Capital Bought": "£",
-    # "Household Consumption": "£",
-    # 'Government Consumption',
-    # 'Taxes on Products',
-    "Gross Output": "£",
-    # "Consumption Expansion Loan Debt": "£",
-    # 'Mortgage Debt',
-    # 'Central Bank Policy Rate',
-    "Government Debt": "£",
-    "Government Debt / GDP": "",
-    "Government Debt_nominal": "£",
-    "Government Debt_real": "£",
-    "Government Debt / GDP_nominal": "",
-    "Government Revenue": "£",
-    "Government Deficit": "£",
-    "Government Revenue_nominal": "£",
-    "Government Revenue_real": "£",
-    "Government Deficit_nominal": "£",
-    "Government Deficit_real": "£",
-    "Household Income": "£",
-    "Household Income_nominal": "£",
-    "Household Income_real": "£",
-    "Household Consumption_nominal": "£",
-    "Household Consumption_real": "£",
-    "Household Target Consumption_nominal": "£",
-    "Household Target Consumption_real": "£",
-    "Household Realised Consumption_nominal": "£",
-    "Household Realised Consumption_real": "£",
-    # "Household Investment": "£",
-    "Household Investment_nominal": "£",
-    "Household Investment_real": "£",
-    "Household Target Investment_nominal": "£",
-    "Household Target Investment_real": "£",
-    "Household Realised Investment_nominal": "£",
-    "Household Realised Investment_real": "£",
-    "Household Extra Investment_nominal": "£",
-    "Household Extra Investment_real": "£",
-    # 'HH Consumption',
-    "Household Debt Total": "£",
-    "Household Debt Total_nominal": "£",
-    "Household Debt Total_real": "£",
-    "Household Wealth Total": "£",
-    "Household Wealth Total_nominal": "£",
-    "Household Wealth Total_real": "£",
-    # 'HH Wealth: Property',
-    "Household Real Assets": "£",
-    "Household Real Assets_nominal": "£",
-    "Household Real Assets_real": "£",
-    "Household Savings": "£",
-    "Household Savings_nominal": "£",
-    "Household Savings_real": "£",
-    "C27_to_D_sales_LCU": "£",
-    "real_amount_bought_as_capital_goods": "£",
-    "demand": "£",
-    "production": "£",
-    "nominal_amount_sold_in_lcu": "£",
-    "inflation": "",
-    "prices": "£",
-    "ind_hh_cons": "£",
-    "profits": "£",
-    # --- Newly observed household-output variables (kept commented out for now) ---
-    # "Bank equity": "£",
-    # "Bank total outstanding loans": "£",
-    # "Bank new loans fraction firms": "%",
-    # "Bank new loans fraction households consumption": "%",
-    # "Bank new loans fraction mortgages": "%",
-    # "Debt": "£",
-    # "mortgage debt": "£",
-    # "consumption loan debt": "£",
-    # "Target mortgages": "£",
-    # "Received mortgages": "£",
-    "Target consumption loans": "£",
-    "Received consumption loans": "£",
-    "Household Target Consumption": "£",
-    "Household Realised Consumption": "£",
-    "Household Target Investment": "£",
-    "Household Realised Investment": "£",
-    # "Household Extra Investment": "£",
-    "Household Consumption D": "£",
-    "Household Consumption D_nominal": "£",
-    "Household Consumption D_real": "£",
-    "Household Consumption B05": "£",
-    "Household Consumption B05_nominal": "£",
-    "Household Consumption B05_real": "£",
-    "Household Property Wealth_nominal": "£",
-    "Household Property Wealth_real": "£",
-    "CPI Level": "pp",
-    # "HPI Level": "",
-    "Sector Price Index D": "",
-    "Sector Price Index B05": "",
-    # "HH Investment Price Index": "",
-    "GDP Deflator": "",
-    "Retrofitted Housing Proportion": "",
-    "Household Insolvency Rate": "",
-    "Retrofitted Housing Proportion": "%",
-    # "Household Property Wealth": "£",
-    # --- Labour / housing extras from plot_mc_baseline EXTRA_PLOT_UNITS ---
-    "LM desired hires": "",
-    "LM realised hires": "",
-    "LM regular firings": "",
-    "LM total separations": "",
-    "Firm number of employees": "",
-    "Firm desired labour inputs": "",
-    "Firm realised labour inputs": "",
-    "Vacancy rate": "",
-    "HM houses bought": "",
-    "HM houses newly rented": "",
-    "HM houses rented": "",
-    "HM houses owner-occupied": "",
-    "HM houses unoccupied": "",
-    "HM housing vacancy rate": "",
-    "HM total property value": "£",
-    # "HPI inflation": "",
-    "HM total rent paid": "£",
-    "HM total imputed rent": "£",
-    "HM total rental income": "£",
-    "HM household main residence wealth": "£",
-    "HM household other property wealth": "£",
-    "HM target mortgages": "£",
-    "HM received mortgages": "£",
+# Energy price chart. OECD uses D for electricity and gas; ONS splits them.
+_ENERGY_PRICE_CODES = ("B05", "C19", "D", "D351", "D352_3")
+_ENERGY_PRICE_COLOURS = {
+    "B05": "black",
+    "C19": "blue",
+    "D": "green",
+    "D351": "green",
+    "D352_3": "purple",
 }
+_ELECTRICITY_PROFIT_CODES = ("D", "D351")
 
-VAR_SUFFIX = {
-    "GDP": "B",
-    "Real GDP": "B",
-    "GDP_nominal": "B",
-    "GDP_real": "B",
-    # 'Employment Rate',
-    "Unemployment Rate": "pp",
-    # 'Inequality (Gini)',
-    "Imports": "B",
-    "Exports": "B",
-    # 'PPI',
-    "CPI": "%",
-    # 'CFPI',
-    "Sales": "B",
-    "Production": "B",
-    # 'Taxes Paid on Production',
-    # 'Used Input Costs',
-    # 'Bought Input Costs',
-    # 'Operating Surplus',
-    # 'Wages',
-    # 'Inventory Changes',
-    "Profits": "B",
-    "Capital Bought": "B",
-    # "Household Consumption": "B",
-    # 'Government Consumption',
-    # 'Taxes on Products',
-    "Gross Output": "B",
-    # "Consumption Expansion Loan Debt": "£",
-    # 'Mortgage Debt',
-    # 'Central Bank Policy Rate',
-    "Government Debt": "B",
-    "Government Debt / GDP": "%",
-    "Government Debt_nominal": "B",
-    "Government Debt_real": "B",
-    "Government Debt / GDP_nominal": "%",
-    "Government Revenue": "B",
-    "Government Deficit": "B",
-    "Government Revenue_nominal": "B",
-    "Government Revenue_real": "B",
-    "Government Deficit_nominal": "B",
-    "Government Deficit_real": "B",
-    "Household Income": "B",
-    "Household Income_nominal": "B",
-    "Household Income_real": "B",
-    "Household Consumption_nominal": "B",
-    "Household Consumption_real": "B",
-    "Household Target Consumption_nominal": "B",
-    "Household Target Consumption_real": "B",
-    "Household Realised Consumption_nominal": "B",
-    "Household Realised Consumption_real": "B",
-    # "Household Investment": "B",
-    "Household Investment_nominal": "B",
-    "Household Investment_real": "B",
-    "Household Target Investment_nominal": "B",
-    "Household Target Investment_real": "B",
-    "Household Realised Investment_nominal": "B",
-    "Household Realised Investment_real": "B",
-    "Household Extra Investment_nominal": "B",
-    "Household Extra Investment_real": "B",
-    # 'HH Consumption',
-    "Household Debt Total": "B",
-    "Household Debt Total_nominal": "B",
-    "Household Debt Total_real": "B",
-    "Household Wealth Total": "B",
-    "Household Wealth Total_nominal": "B",
-    "Household Wealth Total_real": "B",
-    # 'HH Wealth: Property',
-    "Household Real Assets": "B",
-    "Household Real Assets_nominal": "B",
-    "Household Real Assets_real": "B",
-    "Household Savings": "B",
-    "Household Savings_nominal": "B",
-    "Household Savings_real": "B",
-    "C27_to_D_sales_LCU": "M",
-    "real_amount_bought_as_capital_goods": "M",
-    "demand": "B",
-    "production": "B",
-    "nominal_amount_sold_in_lcu": "B",
-    "inflation": "%",
-    "prices": "",
-    "ind_hh_cons": "B",
-    "profits": "B",
-    # --- Newly observed household-output variables (kept commented out for now) ---
-    # "Bank equity": "£",
-    # "Bank total outstanding loans": "B",
-    # "Bank new loans fraction firms": "%",
-    # "Bank new loans fraction households consumption": "%",
-    # "Bank new loans fraction mortgages": "%",
-    # "Debt": "B",
-    # "mortgage debt": "B",
-    # "consumption loan debt": "B",
-    # "Target mortgages": "B",
-    # "Received mortgages": "B",
-    "Target consumption loans": "B",
-    "Received consumption loans": "B",
-    "Household Target Consumption": "B",
-    "Household Realised Consumption": "B",
-    "Household Target Investment": "B",
-    "Household Realised Investment": "B",
-    # "Household Extra Investment": "B",
-    "Household Consumption D": "B",
-    "Household Consumption D_nominal": "B",
-    "Household Consumption D_real": "B",
-    "Household Consumption B05": "B",
-    "Household Consumption B05_nominal": "B",
-    "Household Consumption B05_real": "B",
-    "Household Property Wealth_nominal": "B",
-    "Household Property Wealth_real": "B",
-    "CPI Level": "pp",
-    # "HPI Level": "pp",
-    "Sector Price Index D": "%",
-    "Sector Price Index B05": "%",
-    # "HH Investment Price Index": "%",
-    "GDP Deflator": "%",
-    "Retrofitted Housing Proportion": "%",
-    "Household Insolvency Rate": "%",
-    "Retrofitted Housing Proportion": "%",
-    # "Household Property Wealth": "B",
-}
 
-COL_RELATIVE_FUNCTION_MAPPING = {
-    "GDP": rate_difference,
-    "Real GDP": rate_difference,
-    "GDP_nominal": rate_difference,
-    "GDP_real": rate_difference,
-    # 'Employment Rate',
-    "Unemployment Rate": absolute_difference,
-    # 'Inequality (Gini)',
-    "Imports": rate_difference,
-    "Exports": rate_difference,
-    # 'PPI',
-    "CPI": absolute_difference,
-    # 'CFPI',
-    "Sales": rate_difference,
-    "Production": rate_difference,
-    # 'Taxes Paid on Production',
-    # 'Used Input Costs',
-    # 'Bought Input Costs',
-    # 'Operating Surplus',
-    # 'Wages',
-    # 'Inventory Changes',
-    "Profits": rate_difference,
-    "Capital Bought": rate_difference,
-    # "Household Consumption": rate_difference,
-    # 'Government Consumption',
-    # 'Taxes on Products',
-    "Gross Output": rate_difference,
-    # "Consumption Expansion Loan Debt": rate_difference,
-    # 'Mortgage Debt',
-    # 'Central Bank Policy Rate',
-    "Government Debt": rate_difference,
-    "Government Debt / GDP": absolute_difference,
-    "Government Debt_nominal": rate_difference,
-    "Government Debt_real": rate_difference,
-    "Government Debt / GDP_nominal": absolute_difference,
-    "Government Revenue": rate_difference,
-    "Government Deficit": rate_difference,
-    "Government Revenue_nominal": rate_difference,
-    "Government Revenue_real": rate_difference,
-    "Government Deficit_nominal": rate_difference,
-    "Government Deficit_real": rate_difference,
-    "Household Income": rate_difference,
-    "Household Income_nominal": rate_difference,
-    "Household Income_real": rate_difference,
-    "Household Consumption_nominal": rate_difference,
-    "Household Consumption_real": rate_difference,
-    "Household Target Consumption_nominal": rate_difference,
-    "Household Target Consumption_real": rate_difference,
-    "Household Realised Consumption_nominal": rate_difference,
-    "Household Realised Consumption_real": rate_difference,
-    # "Household Investment": rate_difference,
-    "Household Investment_nominal": rate_difference,
-    "Household Investment_real": rate_difference,
-    "Household Target Investment_nominal": rate_difference,
-    "Household Target Investment_real": rate_difference,
-    "Household Realised Investment_nominal": rate_difference,
-    "Household Realised Investment_real": rate_difference,
-    "Household Extra Investment_nominal": rate_difference,
-    "Household Extra Investment_real": rate_difference,
-    # 'HH Consumption',
-    "Household Debt Total": rate_difference,
-    "Household Debt Total_nominal": rate_difference,
-    "Household Debt Total_real": rate_difference,
-    "Household Wealth Total": rate_difference,
-    "Household Wealth Total_nominal": rate_difference,
-    "Household Wealth Total_real": rate_difference,
-    # 'HH Wealth: Property',
-    "Household Real Assets": rate_difference,
-    "Household Real Assets_nominal": rate_difference,
-    "Household Real Assets_real": rate_difference,
-    "Household Savings": rate_difference,
-    "Household Savings_nominal": rate_difference,
-    "Household Savings_real": rate_difference,
-    "real_amount_bought_as_capital_goods": rate_difference,
-    "demand": rate_difference,
-    "production": rate_difference,
-    "nominal_amount_sold_in_lcu": rate_difference,
-    "prices": rate_difference,
-    "inflation": absolute_difference,
-    "ind_hh_cons": rate_difference,
-    "profits": rate_difference,
-    "C27_to_D_sales_LCU": rate_difference,
-    # --- Newly observed household-output variables (kept commented out for now) ---
-    # "Bank equity": rate_difference,
-    # "Bank total outstanding loans": rate_difference,
-    # "Bank new loans fraction firms": absolute_difference,
-    # "Bank new loans fraction households consumption": absolute_difference,
-    # "Bank new loans fraction mortgages": absolute_difference,
-    # "Debt": rate_difference,
-    # "mortgage debt": rate_difference,
-    # "consumption loan debt": rate_difference,
-    # "Target mortgages": rate_difference,
-    # "Received mortgages": rate_difference,
-    "Target consumption loans": rate_difference,
-    "Received consumption loans": rate_difference,
-    "Household Target Consumption": rate_difference,
-    "Household Realised Consumption": rate_difference,
-    "Household Target Investment": rate_difference,
-    "Household Realised Investment": rate_difference,
-    # "Household Extra Investment": rate_difference,
-    "Household Consumption D": rate_difference,
-    "Household Consumption D_nominal": rate_difference,
-    "Household Consumption D_real": rate_difference,
-    "Household Consumption B05": rate_difference,
-    "Household Consumption B05_nominal": rate_difference,
-    "Household Consumption B05_real": rate_difference,
-    "Household Property Wealth_nominal": rate_difference,
-    "Household Property Wealth_real": rate_difference,
-    "CPI Level": absolute_difference,
-    # "HPI Level": absolute_difference,
-    "Sector Price Index D": absolute_difference,
-    "Sector Price Index B05": absolute_difference,
-    # "HH Investment Price Index": absolute_difference,
-    "GDP Deflator": absolute_difference,
-    "Retrofitted Housing Proportion": absolute_difference,
-    "Household Insolvency Rate": absolute_difference,
-    # "Household Property Wealth": rate_difference,
-}
+def _industries_with_variable(frame: pd.DataFrame, variable: str, codes: tuple[str, ...]) -> list[str]:
+    """Industry codes from ``codes`` that have ``variable`` in a MultiIndex column."""
+    if not isinstance(frame.columns, pd.MultiIndex):
+        return []
+    present = {industry for industry, name in frame.columns if name == variable}
+    return [code for code in codes if code in present]
+
 
 # The simulation's custom shallow output is the source of truth for global
 # variables. These are the additional sector-level columns appended by ccc_mc.
@@ -592,13 +315,97 @@ INDUSTRY_OUTPUT_VARIABLES = frozenset(
         "prices",
         "ind_hh_cons",
         "profits",
-        "C27_to_D_sales_LCU",
+        "C27_to_D351_sales_LCU",
     }
 )
 CUSTOM_OUTPUT_VARIABLES = frozenset(REPORTING_VARIABLES) | INDUSTRY_OUTPUT_VARIABLES
-COL_RELATIVE_FUNCTION_MAPPING = {
-    name: function for name, function in COL_RELATIVE_FUNCTION_MAPPING.items() if name in CUSTOM_OUTPUT_VARIABLES
+
+
+@dataclass(frozen=True)
+class PlotSpec:
+    """Formatting and baseline-comparison rules for one plotted variable."""
+
+    prefix: str = "£"
+    suffix: str = "B"
+    relative_function: Callable = rate_difference
+    relative_label: str = "% change from Baseline"
+
+
+_PLOT_SPEC_OVERRIDES = {
+    # Percentage, rate, and index variables.
+    "Unemployment Rate": PlotSpec(
+        prefix="", suffix="pp", relative_function=absolute_difference, relative_label="difference from Baseline (pp)"
+    ),
+    "GDP Growth": PlotSpec(
+        prefix="", suffix="%", relative_function=absolute_difference, relative_label="difference from Baseline (pp)"
+    ),
+    "CPI": PlotSpec(
+        prefix="", suffix="%", relative_function=absolute_difference, relative_label="difference from Baseline (%)"
+    ),
+    "Government Debt / GDP": PlotSpec(
+        prefix="", suffix="%", relative_function=absolute_difference, relative_label="difference from Baseline (%)"
+    ),
+    "Government Debt / GDP_nominal": PlotSpec(
+        prefix="", suffix="%", relative_function=absolute_difference, relative_label="difference from Baseline (%)"
+    ),
+    "inflation": PlotSpec(
+        prefix="", suffix="%", relative_function=absolute_difference, relative_label="difference from Baseline (%)"
+    ),
+    "CPI Level": PlotSpec(
+        suffix="pp", relative_function=absolute_difference, relative_label="difference from Baseline (pp)"
+    ),
+    "Sector Price Index Electricity": PlotSpec(
+        prefix="", suffix="%", relative_function=absolute_difference, relative_label="difference from Baseline (%)"
+    ),
+    "Sector Price Index Gas": PlotSpec(
+        prefix="", suffix="%", relative_function=absolute_difference, relative_label="difference from Baseline (%)"
+    ),
+    "Sector Price Index Oil": PlotSpec(
+        prefix="", suffix="%", relative_function=absolute_difference, relative_label="difference from Baseline (%)"
+    ),
+    "GDP Deflator": PlotSpec(
+        prefix="", suffix="%", relative_function=absolute_difference, relative_label="difference from Baseline (%)"
+    ),
+    "Retrofitted Housing Proportion": PlotSpec(
+        prefix="", suffix="%", relative_function=absolute_difference, relative_label="difference from Baseline (%)"
+    ),
+    "Household Insolvency Rate": PlotSpec(
+        prefix="", suffix="%", relative_function=absolute_difference, relative_label="difference from Baseline (%)"
+    ),
+    "Vacancy rate": PlotSpec(
+        prefix="", suffix="%", relative_function=absolute_difference, relative_label="difference from Baseline (%)"
+    ),
+    "HM housing vacancy rate": PlotSpec(
+        prefix="", suffix="%", relative_function=absolute_difference, relative_label="difference from Baseline (%)"
+    ),
+    # Series whose existing labels use counts or price units rather than £B.
+    "C27_to_D351_sales_LCU": PlotSpec(suffix="M"),
+    "real_amount_bought_as_capital_goods": PlotSpec(suffix="M"),
+    "prices": PlotSpec(suffix=""),
+    "LM desired hires": PlotSpec(prefix="", suffix=""),
+    "LM realised hires": PlotSpec(prefix="", suffix=""),
+    "LM regular firings": PlotSpec(prefix="", suffix=""),
+    "LM total separations": PlotSpec(prefix="", suffix=""),
+    "Firm number of employees": PlotSpec(prefix="", suffix=""),
+    "Firm desired labour inputs": PlotSpec(prefix="", suffix=""),
+    "Firm realised labour inputs": PlotSpec(prefix="", suffix=""),
+    "HM houses bought": PlotSpec(prefix="", suffix=""),
+    "HM houses newly rented": PlotSpec(prefix="", suffix=""),
+    "HM houses rented": PlotSpec(prefix="", suffix=""),
+    "HM houses owner-occupied": PlotSpec(prefix="", suffix=""),
+    "HM houses unoccupied": PlotSpec(prefix="", suffix=""),
 }
+
+
+def plot_spec(var_name: str) -> PlotSpec:
+    """Return plotting metadata, applying the common default when unspecified."""
+    return _PLOT_SPEC_OVERRIDES.get(var_name, PlotSpec())
+
+
+# These mappings remain as compatibility views for callers outside this module.
+VAR_PREFIX = {name: plot_spec(name).prefix for name in CUSTOM_OUTPUT_VARIABLES}
+VAR_SUFFIX = {name: plot_spec(name).suffix for name in CUSTOM_OUTPUT_VARIABLES}
+COL_RELATIVE_FUNCTION_MAPPING = {name: plot_spec(name).relative_function for name in CUSTOM_OUTPUT_VARIABLES}
 
 READABLE_INDUSTRY_VARIABLES = {
     "real_amount_bought_as_capital_goods": "Capital expenditure",
@@ -611,7 +418,7 @@ READABLE_INDUSTRY_VARIABLES = {
     "profits": "Profits",
 }
 
-READABLE_GLOBAL_VARIABLES = lambda var_name: var_name if var_name != "C27_to_D_sales_LCU" else "C27 to D Sales"
+READABLE_GLOBAL_VARIABLES = lambda var_name: var_name if var_name != "C27_to_D351_sales_LCU" else "C27 to D351 Sales"
 
 READABLE_SCENARIOS = {
     "Baseline": "Baseline",
@@ -684,12 +491,7 @@ SCENARIO_COLOURS = {
 
 
 def relative_str(var_name):
-    agg_func = inspect.getsource(COL_RELATIVE_FUNCTION_MAPPING[var_name])
-    if agg_func.startswith("absolute"):
-        if VAR_PREFIX[var_name] is None and VAR_SUFFIX[var_name] is None:
-            return "difference from Baseline"
-        return f"difference from Baseline ({VAR_PREFIX[var_name]}{VAR_SUFFIX[var_name]})"
-    return "% change from Baseline"
+    return plot_spec(var_name).relative_label
 
 
 def resolve_results_dirs(results_folder: str | Path):
@@ -1092,8 +894,12 @@ def plot_price_lines(
         confidence_intervals: list of integers used as quantiles for confidence intervals
     """
 
-    # filter data to prices for industryies: C19, B05, D and convert to long format
-    scenario_data = scenario_data.loc[:, pd.IndexSlice[["C19", "B05", "D"], "prices"]]
+    # Coal, petroleum, and electricity. ONS also has a separate gas supply column.
+    codes = _industries_with_variable(scenario_data, "prices", _ENERGY_PRICE_CODES)
+    if not codes:
+        return
+    labels = [INDUSTRIES.get(code, code) for code in codes]
+    scenario_data = scenario_data.loc[:, pd.IndexSlice[codes, "prices"]]
     scenario_data = (
         scenario_data.melt(
             var_name="Industry",
@@ -1118,7 +924,7 @@ def plot_price_lines(
         # get remaining CI limits
         manual_ci = sorted(confidence_intervals)[1:-1]  # inner two quantiles
         # calculate upper and lower quantiles for manual CIs from raw data
-        ci_data = scenario_data.groupby("Time", "Industry")["value"].agg(
+        ci_data = scenario_data.groupby(["Time", "Industry"])["value"].agg(
             [(f"q{i}", lambda x, _i=i: x.quantile(_i / 100)) for i in manual_ci]
         )
 
@@ -1130,8 +936,8 @@ def plot_price_lines(
         x="Time",
         y="value",
         hue="Industry",
-        palette=sns.color_palette(["black", "blue", "green"]),
-        hue_order=["Coal & Gas", "Petroleum", "Electricity"],
+        palette=[_ENERGY_PRICE_COLOURS[code] for code in codes],
+        hue_order=labels,
         errorbar=seaborn_ci,
         estimator=central_line,
         ax=ax,
@@ -1139,12 +945,14 @@ def plot_price_lines(
 
     # Add optional second set of error_bars
     if manual_ci:
-        for i, industry in enumerate(["B05", "C19", "D"]):
+        for code, colour in zip(codes, [_ENERGY_PRICE_COLOURS[code] for code in codes]):
+            label = INDUSTRIES.get(code, code)
+            industry_ci = ci_data.xs(label, level="Industry")
             ax.fill_between(
-                ci_data.index,
-                ci_data.loc[ci_data["Industry"] == industry, f"q{manual_ci[0]}"],
-                ci_data[ci_data["Industry"] == industry, f"q{manual_ci[1]}"],
-                color=sns.color_palette(["blue", "black", "green"])[i],
+                industry_ci.index,
+                industry_ci[f"q{manual_ci[0]}"],
+                industry_ci[f"q{manual_ci[1]}"],
+                color=colour,
                 alpha=0.2,
                 linewidth=0,
                 zorder=3,
@@ -1179,7 +987,7 @@ def plot_price_lines(
 
     g.set(xlim=(dt.datetime(2014, 1, 1), dt.datetime(2051, 1, 1)), xlabel="Date", ylabel=y_axis, title=title)
 
-    save_plot(fig, results_path, "B05_C19_D_prices")
+    save_plot(fig, results_path, "energy_prices")
 
 
 def plot_comparison_bar(
@@ -1533,14 +1341,14 @@ def produce_plots(results_folder: str, max_workers: int | None = None):
                     None,
                 )
             )
-            if ("D", "profits") in absolute_scenarios[scenario].columns:
+            for code in _industries_with_variable(absolute_scenarios[scenario], "profits", _ELECTRICITY_PROFIT_CODES):
                 tasks.append(
                     (
                         "industry_line",
                         str(scenario_plots_folder / "absolute" / "industry"),
                         abs_key,
                         readable_scenario_name(scenario),
-                        "D",
+                        code,
                         "profits",
                         False,
                         None,
@@ -1583,14 +1391,16 @@ def produce_plots(results_folder: str, max_workers: int | None = None):
                         None,
                     )
                 )
-                if ("D", "profits") in relative_scenarios[scenario].columns:
+                for code in _industries_with_variable(
+                    relative_scenarios[scenario], "profits", _ELECTRICITY_PROFIT_CODES
+                ):
                     tasks.append(
                         (
                             "industry_line",
                             str(scenario_plots_folder / "relative" / "industry"),
                             rel_key,
                             readable_scenario_name(scenario),
-                            "D",
+                            code,
                             "profits",
                             True,
                             None,
