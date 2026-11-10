@@ -70,7 +70,7 @@ Controls how synthetic firm balance sheets and utilisation rates are built.
 | `intermediate_inputs_utilisation_rate` | `float` | `1.0` | Utilisation of intermediate inputs  |                           |
 | `capital_inputs_utilisation_rate` | `float` | `1.0` | Utilisation of capital inputs|                                                      
 
-|
+
 ### ROWDataConfiguration
 
 Rest-of-world trade modelling.
@@ -110,3 +110,22 @@ Monetary-policy parameters for the country central bank.
 | Field | Type | Default | Description |Overwritten by            |
 | --- | --- | --- | --- | --|
 | `inflation_target` | `float` | `0.02` | Target inflation rate, constrained to `[0, 1]` | default_country_conf.yaml |
+
+
+## Usage
+
+Build nested country configs explicitly, or use the helper that loads `default_country_conf.yaml`:
+
+```python
+from macro_data.configuration_utils import default_data_configuration
+
+# Equivalent entry point for typical runs, including proxy countries
+config = default_data_configuration(
+    countries=["FRA", "USA"],
+    proxy_country_dict={"USA": "FRA"},
+    year=2017,
+    aggregate_industries=False
+)
+```
+
+Pass the resulting object to `DataWrapper.from_config` as shown in the [macro_data overview](../../index.md).
