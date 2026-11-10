@@ -41,10 +41,12 @@ class TargetCapitalInputsSetter(ABC):
                 stock considered available for future production
             credit_gap_fraction (float): How much to reduce capital targets
                 when facing credit constraints (between 0 and 1)
-            adjustment_speed (float): When the current capital stock cannot
-                support the production target, fraction of the gap by which the
-                target used for capital purchases moves from that target toward
-                the output the stock can support. Defaults to 0.2.
+            adjustment_speed (float): Retained for the setter interface. The
+                reduction is applied to ``current_target_production`` before
+                this setter sizes the purchase: when capital capacity is below
+                the headline target, that target has already moved
+                ``adjustment_speed`` of the way toward capital capacity.
+                Defaults to 0.2.
             spare_capacity_fraction (float): Share of capital capacity kept idle
                 when sizing purchases. A value of 0.2 means the stock is large
                 enough that the planning target uses 80 percent of capacity.
@@ -168,8 +170,10 @@ class FinancialTargetCapitalInputsSetter(TargetCapitalInputsSetter):
         """Calculate unconstrained capital purchases as replacement plus expansion.
 
         The method:
-        1. Treats ``current_target_production`` as the shared input planning
-           target. That target already applies ``adjustment_speed``.
+        1. Treats ``current_target_production`` as the capital planning target.
+           When capital capacity is below the headline production target, that
+           target has already moved ``adjustment_speed`` of the way toward
+           capital capacity.
         2. Converts that target into the capital stock of each good required to
            support it with ``spare_capacity_fraction`` of capacity left idle.
         3. Subtracts this period's depreciation from the current stock.

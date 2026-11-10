@@ -21,8 +21,9 @@ class TargetIntermediateInputsSetter(ABC):
             interface. The purchase formula does not apply it.
         credit_gap_fraction (float): How much to reduce input targets when
             facing credit constraints (between 0 and 1)
-        adjustment_speed (float): Speed at which a short stock pulls the
-            planning target toward the output that stock can support
+        adjustment_speed (float): Retained for the setter interface. The
+            production target passed in has already been adjusted for capital
+            capacity. A short intermediate stock does not reduce it further.
         spare_capacity_fraction (float): Share of intermediate capacity kept
             idle when sizing the required stock
     """
@@ -41,10 +42,10 @@ class TargetIntermediateInputsSetter(ABC):
                 interface. The purchase formula does not apply it.
             credit_gap_fraction (float): How much to reduce input targets when
                 facing credit constraints (between 0 and 1)
-            adjustment_speed (float): When the current intermediate stock cannot
-                support the production target, fraction of the gap by which the
-                target used for purchases moves from that target toward the
-                output the stock can support. Defaults to 0.2.
+            adjustment_speed (float): Retained for the setter interface and not
+                applied here. The production target passed in has already moved
+                ``adjustment_speed`` of the way toward capital capacity when
+                that capacity is below the headline. Defaults to 0.2.
             spare_capacity_fraction (float): Share of intermediate capacity kept
                 idle when sizing purchases. A value of 0.1 means the stock is
                 large enough that the planning target uses 90 percent of
@@ -159,8 +160,8 @@ class FinancialTargetIntermediateInputsSetter(TargetIntermediateInputsSetter):
         """Calculate unconstrained intermediate purchases as replacement plus restocking.
 
         The method:
-        1. Treats ``current_target_production`` as the shared input planning
-           target. That target already applies ``adjustment_speed``.
+        1. Treats ``current_target_production`` as the capital-adjusted
+           production target. A short intermediate stock does not reduce it.
         2. Converts that target into the stock of each good required to support
            it with ``spare_capacity_fraction`` of capacity left idle.
         3. Subtracts this period's use from the current stock.
@@ -283,10 +284,9 @@ class BundleWeightedTargetIntermediateInputsSetter(FinancialTargetIntermediateIn
                 facing credit constraints (between 0 and 1)
             beta (float, optional): Parameter controlling the sensitivity of weights
                 to price and productivity differences. Defaults to 1.0.
-            adjustment_speed (float): When the current intermediate stock cannot
-                support the production target, fraction of the gap by which the
-                target used for purchases moves toward the output the stock can
-                support. Defaults to 0.2.
+            adjustment_speed (float): Retained for the setter interface and not
+                applied here. The production target passed in is already the
+                capital-adjusted target. Defaults to 0.2.
             spare_capacity_fraction (float): Share of intermediate capacity kept
                 idle when sizing purchases. Defaults to 0.0.
         """

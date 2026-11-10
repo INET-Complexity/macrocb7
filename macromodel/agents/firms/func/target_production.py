@@ -83,10 +83,11 @@ class TargetProductionSetter(ABC):
             weight_B (float, optional): Weight on previous-quarter demand when updating the
                 production target. The previous target keeps weight ``1 - weight_B``.
                 Defaults to 0.7.
-            adjustment_speed (float, optional): When an input can support less than the
-                headline production target, fraction of that gap by which the shared
-                input planning target moves toward that input's capacity. The lowest
-                such result is kept. Defaults to 0.5.
+            adjustment_speed (float, optional): When the current capital stock can
+                support less than the headline production target, fraction of that gap
+                by which the shared input planning target moves toward capital
+                capacity. Hiring, intermediate purchases, and capital purchases use
+                that updated target. Defaults to 0.5.
         """
         self.growth_rate = growth_rate
         self.demand_tolerance = demand_tolerance
@@ -170,37 +171,32 @@ class TargetProductionSetter(ABC):
         current_limiting_intermediate_inputs: np.ndarray,
         current_limiting_capital_inputs: np.ndarray,
     ) -> np.ndarray:
-        """Choose one planning target for labour, intermediate inputs, and capital.
+        """Choose the production target for hiring and both input purchases.
 
-        For each input whose capacity is below the headline production target,
-        move ``adjustment_speed`` of the way from that headline toward the
-        input's capacity. The planning target is the lowest of those results.
-        A capacity at or above the headline leaves the target unchanged.
+        When capital capacity is below the headline production target, move
+        ``adjustment_speed`` of the way from that headline toward capital
+        capacity. A capital capacity at or above the headline leaves the target
+        unchanged. Labour and intermediate capacity do not change this target.
+        Hiring, intermediate purchases, and capital purchases all use the result.
 
         Args:
             current_target_production (np.ndarray): Headline production target
             current_limiting_labour_inputs (np.ndarray): Output the current
-                workforce can produce
+                workforce can produce. Retained for the setter interface.
             current_limiting_intermediate_inputs (np.ndarray): Output the current
-                intermediate stock can produce
+                intermediate stock can produce. Retained for the setter interface.
             current_limiting_capital_inputs (np.ndarray): Output the current
                 capital stock can produce
 
         Returns:
-            np.ndarray: Shared planning target for hiring and input purchases
+            np.ndarray: Capital-adjusted production target for hiring and purchases
         """
+        del current_limiting_labour_inputs, current_limiting_intermediate_inputs
         headline = np.asarray(current_target_production, dtype=float)
-        planning_target = headline.copy()
-        for capacity in (
-            current_limiting_labour_inputs,
-            current_limiting_intermediate_inputs,
-            current_limiting_capital_inputs,
-        ):
-            capacity = np.asarray(capacity, dtype=float)
-            binds = np.isfinite(capacity) & np.isfinite(headline) & (capacity < headline)
-            pulled = headline + self.adjustment_speed * (capacity - headline)
-            planning_target = np.where(binds, np.minimum(planning_target, pulled), planning_target)
-        return planning_target
+        capacity = np.asarray(current_limiting_capital_inputs, dtype=float)
+        binds = np.isfinite(capacity) & np.isfinite(headline) & (capacity < headline)
+        pulled = headline + self.adjustment_speed * (capacity - headline)
+        return np.where(binds, pulled, headline)
 
     @abstractmethod
     def compute_constrained_intermediate_inputs_target_production(
@@ -343,16 +339,18 @@ class DefaultTargetProductionSetter(TargetProductionSetter):
         current_firm_debt: np.ndarray,
         previous_loans_applied_for: np.ndarray,
     ) -> np.ndarray:
-        """Return the shared input planning target.
+        """Return the capital-adjusted production target for intermediate purchases.
 
-        Hiring and both input purchases use this same target. The separate
-        constraint weights are retained on the setter and are not applied here.
+        When capital capacity is below the headline, the target moves
+        ``adjustment_speed`` of the way toward that capacity. A short
+        intermediate stock does not reduce it further. The separate constraint
+        weights are retained on the setter and are not applied here.
 
         Args:
             [same as abstract method]
 
         Returns:
-            np.ndarray: Shared planning target
+            np.ndarray: Capital-adjusted production target
         """
         del (
             previous_production,
@@ -378,16 +376,18 @@ class DefaultTargetProductionSetter(TargetProductionSetter):
         current_firm_debt: np.ndarray,
         previous_loans_applied_for: np.ndarray,
     ) -> np.ndarray:
-        """Return the shared input planning target.
+        """Return the capital-adjusted production target for capital purchases.
 
-        Hiring and both input purchases use this same target. The separate
-        constraint weights are retained on the setter and are not applied here.
+        When capital capacity is below the headline, the target moves
+        ``adjustment_speed`` of the way toward that capacity. Hiring and
+        intermediate purchases use this same target. The separate constraint
+        weights are retained on the setter and are not applied here.
 
         Args:
             [same as abstract method]
 
         Returns:
-            np.ndarray: Shared planning target
+            np.ndarray: Capital-adjusted production target for hiring and purchases
         """
         del (
             previous_production,

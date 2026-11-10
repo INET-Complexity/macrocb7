@@ -595,6 +595,8 @@ class Firms(Agent):
                 bank_overdraft_rate_on_firm_deposits=bank_overdraft_rate_on_firm_deposits,
             )
         )
+        # A short capital stock pulls this target toward capital capacity. Hiring,
+        # intermediate purchases, and capital purchases all use that updated target.
         planning_target = fillna(self.compute_input_planning_target())
         # Installed capital above the initial stock produces the same output with fewer workers.
         self.ts.desired_labour_inputs.append(planning_target / self.capital_labour_saving_factor())
@@ -730,15 +732,15 @@ class Firms(Agent):
         )
 
     def compute_input_planning_target(self) -> np.ndarray:
-        """Calculate the shared planning target for hiring and input purchases.
+        """Calculate the production target used for hiring and input purchases.
 
-        For every input whose capacity is below the headline production target,
-        move ``adjustment_speed`` of the way toward that capacity and keep the
-        lowest result. Hiring, intermediate purchases, and capital purchases
-        all use this target.
+        When capital capacity is below the headline production target, move
+        ``adjustment_speed`` of the way toward that capacity. Hiring,
+        intermediate purchases, and capital purchases all use the result.
+        Labour and intermediate capacity do not change it.
 
         Returns:
-            np.ndarray: Shared planning target for each firm
+            np.ndarray: Capital-adjusted production target for each firm
         """
         return self.functions["target_production"].compute_input_planning_target(
             current_target_production=self.ts.current("target_production"),
@@ -748,12 +750,17 @@ class Firms(Agent):
         )
 
     def compute_desired_labour_inputs(self) -> np.ndarray:
-        """Return the shared planning target used as the hiring target.
+        """Return the labour required by the capital-adjusted production target.
+
+        A short workforce does not reduce this target further. The target
+        already reflects ``adjustment_speed`` when capital capacity is below
+        the headline. Installed capital above the initial stock produces the
+        same output with fewer workers.
 
         Returns:
             np.ndarray: Desired labour input, in units of output, for each firm
         """
-        return self.compute_input_planning_target()
+        return fillna(self.compute_input_planning_target()) / self.capital_labour_saving_factor()
 
     def compute_labour_inputs(self, corresponding_firm: np.ndarray, current_labour_inputs: np.ndarray) -> np.ndarray:
         """Calculate effective labor inputs for each firm.
