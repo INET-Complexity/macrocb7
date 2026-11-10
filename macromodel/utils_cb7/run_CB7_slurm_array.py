@@ -193,12 +193,17 @@ EXPERIMENTS = [
 ]
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
-RESULTS_FOLDER = PROJECT_ROOT / "inet-macro-dev" / "output" / "WAS_CB7_v8"
+RESULTS_FOLDER = PROJECT_ROOT / "inet-macro-dev" / "output" / "WAS_CB7_v9"
 DATA_PATH = PROJECT_ROOT / "inet-macro-dev" / "data"
 PKL_NAME = "data_GBR_2019.pkl"
 
 
-def run_experiment(experiment_index: int) -> None:
+def run_experiment(
+    experiment_index: int,
+    results_folder: Path = RESULTS_FOLDER,
+    data_path: Path = DATA_PATH,
+    pkl_name: str = PKL_NAME,
+) -> None:
     if not 0 <= experiment_index < len(EXPERIMENTS):
         raise ValueError(
             f"Experiment index {experiment_index} is out of range " f"(expected 0-{len(EXPERIMENTS) - 1})."
@@ -210,11 +215,11 @@ def run_experiment(experiment_index: int) -> None:
 
     print(f"Running experiment {experiment_index}: {experiment_name}", flush=True)
     parallel_run(
-        runs=100,
+        runs=20,
         t_max=128,
-        results_path=RESULTS_FOLDER,
-        data_path=DATA_PATH,
-        pkl_name=PKL_NAME,
+        results_path=results_folder,
+        data_path=data_path,
+        pkl_name=pkl_name,
         **experiment_kwargs,
     )
 
@@ -226,8 +231,30 @@ def main() -> None:
         type=int,
         help=f"Experiment index, from 0 to {len(EXPERIMENTS) - 1}.",
     )
+    parser.add_argument(
+        "--results-folder",
+        type=Path,
+        default=RESULTS_FOLDER,
+        help=f"Folder for simulation results (default: {RESULTS_FOLDER}).",
+    )
+    parser.add_argument(
+        "--data-path",
+        type=Path,
+        default=DATA_PATH,
+        help=f"Folder containing the input data (default: {DATA_PATH}).",
+    )
+    parser.add_argument(
+        "--pkl-name",
+        default=PKL_NAME,
+        help=f"Input pickle filename (default: {PKL_NAME}).",
+    )
     args = parser.parse_args()
-    run_experiment(args.experiment_index)
+    run_experiment(
+        args.experiment_index,
+        results_folder=args.results_folder,
+        data_path=args.data_path,
+        pkl_name=args.pkl_name,
+    )
 
 
 if __name__ == "__main__":

@@ -147,10 +147,11 @@ class DefaultSyntheticFirms(SyntheticFirms):
         proxy_country: Optional[Country] = None,
         emission_factors: Optional[EmissionsData] = None,
     ) -> "DefaultSyntheticFirms":
-        n_firms_per_industry = industry_data["industry_vectors"]["Number of Firms"].values
+        n_firms_per_industry = np.asarray(industry_data["industry_vectors"]["Number of Firms"].values, dtype=float)
         # number of firms per industry is at most the number of employees per industry
-        n_firms_per_industry = np.minimum(n_firms_per_industry, n_employees_per_industry)
-        n_firms = n_firms_per_industry.sum()
+        n_firms_per_industry = np.minimum(n_firms_per_industry, np.asarray(n_employees_per_industry, dtype=float))
+        n_firms_per_industry = np.maximum(np.floor(n_firms_per_industry), 0).astype(int)
+        n_firms = int(n_firms_per_industry.sum())
 
         firm_data = pd.DataFrame(index=range(n_firms))
 

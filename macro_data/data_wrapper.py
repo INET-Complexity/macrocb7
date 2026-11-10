@@ -55,6 +55,7 @@ from macro_data.processing.synthetic_rest_of_the_world.synthetic_rest_of_the_wor
 from macro_data.readers import (
     AGGREGATED_INDUSTRIES,
     ALL_INDUSTRIES,
+    ONS_INDUSTRIES,
     DataReaders,
     compile_industry_data,
 )
@@ -177,7 +178,12 @@ class DataWrapper:
         }
 
         country_names = configuration.countries
-        industries = AGGREGATED_INDUSTRIES if configuration.aggregate_industries else ALL_INDUSTRIES
+        if configuration.use_ons_io:
+            industries = list(ONS_INDUSTRIES)
+        elif configuration.aggregate_industries:
+            industries = AGGREGATED_INDUSTRIES
+        else:
+            industries = ALL_INDUSTRIES
 
         year = configuration.year
         quarter = configuration.quarter
@@ -210,6 +216,7 @@ class DataWrapper:
             aggregate_industries=configuration.aggregate_industries,
             use_disagg_can_2014_reader=configuration.can_disaggregation,
             use_provincial_can_reader=use_provincial_can_reader,
+            use_ons_io=configuration.use_ons_io,
             regions_dict=regions_dict,
         )
 
@@ -307,7 +314,11 @@ class DataWrapper:
                 exogenous_country_data=exogenous_data[country],
                 country_industry_data=industry_data[country],
                 year_range=year_range,
-                goods_criticality_matrix=readers.goods_criticality.criticality_matrix,
+                goods_criticality_matrix=(
+                    readers.goods_criticality.for_industries(industries)
+                    if configuration.use_ons_io
+                    else readers.goods_criticality.criticality_matrix
+                ),
                 emission_factors=(
                     EmissionsData.from_readers(
                         emission_factors, exchange_rate=readers.exchange_rates.from_usd_to_lcu(country, year)
