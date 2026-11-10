@@ -22,7 +22,27 @@ FOOD_AND_DRINK = [
     "C1107",
 ]
 CHEMICALS = ["C203", "C204", "C205", "C20A", "C20B", "C20C"]
-OTHER_MANUFACTURING = ["C31", "C32", "C3315", "C3316", "C33OTHER"]
+# Manufacturing codes with no other CCC capex match, plus C32. Other industry is split equally across them.
+OTHER_INDUSTRY = [
+    "C13",
+    "C14",
+    "C15",
+    "C16",
+    "C18",
+    "C21",
+    "C22",
+    "C25",
+    "C26",
+    "C27",
+    "C301",
+    "C303",
+    "C30OTHER",
+    "C31",
+    "C32",
+    "C3315",
+    "C3316",
+    "C33OTHER",
+]
 
 
 def residential_buildings_from_data(measure_path="dev/data/CCC_raw_data_measure_level.csv", rounding=1):
@@ -215,7 +235,7 @@ def _sector_map(engineered_removals: str) -> dict[str, list[str]]:
     }
 
 
-def _industry_subsector_map(other_industry: list[str]) -> dict[str, list[str]]:
+def _industry_subsector_map() -> dict[str, list[str]]:
     return {
         "Food and drink": FOOD_AND_DRINK,
         "Paper": ["C17"],
@@ -226,7 +246,7 @@ def _industry_subsector_map(other_industry: list[str]) -> dict[str, list[str]]:
         "Non-ferrous metals": ["C244_5"],
         "Non-road mobile machinery": ["C28"],
         "Vehicles": ["C29"],
-        "Other industry": other_industry,
+        "Other industry": OTHER_INDUSTRY,
     }
 
 
@@ -278,8 +298,8 @@ def process_ccc(
     data = {}
 
     # Read CCC sector level data. Capex and the energy buyers share this map except
-    # engineered removals (capex is split below; energy buyers stay on E39) and,
-    # below, other industry (capex C32). F-gases is C20A for both.
+    # engineered removals (capex is split below; energy buyers stay on E39).
+    # F-gases is C20A for both. Other industry uses the same codes for both.
     sector_rows = pd.read_csv(
         sector_path, encoding="latin1", usecols=["sector", "year", "variable", "scenario", "value"]
     )
@@ -293,10 +313,8 @@ def process_ccc(
 
     if firms_CAPEX or firms_energy:
         industry_rows = ccc_subsector.loc[ccc_subsector["sector"] == "Industry"].copy()
-        industry_subsector = _expand_industry_codes(industry_rows, "subsector", _industry_subsector_map(["C32"]))
-        energy_industry = _expand_industry_codes(
-            industry_rows, "subsector", _industry_subsector_map(OTHER_MANUFACTURING)
-        )
+        industry_subsector = _expand_industry_codes(industry_rows, "subsector", _industry_subsector_map())
+        energy_industry = _expand_industry_codes(industry_rows, "subsector", _industry_subsector_map())
         fuel_rows = ccc_subsector.loc[ccc_subsector["sector"] == "Fuel supply"].copy()
         # Synthetic fuels is C20B for both capex and energy demand.
         fuel_subsector = _expand_industry_codes(fuel_rows, "subsector", _fuel_subsector_map())

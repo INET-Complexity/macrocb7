@@ -20,7 +20,6 @@ from macromodel.utils_cb7.CCC_data_pipeline import (
     CONSTRUCTION,
     FOOD_AND_DRINK,
     LANDUSE_SUBSECTOR_MAP,
-    OTHER_MANUFACTURING,
     _expand_industry_codes,
     _fuel_subsector_map,
     _industry_subsector_map,
@@ -45,7 +44,22 @@ _OECD_PARENT = {
 }
 _OECD_PARENT.update({code: "C10T12" for code in FOOD_AND_DRINK})
 _OECD_PARENT.update({code: "C20" for code in CHEMICALS})
-_OECD_PARENT.update({code: "C31T33" for code in OTHER_MANUFACTURING})
+_OECD_PARENT.update(
+    {
+        "C13": "C13T15",
+        "C14": "C13T15",
+        "C15": "C13T15",
+        "C18": "C17",
+        "C301": "C30",
+        "C303": "C30",
+        "C30OTHER": "C30",
+        "C31": "C31T33",
+        "C32": "C31T33",
+        "C3315": "C31T33",
+        "C3316": "C31T33",
+        "C33OTHER": "C31T33",
+    }
+)
 
 _MULTIPLIER_COLUMNS = {
     "electricity": "electricity_multiplier",
@@ -85,7 +99,7 @@ def _mapped_ccc_demand(sector: pd.DataFrame, subsector: pd.DataFrame) -> pd.Data
     """Map CCC sector and subsector rows onto the energy-buyer codes."""
     frames = [_expand_industry_codes(sector, "sector", _sector_map("E39"))]
     for label, mapping in (
-        ("Industry", _industry_subsector_map(OTHER_MANUFACTURING)),
+        ("Industry", _industry_subsector_map()),
         ("Fuel supply", _fuel_subsector_map()),
         ("Land use", LANDUSE_SUBSECTOR_MAP),
     ):
