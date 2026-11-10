@@ -133,6 +133,14 @@ Manages environmental data:
 
 [View EmissionsReader documentation →](emissions.md)
 
+### Supply Chain Data Readers
+
+#### GoodsCriticalityReader
+
+Loads the IHS Markit goods criticality matrix and aggregates it to NACE section level. The matrix records whether each supplying industry is a critical, important, or optional input for each demanding industry, and is passed through to firm production as a bottleneck map (not as IO quantities).
+
+[View GoodsCriticalityReader documentation →](goods_criticality.md)
+
 ## Usage Example
 
 ```python

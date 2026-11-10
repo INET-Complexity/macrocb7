@@ -227,7 +227,6 @@ class DataReaders:
             proxy_country_dict = {country: country for country in country_list}
 
         raw_data_path = Path(raw_data_path)
-        short_names = {country_name: country_name.to_two_letter_code() for country_name in country_list}
 
         if single_icio_survey:
             all_years = [simulation_year]
@@ -235,8 +234,6 @@ class DataReaders:
             all_years = range(exog_data_range[0], exog_data_range[1] + 1)
 
         datapaths = DataPaths.default_paths(raw_data_path, all_years)
-
-        icio_mapping = ICIO_AGGREGATE if aggregate_industries else ICIO_ALL
 
         goods_criticality = GoodsCriticalityReader.from_csv(path=datapaths.goods_criticality_path)
         exchange_rates = ExchangeRatesReader.from_csv(path=datapaths.exchange_rates_path)
