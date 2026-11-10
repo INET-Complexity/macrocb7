@@ -153,9 +153,7 @@ class DesiredLabour(BaseModel):
     Options: DefaultDesiredLabourSetter, CapitalSubstitutingDesiredLabourSetter
     """
 
-    name: Literal["DefaultDesiredLabourSetter", "CapitalSubstitutingDesiredLabourSetter"] = (
-        "CapitalSubstitutingDesiredLabourSetter"
-    )
+    name: Literal["DefaultDesiredLabourSetter", "CapitalSubstitutingDesiredLabourSetter"] = "DefaultDesiredLabourSetter"
     path_name: str = "desired_labour"
     parameters: dict[str, Any] = {
         "consider_intermediate_inputs": 0.2,
@@ -230,7 +228,7 @@ class TargetCapitalInputs(BaseModel):
         "BundleWeightedTargetCapitalInputsSetter",
         "StockReplacementTargetCapitalInputsSetter",
         "BundleWeightedStockReplacementTargetCapitalInputsSetter",
-    ] = "StockReplacementTargetCapitalInputsSetter"
+    ] = "CapacityExpansionTargetCapitalInputsSetter"
     path_name: str = "target_capital_inputs"
     parameters: dict[str, Any] = {
         "target_capital_inputs_fraction": 0.0,
@@ -264,7 +262,7 @@ class TargetIntermediateInputs(BaseModel):
         "BundleWeightedTargetIntermediateInputsSetter",
         "StockReplacementTargetIntermediateInputsSetter",
         "BundleWeightedStockReplacementTargetIntermediateInputsSetter",
-    ] = "StockReplacementTargetIntermediateInputsSetter"
+    ] = "FinancialTargetIntermediateInputsSetter"
     path_name: str = "target_intermediate_inputs"
     parameters: dict[str, Any] = {
         "target_intermediate_inputs_fraction": 0.0,
@@ -301,7 +299,7 @@ class TargetProduction(BaseModel):
         "GrowthSeekingTargetProductionSetter",
         "CapitalAdjustedTargetProductionSetter",
         "DemandWeightedTargetProductionSetter",
-    ] = "CapitalAdjustedTargetProductionSetter"
+    ] = "DefaultTargetProductionSetter"
     path_name: str = "target_production"
     parameters: dict[str, Any] = {
         "existing_inventory_fraction": 0.0,
@@ -614,11 +612,9 @@ class FirmsConfiguration(BaseModel):
 
         if len(bundles) > 0:
             functions = FirmsFunctions(
-                target_capital_inputs=TargetCapitalInputs(
-                    name="BundleWeightedStockReplacementTargetCapitalInputsSetter"
-                ),
+                target_capital_inputs=TargetCapitalInputs(name="BundleWeightedTargetCapitalInputsSetter"),
                 target_intermediate_inputs=TargetIntermediateInputs(
-                    name="BundleWeightedStockReplacementTargetIntermediateInputsSetter"
+                    name="BundleWeightedTargetIntermediateInputsSetter"
                 ),
                 production=Production(name="BundledLeontief"),
             )
