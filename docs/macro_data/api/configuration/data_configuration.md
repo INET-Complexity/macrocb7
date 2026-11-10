@@ -80,3 +80,26 @@ Rest-of-world trade modelling.
 | `fit_imports` | `bool` | `False` | Fit a statistical model for imports | |
 | `fit_exports` | `bool` | `False` | Fit a statistical model for exports | |
 | `assume_one_exporter_by_industry` | `bool` | `True` | Assume one exporter per industry | |
+
+### BanksDataConfiguration
+
+Loan maturities (in months) and interest-rate markups for synthetic banks.
+
+| Field | Type | Default | Description | Overwritten by            |
+| --- | --- | --- | --- |---------------------------|
+| `constructor` | `"Compustat"` or `"Default"` | `"Compustat"` | Bank data constructor | CountryDataConfiguration  |
+| `long_term_firm_loan_maturity` | `int` | `60` | Maturity of long-term firm loans | default_country_conf.yaml |
+| `consumption_exp_loan_maturity` | `int` | `12` | Maturity of consumption loans | default_country_conf.yaml |
+| `mortgage_maturity` | `int` | `120` | Maturity of mortgages | default_country_conf.yaml |
+| `interest_rates` | `InterestRates` | `InterestRates()` | Household credit markups | default_country_conf.yaml | 
+
+### InterestRates
+
+Markup rates that banks add to the base rate for household credit products.
+
+| Field | Type | Default | Description | Overwritten by            |
+| --- | --- | --- | --- |---------------------------|
+| `consumption_loans_markup` | `float` | `0.01` | Markup on consumption loans | default_country_conf.yaml |
+| `mortgage_markup` | `float` | `0.1` | Markup on mortgages | default_country_conf.yaml |
+| `household_overdraft_markup` | `float` | `0.01` | Markup on household overdrafts | default_country_conf.yaml |
+
