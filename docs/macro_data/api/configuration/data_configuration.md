@@ -61,11 +61,22 @@ Countries without native household microdata must set `eu_proxy_country` to a co
 
 Controls how synthetic firm balance sheets and utilisation rates are built.
 
-| Field | Type | Default | Description                                                                       |
-| --- | --- | --- |-----------------------------------------------------------------------------------|
-| `constructor` | `"Compustat"` or `"Default"` | `"Compustat"` | Firm data constructor                                                             |
-| `zero_initial_deposits` | `bool` | `True` | Firms start with zero deposits. **Value overwritten by default_country_conf.yaml** |
-| `zero_initial_debt` | `bool` | `True` | Firms start with zero debt. **Value overwritten by default_country_conf.yaml**     |
-| `initial_inventory_to_input_fraction` | `float` | `0` | Initial inventory as a fraction of inputs                                         |
-| `intermediate_inputs_utilisation_rate` | `float` | `1.0` | Utilisation of intermediate inputs                                                |
-| `capital_inputs_utilisation_rate` | `float` | `1.0` | Utilisation of capital inputs                                                     |
+| Field | Type | Default | Description                                                                        | Overwritten by            |                              
+| --- | --- | --- |------------------------------------------------------------------------------------|---------------------------|
+| `constructor` | `"Compustat"` or `"Default"` | `"Compustat"` | Firm data constructor   |                           |
+| `zero_initial_deposits` | `bool` | `True` | Firms start with zero deposits. | default_country_conf.yaml |
+| `zero_initial_debt` | `bool` | `True` | Firms start with zero debt.| default_country_conf.yaml |
+| `initial_inventory_to_input_fraction` | `float` | `0` | Initial inventory as a fraction of inputs|                           |
+| `intermediate_inputs_utilisation_rate` | `float` | `1.0` | Utilisation of intermediate inputs  |                           |
+| `capital_inputs_utilisation_rate` | `float` | `1.0` | Utilisation of capital inputs|                                                      
+
+|
+### ROWDataConfiguration
+
+Rest-of-world trade modelling.
+
+| Field | Type | Default | Description |Overwritten by  |
+| --- | --- | --- | --- |--|
+| `fit_imports` | `bool` | `False` | Fit a statistical model for imports | |
+| `fit_exports` | `bool` | `False` | Fit a statistical model for exports | |
+| `assume_one_exporter_by_industry` | `bool` | `True` | Assume one exporter per industry | |
