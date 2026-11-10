@@ -8,6 +8,9 @@ import pandas as pd
 from macro_data import SyntheticFirms
 from macromodel.agents.agent import Agent
 from macromodel.agents.firms.firm_ts import FirmTimeSeries
+from macromodel.agents.firms.func.desired_labour import (
+    capital_labour_saving_factor as capital_saving_from_stock,
+)
 from macromodel.agents.firms.func.liquidation import (
     creditor_losses,
     inventory_recovery,
@@ -593,7 +596,8 @@ class Firms(Agent):
             )
         )
         planning_target = fillna(self.compute_input_planning_target())
-        self.ts.desired_labour_inputs.append(planning_target)
+        # Installed capital above the initial stock produces the same output with fewer workers.
+        self.ts.desired_labour_inputs.append(planning_target / self.capital_labour_saving_factor())
         self.ts.target_intermediate_inputs_production.append(planning_target.copy())
         self.ts.target_capital_inputs_production.append(planning_target.copy())
 
@@ -772,6 +776,10 @@ class Firms(Agent):
             minlength=self.ts.current("n_firms"),
         )
         industry_labour_productivity_by_firm = self.states["Labour Productivity by Industry"][self.states["Industry"]]
+        # The same factor that cut the hiring target raises output per worker, so the
+        # smaller workforce can still produce the plan. Work effort is assessed against
+        # that higher productivity, so capital investment does not itself raise effort.
+        productivity_per_worker = industry_labour_productivity_by_firm * self.capital_labour_saving_factor()
 
         # Compute labour productivity
         self.ts.labour_productivity_factor.append(
@@ -780,12 +788,12 @@ class Firms(Agent):
                 current_limiting_intermediate_inputs=self.ts.current("limiting_intermediate_inputs"),
                 current_limiting_capital_inputs=self.ts.current("limiting_capital_inputs"),
                 labour_inputs_from_employees=labour_inputs_from_employees,
-                industry_labour_productivity_by_firm=industry_labour_productivity_by_firm,
+                industry_labour_productivity_by_firm=productivity_per_worker,
                 previous_labour_productivity_factor=self.ts.current("labour_productivity_factor"),
             )
         )
         self.ts.labour_productivity.append(
-            self.ts.current("labour_productivity_factor") * industry_labour_productivity_by_firm
+            self.ts.current("labour_productivity_factor") * productivity_per_worker
         )
 
         # Compute labour inputs
@@ -793,6 +801,23 @@ class Firms(Agent):
         self.ts.normalised_labour_inputs.append(industry_labour_productivity_by_firm * labour_inputs_from_employees)
 
         return labour_inputs_from_employees
+
+    def capital_labour_saving_factor(self) -> np.ndarray:
+        """Return how much installed capital reduces each firm's labour need.
+
+        The factor is 1 when the real capital stock is at or below its initial
+        level, and rises as the stock grows. ``capital_labour_substitution_elasticity``
+        sets the strength: at 1, a doubled capital stock halves labour need.
+
+        Returns:
+            np.ndarray: Labour-saving factor for each firm, at least 1
+        """
+        return capital_saving_from_stock(
+            current_capital_stock=self.ts.current("capital_inputs_stock"),
+            initial_capital_stock=self.ts.initial("capital_inputs_stock"),
+            prices=self.average_initial_price,
+            elasticity=float(self.configuration.parameters.capital_labour_substitution_elasticity),
+        )
 
     def compute_n_employees(self, corresponding_firm: np.ndarray) -> np.ndarray:
         """Count number of employees per firm.

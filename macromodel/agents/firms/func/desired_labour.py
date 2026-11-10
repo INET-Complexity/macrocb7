@@ -61,6 +61,45 @@ class DesiredLabourSetter(ABC):
         pass
 
 
+def capital_labour_saving_factor(
+    current_capital_stock: np.ndarray,
+    initial_capital_stock: np.ndarray,
+    prices: np.ndarray,
+    elasticity: float,
+) -> np.ndarray:
+    """Scale labour productivity up as the real capital stock rises above its initial level.
+
+    The factor is ``(K / K0) ** elasticity``, and it is never below 1. A capital
+    stock at or below its initial value leaves labour need unchanged, because a
+    smaller stock already limits output through the capital constraint. Both
+    stocks are valued at the same initial prices, so the ratio is a volume index.
+
+    Args:
+        current_capital_stock (np.ndarray): Capital stock by firm and good
+        initial_capital_stock (np.ndarray): Initial capital stock by firm and good
+        prices (np.ndarray): Initial price of each capital good
+        elasticity (float): How strongly a larger capital stock reduces labour need.
+            At 1, a doubled capital stock halves labour need. At 0, labour need
+            does not change.
+
+    Returns:
+        np.ndarray: Labour-saving factor for each firm, at least 1
+    """
+    n_firms = current_capital_stock.shape[0]
+    if elasticity == 0.0:
+        return np.ones(n_firms)
+    current_value = np.nansum(np.asarray(current_capital_stock, dtype=float) * prices, axis=1)
+    initial_value = np.nansum(np.asarray(initial_capital_stock, dtype=float) * prices, axis=1)
+    ratio = np.divide(
+        current_value,
+        initial_value,
+        out=np.ones(n_firms, dtype=float),
+        where=np.isfinite(initial_value) & (initial_value > 0.0),
+    )
+    ratio = np.where(np.isfinite(ratio), ratio, 1.0)
+    return np.maximum(ratio, 1.0) ** elasticity
+
+
 class DefaultDesiredLabourSetter(DesiredLabourSetter):
     """Default implementation of desired labor calculation.
 

@@ -414,6 +414,14 @@ class FirmsParameters(BaseModel):
     intermediate_inputs_utilisation_rate: float = Field(1.0, ge=0.0, le=1.0)
     tfp_base_growth_rate: float = Field(0.0025, ge=0.0, le=0.1, description="Base TFP growth rate (quarterly)")
     tfp_investment_elasticity: float = Field(0.3, ge=0.0, le=1.0, description="Returns to scale for TFP investment")
+    capital_labour_substitution_elasticity: float = Field(
+        0.3,
+        ge=0.0,
+        description=(
+            "How far labour need falls as the real capital stock rises above its initial level. "
+            "At 1, a doubled capital stock halves labour need. At 0, labour need is unchanged."
+        ),
+    )
 
     # Productivity investment allocation parameters
     max_productivity_investment_fraction: float = Field(
