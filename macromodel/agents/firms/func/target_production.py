@@ -61,7 +61,7 @@ class TargetProductionSetter(ABC):
         growth_rate: float = 0.0,
         demand_tolerance: float = 0.0,
         weight_B: float = 0.7,
-        adjustment_speed: float = 0.2,
+        adjustment_speed: float = 0.5,
     ):
         """Initialize the target production setter with configuration parameters.
 
@@ -86,7 +86,7 @@ class TargetProductionSetter(ABC):
             adjustment_speed (float, optional): When an input can support less than the
                 headline production target, fraction of that gap by which the shared
                 input planning target moves toward that input's capacity. The lowest
-                such result is kept. Defaults to 0.2.
+                such result is kept. Defaults to 0.5.
         """
         self.growth_rate = growth_rate
         self.demand_tolerance = demand_tolerance
