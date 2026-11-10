@@ -169,13 +169,15 @@ def _worker_init(
 def apply_firm_target_setting(country_config: CountryConfiguration) -> None:
     """Select the optional firm target-setting mechanisms.
 
-    Hiring and both input purchases use the capital-adjusted production target.
-    Labour need falls as the real capital stock grows, and input purchases
-    replace what was used plus any stock still required. The CCC flag does not
-    change this choice: it only attaches the policy hooks.
+    The production target is a weighted average of the previous target and the
+    previous demand. Hiring and both input purchases use that target after it
+    has been pulled toward capital capacity. Labour need falls as the real
+    capital stock grows, and input purchases replace what was used plus any
+    stock still required. The CCC flag does not change this choice: it only
+    attaches the policy hooks.
     """
     firms = country_config.firms.functions
-    firms.target_production.name = "CapitalAdjustedTargetProductionSetter"
+    firms.target_production.name = "DemandWeightedTargetProductionSetter"
     firms.desired_labour.name = "CapitalSubstitutingDesiredLabourSetter"
     firms.target_intermediate_inputs.name = "StockReplacementTargetIntermediateInputsSetter"
     firms.target_capital_inputs.name = "StockReplacementTargetCapitalInputsSetter"
