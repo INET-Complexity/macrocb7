@@ -103,3 +103,10 @@ Markup rates that banks add to the base rate for household credit products.
 | `mortgage_markup` | `float` | `0.1` | Markup on mortgages | default_country_conf.yaml |
 | `household_overdraft_markup` | `float` | `0.01` | Markup on household overdrafts | default_country_conf.yaml |
 
+### CentralBankDataConfiguration
+
+Monetary-policy parameters for the country central bank.
+
+| Field | Type | Default | Description |Overwritten by            |
+| --- | --- | --- | --- | --|
+| `inflation_target` | `float` | `0.02` | Target inflation rate, constrained to `[0, 1]` | default_country_conf.yaml |
