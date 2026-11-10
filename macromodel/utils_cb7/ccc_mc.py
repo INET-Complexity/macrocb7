@@ -169,12 +169,14 @@ def _worker_init(
 def apply_firm_target_setting(country_config: CountryConfiguration) -> None:
     """Select the optional firm target-setting mechanisms.
 
-    The production target is a weighted average of the previous target and the
-    previous demand. Hiring and both input purchases use that target after it
-    has been pulled toward capital capacity. Labour need falls as the real
-    capital stock grows, and input purchases replace what was used plus any
-    stock still required. The CCC flag does not change this choice: it only
-    attaches the policy hooks.
+    The headline production target is a weighted average of the previous target
+    and the previous demand. If the capital stock left after this period's
+    depreciation cannot support that headline, the target used for hiring and
+    for both input purchases moves ``adjustment_speed`` of the way toward the
+    output that stock can support. Capital purchases then replace depreciated
+    capital and close the remaining gap to the stock that updated target
+    requires. The CCC flag does not change this choice: it only attaches the
+    policy hooks.
     """
     firms = country_config.firms.functions
     firms.target_production.name = "DemandWeightedTargetProductionSetter"
