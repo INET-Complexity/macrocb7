@@ -58,9 +58,7 @@ EXPERIMENTS = [
         "hh_energy": True,
         "hh_subsidy": True,
     },
-
     ######### Exports sensitivity #########
-
     {
         "name": "CB7_unsub_ff_export_phaseout",
         "ccc": True,
@@ -105,7 +103,6 @@ EXPERIMENTS = [
         "hh_subsidy": True,
         "fossil_fuel_export_phaseout": True,
     },
-    
     ######### Individual hooks #########
     {
         "name": "firms_CAPEX_unsub",

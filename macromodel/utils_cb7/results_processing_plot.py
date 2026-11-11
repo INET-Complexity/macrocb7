@@ -467,9 +467,7 @@ def readable_scenario_name(scenario_name: str) -> str:
 def scenario_colour(scenario_name: str):
     """Return the configured colour, reusing a base scenario colour for variants."""
     readable_name = (
-        scenario_name
-        if scenario_name.endswith(", fossil export phase-out")
-        else readable_scenario_name(scenario_name)
+        scenario_name if scenario_name.endswith(", fossil export phase-out") else readable_scenario_name(scenario_name)
     )
     if readable_name in SCENARIO_COLOURS:
         return SCENARIO_COLOURS[readable_name]
