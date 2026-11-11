@@ -786,14 +786,6 @@ class Firms(Agent):
 
         return target_capital_inputs
 
-    def real_capital_stock(self, stock: np.ndarray) -> np.ndarray:
-        """Value a capital stock at initial prices, by firm.
-
-        Holding prices at their initial level keeps the measure in real terms,
-        so a price change is not counted as extra installed capital.
-        """
-        return np.sum(stock * self.average_initial_price, axis=1)
-
     def compute_desired_labour_inputs(self) -> np.ndarray:
         """Calculate desired labor inputs for production.
 
@@ -809,8 +801,6 @@ class Firms(Agent):
             current_target_production=self.ts.current("target_production"),
             current_limiting_intermediate_inputs=self.ts.current("limiting_intermediate_inputs"),
             current_limiting_capital_inputs=self.ts.current("limiting_capital_inputs"),
-            current_capital_stock=self.real_capital_stock(self.ts.current("capital_inputs_stock")),
-            initial_capital_stock=self.real_capital_stock(self.ts.initial("capital_inputs_stock")),
         )
 
     def compute_labour_inputs(self, corresponding_firm: np.ndarray, current_labour_inputs: np.ndarray) -> np.ndarray:
@@ -844,8 +834,6 @@ class Firms(Agent):
                 labour_inputs_from_employees=labour_inputs_from_employees,
                 industry_labour_productivity_by_firm=industry_labour_productivity_by_firm,
                 previous_labour_productivity_factor=self.ts.current("labour_productivity_factor"),
-                current_capital_stock=self.real_capital_stock(self.ts.current("capital_inputs_stock")),
-                initial_capital_stock=self.real_capital_stock(self.ts.initial("capital_inputs_stock")),
             )
         )
         self.ts.labour_productivity.append(
