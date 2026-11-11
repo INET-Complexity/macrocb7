@@ -302,7 +302,7 @@ class TargetProduction(BaseModel):
         "demand_tolerance": 0.05,
         "weight_B": 0.7,
         # Shared planning target for hiring, intermediate purchases, and capital purchases
-        "adjustment_speed": 0.5,
+        "adjustment_speed": 0.7,
     }
 
 
