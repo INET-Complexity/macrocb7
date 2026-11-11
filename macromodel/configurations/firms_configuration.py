@@ -224,17 +224,26 @@ class TargetCapitalInputs(BaseModel):
     """
     The function used to setting firms desired capital inputs.
     Options: FinancialTargetCapitalInputsSetter, CapacityExpansionTargetCapitalInputsSetter,
-    BundleWeightedTargetCapitalInputsSetter. CapacityExpansionTargetCapitalInputsSetter also
-    takes ``capacity_adjustment_speed`` (default 0.25).
+    BundleWeightedTargetCapitalInputsSetter, ExistingStockTargetCapitalInputsSetter.
+    CapacityExpansionTargetCapitalInputsSetter also takes ``capacity_adjustment_speed``
+    (default 0.25). ExistingStockTargetCapitalInputsSetter takes ``adjustment_speed``
+    (default 0.5), the share of a capital shortfall bought in one period.
     """
 
     name: Literal[
         "FinancialTargetCapitalInputsSetter",
         "CapacityExpansionTargetCapitalInputsSetter",
         "BundleWeightedTargetCapitalInputsSetter",
+        "ExistingStockTargetCapitalInputsSetter",
     ] = "CapacityExpansionTargetCapitalInputsSetter"
     path_name: str = "target_capital_inputs"
-    parameters: dict[str, Any] = {"target_capital_inputs_fraction": 0.0, "credit_gap_fraction": 0.0}
+    parameters: dict[str, Any] = {
+        "target_capital_inputs_fraction": 0.0,
+        "credit_gap_fraction": 0.0,
+        # Only used by ExistingStockTargetCapitalInputsSetter.
+        # Share of the gap between required and depreciated capital bought this period.
+        "adjustment_speed": 0.5,
+    }
 
 
 class TargetCredit(BaseModel):

@@ -25,9 +25,16 @@ class TargetCapitalInputsSetter(ABC):
             stock considered available for future production
         credit_gap_fraction (float): How much to reduce capital targets
             when facing credit constraints (between 0 and 1)
+        adjustment_speed (float): Share of a capital shortfall bought in one
+            period by the existing-stock setter. Unused by other setters.
     """
 
-    def __init__(self, target_capital_inputs_fraction: float, credit_gap_fraction: float):
+    def __init__(
+        self,
+        target_capital_inputs_fraction: float,
+        credit_gap_fraction: float,
+        adjustment_speed: float = 0.5,
+    ):
         """Initialize the target capital inputs setter.
 
         Args:
@@ -35,9 +42,13 @@ class TargetCapitalInputsSetter(ABC):
                 stock considered available for future production
             credit_gap_fraction (float): How much to reduce capital targets
                 when facing credit constraints (between 0 and 1)
+            adjustment_speed (float, optional): Share of the gap between required
+                and depreciated capital stock bought this period. Clipped to
+                [0, 1]. Defaults to 0.5. Unused by other setters.
         """
         self.target_capital_inputs_fraction = target_capital_inputs_fraction
         self.credit_gap_fraction = credit_gap_fraction
+        self.adjustment_speed = max(0.0, min(1.0, adjustment_speed))
 
     @abstractmethod
     def compute_unconstrained_target_capital_inputs(
@@ -51,6 +62,7 @@ class TargetCapitalInputsSetter(ABC):
         previous_good_prices: np.ndarray,
         substitution_bundle_matrix: np.ndarray,
         extra_taxes: Optional[np.ndarray] = None,
+        capital_inputs_productivity_matrix: Optional[np.ndarray] = None,
     ) -> np.ndarray:
         """Calculate unconstrained target capital inputs for each firm.
 
@@ -76,6 +88,9 @@ class TargetCapitalInputsSetter(ABC):
                 bundles for inputs (not used in Leontief technology)
             extra_taxes (Optional[np.ndarray], optional): Additional taxes on inputs
                 that may affect input decisions. Defaults to None.
+            capital_inputs_productivity_matrix (Optional[np.ndarray], optional):
+                Output per unit of capital stock, by firm and capital good.
+                Used by the existing-stock setter. Defaults to None.
 
         Returns:
             np.ndarray: Unconstrained target capital inputs by firm and type
@@ -137,6 +152,7 @@ class FinancialTargetCapitalInputsSetter(TargetCapitalInputsSetter):
         previous_good_prices: np.ndarray,
         substitution_bundle_matrix: np.ndarray,
         extra_taxes: Optional[np.ndarray] = None,
+        capital_inputs_productivity_matrix: Optional[np.ndarray] = None,
     ) -> np.ndarray:
         """Calculate unconstrained capital input targets with stock adjustment.
 
@@ -251,6 +267,7 @@ class CapacityExpansionTargetCapitalInputsSetter(FinancialTargetCapitalInputsSet
         target_capital_inputs_fraction: float,
         credit_gap_fraction: float,
         capacity_adjustment_speed: float = 0.25,
+        adjustment_speed: float = 0.5,
     ) -> None:
         """Initialize the capacity-expansion target capital inputs setter.
 
@@ -260,8 +277,10 @@ class CapacityExpansionTargetCapitalInputsSetter(FinancialTargetCapitalInputsSet
                 facing credit constraints (between 0 and 1)
             capacity_adjustment_speed (float, optional): Share of the gap between required
                 and current capital stock closed per period. Defaults to 0.25.
+            adjustment_speed (float, optional): Accepted for the shared parameter dict.
+                Unused by this setter. Defaults to 0.5.
         """
-        super().__init__(target_capital_inputs_fraction, credit_gap_fraction)
+        super().__init__(target_capital_inputs_fraction, credit_gap_fraction, adjustment_speed)
         self.capacity_adjustment_speed = capacity_adjustment_speed
 
     def compute_unconstrained_target_capital_inputs(
@@ -275,6 +294,7 @@ class CapacityExpansionTargetCapitalInputsSetter(FinancialTargetCapitalInputsSet
         previous_good_prices: np.ndarray,
         substitution_bundle_matrix: np.ndarray,
         extra_taxes: Optional[np.ndarray] = None,
+        capital_inputs_productivity_matrix: Optional[np.ndarray] = None,
     ) -> np.ndarray:
         """Calculate replacement plus capacity-expansion capital targets.
 
@@ -297,6 +317,75 @@ class CapacityExpansionTargetCapitalInputsSetter(FinancialTargetCapitalInputsSet
         return replacement + self.capacity_adjustment_speed * shortfall
 
 
+class ExistingStockTargetCapitalInputsSetter(FinancialTargetCapitalInputsSetter):
+    """Capital purchases planned from the productivity requirement and the depreciated stock.
+
+    The stock required to meet the production target is target output divided by
+    the capital productivity matrix. The stock on hand is reduced by the capital
+    used up producing that target during this period. Replacement investment
+    restores that used-up capital. Expansion investment buys ``adjustment_speed``
+    of any remaining shortfall, so a shortfall is not closed in one period.
+    ``adjustment_speed`` defaults to 0.5. Credit constraints apply as in
+    ``FinancialTargetCapitalInputsSetter``.
+
+        replacement = y * delta
+        remaining = max(0, K - replacement)
+        required = y / a
+        expansion = adjustment_speed * max(0, required - remaining)
+        purchase = replacement + expansion
+
+    ``a`` is the capital productivity matrix and ``delta`` the depreciation
+    coefficients. A good with zero or non-finite productivity is not required.
+    """
+
+    def compute_unconstrained_target_capital_inputs(
+        self,
+        current_target_production: np.ndarray,
+        capital_inputs_depreciation_matrix: np.ndarray,
+        prev_capital_inputs_stock: np.ndarray,
+        initial_capital_inputs_stock: np.ndarray,
+        prev_production: np.ndarray,
+        initial_production: np.ndarray,
+        previous_good_prices: np.ndarray,
+        substitution_bundle_matrix: np.ndarray,
+        extra_taxes: Optional[np.ndarray] = None,
+        capital_inputs_productivity_matrix: Optional[np.ndarray] = None,
+    ) -> np.ndarray:
+        """Calculate replacement plus a fraction of the gap to the required stock.
+
+        Args:
+            current_target_production (np.ndarray): Target production levels
+            capital_inputs_depreciation_matrix (np.ndarray): Depreciation coefficients
+            prev_capital_inputs_stock (np.ndarray): Current capital stock
+            capital_inputs_productivity_matrix (np.ndarray): Output per unit of capital
+            [remaining arguments]: Accepted for the shared setter interface
+
+        Returns:
+            np.ndarray: Unconstrained target capital purchases by firm and type
+        """
+        replacement = np.multiply(
+            current_target_production[:, None],
+            capital_inputs_depreciation_matrix,
+            out=np.zeros_like(capital_inputs_depreciation_matrix, dtype=float),
+        )
+        replacement[~np.isfinite(replacement)] = 0.0
+
+        if capital_inputs_productivity_matrix is None:
+            return replacement
+
+        productivity = np.asarray(capital_inputs_productivity_matrix, dtype=float)
+        valid = np.isfinite(productivity) & (productivity != 0.0)
+        required = np.divide(
+            current_target_production[:, None],
+            productivity,
+            out=np.zeros_like(prev_capital_inputs_stock, dtype=float),
+            where=valid,
+        )
+        remaining = np.maximum(0.0, prev_capital_inputs_stock - replacement)
+        expansion = self.adjustment_speed * np.maximum(0.0, required - remaining)
+        return replacement + expansion
+
+
 class BundleWeightedTargetCapitalInputsSetter(FinancialTargetCapitalInputsSetter):
     """Implementation of capital input targeting with bundle-based weighting.
 
@@ -315,6 +404,7 @@ class BundleWeightedTargetCapitalInputsSetter(FinancialTargetCapitalInputsSetter
         target_capital_inputs_fraction: float,
         credit_gap_fraction: float,
         beta: float = 1.0,
+        adjustment_speed: float = 0.5,
     ) -> None:
         """Initialize the bundle-weighted target capital inputs setter.
 
@@ -325,8 +415,10 @@ class BundleWeightedTargetCapitalInputsSetter(FinancialTargetCapitalInputsSetter
                 facing credit constraints (between 0 and 1)
             beta (float, optional): Parameter controlling the sensitivity of weights
                 to price and depreciation differences. Defaults to 1.0.
+            adjustment_speed (float, optional): Accepted for the shared parameter dict.
+                Unused by this setter. Defaults to 0.5.
         """
-        super().__init__(target_capital_inputs_fraction, credit_gap_fraction)
+        super().__init__(target_capital_inputs_fraction, credit_gap_fraction, adjustment_speed)
         self.beta = beta
 
     def compute_unconstrained_target_capital_inputs(
@@ -340,6 +432,7 @@ class BundleWeightedTargetCapitalInputsSetter(FinancialTargetCapitalInputsSetter
         previous_good_prices: np.ndarray,
         substitution_bundle_matrix: np.ndarray,
         extra_taxes: Optional[np.ndarray] = None,
+        capital_inputs_productivity_matrix: Optional[np.ndarray] = None,
     ) -> np.ndarray:
         """Calculate bundle-weighted unconstrained capital input targets.
 

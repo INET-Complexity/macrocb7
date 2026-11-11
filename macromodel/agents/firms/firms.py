@@ -1207,6 +1207,7 @@ class Firms(Agent):
             substitution_bundle_matrix=self.substitution_bundles,
             previous_good_prices=good_prices,
             extra_taxes=extra_taxes,
+            capital_inputs_productivity_matrix=self.get_effective_capital_coefficients(),
         )
 
         # Add additional depreciation values if they exist (set by pre-hooks)
