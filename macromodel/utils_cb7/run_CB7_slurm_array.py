@@ -58,6 +58,54 @@ EXPERIMENTS = [
         "hh_energy": True,
         "hh_subsidy": True,
     },
+
+    ######### Exports sensitivity #########
+
+    {
+        "name": "CB7_unsub_ff_export_phaseout",
+        "ccc": True,
+        "firms_CAPEX": True,
+        "firms_energy": True,
+        "firms_subsidy": False,
+        "hh_CAPEX": True,
+        "hh_energy": True,
+        "hh_subsidy": False,
+        "fossil_fuel_export_phaseout": True,
+    },
+    {
+        "name": "CB7_firms_unsub_hh_sub_ff_export_phaseout",
+        "ccc": True,
+        "firms_CAPEX": True,
+        "firms_energy": True,
+        "firms_subsidy": False,
+        "hh_CAPEX": True,
+        "hh_energy": True,
+        "hh_subsidy": True,
+        "fossil_fuel_export_phaseout": True,
+    },
+    {
+        "name": "CB7_firms_sub_hh_unsub_ff_export_phaseout",
+        "ccc": True,
+        "firms_CAPEX": True,
+        "firms_energy": True,
+        "firms_subsidy": True,
+        "hh_CAPEX": True,
+        "hh_energy": True,
+        "hh_subsidy": False,
+        "fossil_fuel_export_phaseout": True,
+    },
+    {
+        "name": "CB7_sub_ff_export_phaseout",
+        "ccc": True,
+        "firms_CAPEX": True,
+        "firms_energy": True,
+        "firms_subsidy": True,
+        "hh_CAPEX": True,
+        "hh_energy": True,
+        "hh_subsidy": True,
+        "fossil_fuel_export_phaseout": True,
+    },
+    
     ######### Individual hooks #########
     {
         "name": "firms_CAPEX_unsub",
@@ -118,6 +166,17 @@ EXPERIMENTS = [
         "hh_CAPEX": False,
         "hh_energy": True,
         "hh_subsidy": False,
+    },
+    {
+        "name": "fossil_fuel_export_phaseout",
+        "ccc": True,
+        "firms_CAPEX": False,
+        "firms_energy": False,
+        "firms_subsidy": False,
+        "hh_CAPEX": False,
+        "hh_energy": False,
+        "hh_subsidy": False,
+        "fossil_fuel_export_phaseout": True,
     },
     ######### Pairwise #########
     {
@@ -193,9 +252,9 @@ EXPERIMENTS = [
 ]
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
-RESULTS_FOLDER = PROJECT_ROOT / "inet-macro-dev" / "output" / "WAS_CB7_v9"
+RESULTS_FOLDER = PROJECT_ROOT / "inet-macro-dev" / "output" / "WAS_CB7_onsio_kexp025"  # Update this path as needed
 DATA_PATH = PROJECT_ROOT / "inet-macro-dev" / "data"
-PKL_NAME = "data_GBR_2019.pkl"
+PKL_NAME = "data_GBR_2019_onsio.pkl"
 
 
 def run_experiment(
@@ -215,7 +274,7 @@ def run_experiment(
 
     print(f"Running experiment {experiment_index}: {experiment_name}", flush=True)
     parallel_run(
-        runs=20,
+        runs=200,
         t_max=128,
         results_path=results_folder,
         data_path=data_path,
