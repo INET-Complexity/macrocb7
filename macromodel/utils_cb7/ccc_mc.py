@@ -48,7 +48,6 @@ _WORKER_T_MAX = None
 _WORKER_EXP_NAME = None
 _WORKER_TARGET_PRODUCTION_SETTER = None
 _WORKER_TARGET_CAPITAL_INPUTS_SETTER = None
-_WORKER_TARGET_INTERMEDIATE_INPUTS_SETTER = None
 
 
 def ccc_hooks(
@@ -138,12 +137,11 @@ def _worker_init(
     t_max,
     target_production_setter: str | None = None,
     target_capital_inputs_setter: str | None = None,
-    target_intermediate_inputs_setter: str | None = None,
 ):
 
     global _WORKER_DATA, _WORKER_HOOKS, _WORKER_RESULTS_FOLDER, _WORKER_T_MAX
     global _WORKER_TARGET_PRODUCTION_SETTER
-    global _WORKER_TARGET_CAPITAL_INPUTS_SETTER, _WORKER_TARGET_INTERMEDIATE_INPUTS_SETTER
+    global _WORKER_TARGET_CAPITAL_INPUTS_SETTER
 
     # _WORKER_REP_VARS = REPORTING_VARIABLES
 
@@ -152,7 +150,6 @@ def _worker_init(
     _WORKER_T_MAX = t_max
     _WORKER_TARGET_PRODUCTION_SETTER = target_production_setter
     _WORKER_TARGET_CAPITAL_INPUTS_SETTER = target_capital_inputs_setter
-    _WORKER_TARGET_INTERMEDIATE_INPUTS_SETTER = target_intermediate_inputs_setter
 
     # Load processed data
     pkl_path = str(Path(pkl_path).resolve())
@@ -185,8 +182,6 @@ def model_run_worker(seed):
             country_config.firms.functions.target_production.name = _WORKER_TARGET_PRODUCTION_SETTER
         if _WORKER_TARGET_CAPITAL_INPUTS_SETTER is not None:
             country_config.firms.functions.target_capital_inputs.name = _WORKER_TARGET_CAPITAL_INPUTS_SETTER
-        if _WORKER_TARGET_INTERMEDIATE_INPUTS_SETTER is not None:
-            country_config.firms.functions.target_intermediate_inputs.name = _WORKER_TARGET_INTERMEDIATE_INPUTS_SETTER
         if _WORKER_TARGET_PRODUCTION_SETTER == "CapitalAwareDemandTargetProductionSetter":
             # Labour demand is the updated target. Input shortfalls do not reduce it.
             labour_parameters = country_config.firms.functions.desired_labour.parameters
@@ -334,7 +329,6 @@ def parallel_run(
     fossil_fuel_export_phaseout: bool = False,
     target_production_setter: str | None = None,
     target_capital_inputs_setter: str | None = None,
-    target_intermediate_inputs_setter: str | None = None,
 ):
 
     if isinstance(runs, int):
@@ -461,7 +455,6 @@ def parallel_run(
             t_max,
             target_production_setter,
             target_capital_inputs_setter,
-            target_intermediate_inputs_setter,
         ),
     ) as pool:
         list(tqdm(pool.imap_unordered(model_run_worker, range(*runs)), total=total_runs, desc=exp_name))

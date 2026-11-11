@@ -222,44 +222,6 @@ class FinancialTargetIntermediateInputsSetter(TargetIntermediateInputsSetter):
         )
 
 
-class ProductionTargetIntermediateInputsSetter(FinancialTargetIntermediateInputsSetter):
-    """Intermediate purchases equal to the inputs required by the production target.
-
-    Purchases are target output divided by the intermediate productivity matrix.
-    A shortfall in the intermediate stock does not change the production target
-    this setter is given, and it does not reduce these purchases either.
-    """
-
-    def compute_unconstrained_target_intermediate_inputs(
-        self,
-        current_target_production: np.ndarray,
-        intermediate_inputs_productivity_matrix: np.ndarray,
-        prev_intermediate_inputs_stock: np.ndarray,
-        initial_intermediate_inputs_stock: np.ndarray,
-        prev_production: np.ndarray,
-        initial_production: np.ndarray,
-        previous_good_prices: np.ndarray,
-        substitution_bundle_matrix: np.ndarray,
-        extra_taxes: Optional[np.ndarray] = None,
-    ) -> np.ndarray:
-        """Buy the intermediate inputs required to produce the given target.
-
-        Args:
-            current_target_production (np.ndarray): Production target to supply
-            intermediate_inputs_productivity_matrix (np.ndarray): Output per unit of input
-            [remaining arguments]: Accepted for the shared setter interface
-
-        Returns:
-            np.ndarray: Intermediate input purchases by firm and input
-        """
-        return np.divide(
-            current_target_production[:, None],
-            intermediate_inputs_productivity_matrix,
-            out=np.zeros(intermediate_inputs_productivity_matrix.shape),
-            where=intermediate_inputs_productivity_matrix != 0.0,
-        )
-
-
 class BundleWeightedTargetIntermediateInputsSetter(FinancialTargetIntermediateInputsSetter):
     """Implementation of intermediate input targeting with bundle-based weighting.
 

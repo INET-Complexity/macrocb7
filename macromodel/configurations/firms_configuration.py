@@ -252,14 +252,12 @@ class TargetCredit(BaseModel):
 class TargetIntermediateInputs(BaseModel):
     """
     The function for setting the firms target intermediate inputs.
-    Options: FinancialTargetIntermediateInputsSetter, BundleWeightedTargetIntermediateInputsSetter,
-    ProductionTargetIntermediateInputsSetter
+    Options: FinancialTargetIntermediateInputsSetter, BundleWeightedTargetIntermediateInputsSetter
     """
 
     name: Literal[
         "FinancialTargetIntermediateInputsSetter",
         "BundleWeightedTargetIntermediateInputsSetter",
-        "ProductionTargetIntermediateInputsSetter",
     ] = "FinancialTargetIntermediateInputsSetter"
     path_name: str = "target_intermediate_inputs"
     parameters: dict[str, Any] = {"target_intermediate_inputs_fraction": 0.0, "credit_gap_fraction": 0.0}
