@@ -167,22 +167,24 @@ def _worker_init(
 
 
 def apply_firm_target_setting(country_config: CountryConfiguration) -> None:
-    """Select the optional firm target-setting mechanisms.
+    """Select the firm target-setting mechanisms used before they were split out.
 
-    The headline production target is a weighted average of the previous target
-    and the previous demand. If the capital stock left after this period's
-    depreciation cannot support that headline, the target used for hiring and
-    for both input purchases moves ``adjustment_speed`` of the way toward the
-    output that stock can support. Capital purchases then replace depreciated
-    capital and close the remaining gap to the stock that updated target
-    requires. The CCC flag does not change this choice: it only attaches the
+    The headline production target is estimated demand. If the current capital
+    stock cannot produce that headline, hiring and both input purchases use a
+    target that has moved ``adjustment_speed`` of the way toward the output that
+    stock can produce. Labour need falls as the real capital stock rises above
+    its initial level. Intermediate purchases replace inputs used this period
+    and close any remaining gap to the stock the planning target requires.
+    Capital purchases replace depreciation at the planning target and close
+    ``capacity_adjustment_speed`` of the gap to the initial stock scaled by
+    production. The CCC flag does not change this choice: it only attaches the
     policy hooks.
     """
     firms = country_config.firms.functions
-    firms.target_production.name = "DemandWeightedTargetProductionSetter"
+    firms.target_production.name = "CapitalAdjustedTargetProductionSetter"
     firms.desired_labour.name = "CapitalSubstitutingDesiredLabourSetter"
     firms.target_intermediate_inputs.name = "StockReplacementTargetIntermediateInputsSetter"
-    firms.target_capital_inputs.name = "StockReplacementTargetCapitalInputsSetter"
+    firms.target_capital_inputs.name = "CapacityExpansionTargetCapitalInputsSetter"
 
 
 def model_run_worker(seed):

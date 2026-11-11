@@ -743,43 +743,22 @@ class Firms(Agent):
         )
 
     def compute_input_planning_target(self) -> np.ndarray:
-        """Pull the headline toward the output the depreciated capital stock can support.
+        """Pull the headline toward the output the current capital stock can support.
 
-        The capital productivity matrix converts the stock into output. Depreciation
-        is the capital the headline production would remove this period. When the
-        stock that remains can produce less than the headline, the planning target
-        moves ``adjustment_speed`` of the way from the headline toward that output.
-        Labour and intermediate shortfalls do not reduce it. Hiring, intermediate
-        purchases, and capital purchases all use the result.
+        When that capacity is below the headline production target, the planning
+        target moves ``adjustment_speed`` of the way toward it. The comparison
+        uses the capital stock before this period's depreciation. Labour and
+        intermediate shortfalls do not reduce it. Hiring, intermediate purchases,
+        and capital purchases all use the result.
 
         Returns:
             np.ndarray: Capital-adjusted production target for each firm
         """
-        headline = self.ts.current("target_production")
-        depreciation_matrix = self.base_capital_inputs_depreciation_matrix[:, self.states["Industry"]].T
-        depreciated = self.functions["production"].compute_capital_inputs_used(
-            realised_production=headline,
-            capital_inputs_depreciation_matrix=depreciation_matrix,
-            capital_inputs_stock=self.ts.current("capital_inputs_stock"),
-            goods_criticality_matrix=self.goods_criticality_matrix,
-            substitution_bundle_matrix=self.substitution_bundles,
-        )
-        additional_depreciation = self.states.get("additional_capital_depreciation")
-        if additional_depreciation is not None:
-            depreciated = np.maximum(0.0, depreciated + additional_depreciation)
-        stock_after_depreciation = np.maximum(0.0, self.ts.current("capital_inputs_stock") - depreciated)
-        capital_capacity = self.functions["production"].compute_limiting_capital_inputs_stock(
-            capital_inputs_productivity_matrix=self.get_effective_capital_coefficients(),
-            capital_inputs_stock=stock_after_depreciation,
-            capital_inputs_utilisation_rate=self.capital_inputs_utilisation_rate,
-            goods_criticality_matrix=self.goods_criticality_matrix,
-            substitution_bundle_matrix=self.substitution_bundles,
-        )
         return self.functions["target_production"].compute_input_planning_target(
-            current_target_production=headline,
+            current_target_production=self.ts.current("target_production"),
             current_limiting_labour_inputs=self.ts.current("labour_inputs"),
             current_limiting_intermediate_inputs=self.ts.current("limiting_intermediate_inputs"),
-            current_limiting_capital_inputs=capital_capacity,
+            current_limiting_capital_inputs=self.ts.current("limiting_capital_inputs"),
         )
 
     def compute_target_intermediate_inputs_production(self) -> np.ndarray:
