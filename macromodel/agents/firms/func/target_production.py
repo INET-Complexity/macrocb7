@@ -60,8 +60,7 @@ class TargetProductionSetter(ABC):
         capital_inputs_target_considers_capital_inputs: float,
         growth_rate: float = 0.0,
         demand_tolerance: float = 0.0,
-        weight_B: float = 0.7,
-        adjustment_speed: float = 0.7,
+        **kwargs,
     ):
         """Initialize the target production setter with configuration parameters.
 
@@ -80,18 +79,11 @@ class TargetProductionSetter(ABC):
                 other setters. Defaults to 0.0.
             demand_tolerance (float, optional): Minimum unmet-demand ratio for growth-seeking
                 firms; unused by other setters. Defaults to 0.0.
-            weight_B (float, optional): Weight on previous-quarter demand when updating the
-                production target. The previous target keeps weight ``1 - weight_B``.
-                Defaults to 0.7.
-            adjustment_speed (float, optional): When an input can support less than the
-                headline production target, fraction of that gap by which the shared
-                input planning target moves toward that input's capacity. The lowest
-                such result is kept. Defaults to 0.7.
+            **kwargs: Parameters used by other setters in this slot. Ignored here.
         """
+        del kwargs
         self.growth_rate = growth_rate
         self.demand_tolerance = demand_tolerance
-        self.weight_B = clip(weight_B)
-        self.adjustment_speed = adjustment_speed
         self.existing_inventory_fraction = existing_inventory_fraction
         self.target_inventory_to_production_fraction = target_inventory_to_production_fraction
         self.financial_constrains_fraction = financial_constrains_fraction
@@ -162,45 +154,6 @@ class TargetProductionSetter(ABC):
             np.ndarray: Target production quantities for each firm
         """
         pass
-
-    def compute_input_planning_target(
-        self,
-        current_target_production: np.ndarray,
-        current_limiting_labour_inputs: np.ndarray,
-        current_limiting_intermediate_inputs: np.ndarray,
-        current_limiting_capital_inputs: np.ndarray,
-    ) -> np.ndarray:
-        """Choose one planning target for labour, intermediate inputs, and capital.
-
-        For each input whose capacity is below the headline production target,
-        move ``adjustment_speed`` of the way from that headline toward the
-        input's capacity. The planning target is the lowest of those results.
-        A capacity at or above the headline leaves the target unchanged.
-
-        Args:
-            current_target_production (np.ndarray): Headline production target
-            current_limiting_labour_inputs (np.ndarray): Output the current
-                workforce can produce
-            current_limiting_intermediate_inputs (np.ndarray): Output the current
-                intermediate stock can produce
-            current_limiting_capital_inputs (np.ndarray): Output the current
-                capital stock can produce
-
-        Returns:
-            np.ndarray: Shared planning target for hiring and input purchases
-        """
-        headline = np.asarray(current_target_production, dtype=float)
-        planning_target = headline.copy()
-        for capacity in (
-            current_limiting_labour_inputs,
-            current_limiting_intermediate_inputs,
-            current_limiting_capital_inputs,
-        ):
-            capacity = np.asarray(capacity, dtype=float)
-            binds = np.isfinite(capacity) & np.isfinite(headline) & (capacity < headline)
-            pulled = headline + self.adjustment_speed * (capacity - headline)
-            planning_target = np.where(binds, np.minimum(planning_target, pulled), planning_target)
-        return planning_target
 
     @abstractmethod
     def compute_constrained_intermediate_inputs_target_production(
@@ -343,16 +296,191 @@ class DefaultTargetProductionSetter(TargetProductionSetter):
         current_firm_debt: np.ndarray,
         previous_loans_applied_for: np.ndarray,
     ) -> np.ndarray:
-        """Return the shared input planning target.
+        """Adjust production targets based on intermediate input constraints.
 
-        Hiring and both input purchases use this same target. The separate
-        constraint weights are retained on the setter and are not applied here.
+        Modifies targets considering:
+        1. Labor input constraints with configured weight
+        2. Intermediate input constraints with configured weight
+        3. Capital input constraints with configured weight
 
         Args:
             [same as abstract method]
 
         Returns:
-            np.ndarray: Shared planning target
+            np.ndarray: Adjusted production targets considering input constraints
+        """
+        current_target_production = np.minimum(
+            current_target_production,
+            current_target_production
+            + self.intermediate_inputs_target_considers_labour_inputs
+            * (current_limiting_labour_inputs - current_target_production),
+        )
+        current_target_production = np.minimum(
+            current_target_production,
+            current_target_production
+            + self.intermediate_inputs_target_considers_intermediate_inputs
+            * (current_limiting_intermediate_inputs - current_target_production),
+        )
+        current_target_production = np.minimum(
+            current_target_production,
+            current_target_production
+            + self.intermediate_inputs_target_considers_capital_inputs
+            * (current_limiting_capital_inputs - current_target_production),
+        )
+
+        return current_target_production
+
+    def compute_constrained_capital_inputs_target_production(
+        self,
+        previous_production: np.ndarray,
+        current_target_production: np.ndarray,
+        current_limiting_labour_inputs: np.ndarray,
+        current_limiting_intermediate_inputs: np.ndarray,
+        current_limiting_capital_inputs: np.ndarray,
+        current_firm_equity: np.ndarray,
+        current_firm_debt: np.ndarray,
+        previous_loans_applied_for: np.ndarray,
+    ) -> np.ndarray:
+        """Adjust production targets based on capital input constraints.
+
+        Modifies targets considering:
+        1. Labor input constraints with configured weight
+        2. Intermediate input constraints with configured weight
+        3. Capital input constraints with configured weight
+
+        Args:
+            [same as abstract method]
+
+        Returns:
+            np.ndarray: Adjusted production targets considering capital constraints
+        """
+        current_target_production = np.minimum(
+            current_target_production,
+            current_target_production
+            + self.capital_inputs_target_considers_labour_inputs
+            * (current_limiting_labour_inputs - current_target_production),
+        )
+        current_target_production = np.minimum(
+            current_target_production,
+            current_target_production
+            + self.capital_inputs_target_considers_intermediate_inputs
+            * (current_limiting_intermediate_inputs - current_target_production),
+        )
+        current_target_production = np.minimum(
+            current_target_production,
+            current_target_production
+            + self.capital_inputs_target_considers_capital_inputs
+            * (current_limiting_capital_inputs - current_target_production),
+        )
+
+        return current_target_production
+
+
+class GrowthSeekingTargetProductionSetter(DefaultTargetProductionSetter):
+    """Target production setting in which firms raise output only to meet unmet demand.
+
+    A firm may raise production only when last period's realised demand exceeded
+    production by more than `demand_tolerance`. Those firms target at least
+    `(1 + growth_rate)` times last period's production. Every other firm keeps the
+    default target, capped at last period's production. `growth_rate` and
+    `demand_tolerance` are set in the TargetProduction configuration.
+    """
+
+    def compute_target_production(self, previous_demand: Optional[np.ndarray] = None, **kwargs) -> np.ndarray:
+        """Calculate target production, raising it only when unmet demand is large.
+
+        Unmet demand is realised demand minus production. Production is allowed to
+        rise only when that gap is strictly larger than `demand_tolerance` times
+        previous production.
+
+        Args:
+            previous_demand (np.ndarray, optional): Previous period realised demand
+            **kwargs: Same arguments as DefaultTargetProductionSetter.compute_target_production
+
+        Returns:
+            np.ndarray: Target production quantities for each firm
+        """
+        target = super().compute_target_production(**kwargs)
+        if previous_demand is None:
+            return target
+
+        previous_production = kwargs["previous_production"]
+        unmet_demand_exceeds_tolerance = (previous_demand - previous_production) > (
+            self.demand_tolerance * previous_production
+        )
+        return np.where(
+            unmet_demand_exceeds_tolerance,
+            np.maximum(target, (1 + self.growth_rate) * previous_production),
+            np.minimum(target, previous_production),
+        )
+
+
+class CapitalAdjustedTargetProductionSetter(DefaultTargetProductionSetter):
+    """Headline production target with a shared, capital-adjusted input plan.
+
+    The headline target is the default demand and inventory target. When capital
+    capacity is below that headline, hiring, intermediate purchases, and capital
+    purchases all use a target that has moved ``adjustment_speed`` of the way
+    toward capital capacity. Labour and intermediate capacity do not change it.
+    """
+
+    def __init__(self, adjustment_speed: float = 0.5, **kwargs):
+        """Initialize the capital-adjusted target production setter.
+
+        Args:
+            adjustment_speed (float): Fraction of the gap between the headline
+                target and capital capacity that is closed when capital binds.
+                Defaults to 0.5.
+            **kwargs: Arguments accepted by ``DefaultTargetProductionSetter``.
+        """
+        super().__init__(**kwargs)
+        self.adjustment_speed = adjustment_speed
+
+    def compute_input_planning_target(
+        self,
+        current_target_production: np.ndarray,
+        current_limiting_labour_inputs: np.ndarray,
+        current_limiting_intermediate_inputs: np.ndarray,
+        current_limiting_capital_inputs: np.ndarray,
+    ) -> np.ndarray:
+        """Choose the production target for hiring and both input purchases.
+
+        Args:
+            current_target_production (np.ndarray): Headline production target
+            current_limiting_labour_inputs (np.ndarray): Output the current workforce can produce.
+                Retained for the setter interface.
+            current_limiting_intermediate_inputs (np.ndarray): Output the current intermediate
+                stock can produce. Retained for the setter interface.
+            current_limiting_capital_inputs (np.ndarray): Output the current capital stock can produce
+
+        Returns:
+            np.ndarray: Capital-adjusted production target for hiring and purchases
+        """
+        del current_limiting_labour_inputs, current_limiting_intermediate_inputs
+        headline = np.asarray(current_target_production, dtype=float)
+        capacity = np.asarray(current_limiting_capital_inputs, dtype=float)
+        binds = np.isfinite(capacity) & np.isfinite(headline) & (capacity < headline)
+        pulled = headline + self.adjustment_speed * (capacity - headline)
+        return np.where(binds, pulled, headline)
+
+    def compute_constrained_intermediate_inputs_target_production(
+        self,
+        previous_production: np.ndarray,
+        current_target_production: np.ndarray,
+        current_limiting_labour_inputs: np.ndarray,
+        current_limiting_intermediate_inputs: np.ndarray,
+        current_limiting_capital_inputs: np.ndarray,
+        current_firm_equity: np.ndarray,
+        current_firm_debt: np.ndarray,
+        previous_loans_applied_for: np.ndarray,
+    ) -> np.ndarray:
+        """Return the capital-adjusted production target for intermediate purchases.
+
+        Args:
+            [same as abstract method]
+
+        Returns:
+            np.ndarray: Capital-adjusted production target
         """
         del (
             previous_production,
@@ -378,16 +506,13 @@ class DefaultTargetProductionSetter(TargetProductionSetter):
         current_firm_debt: np.ndarray,
         previous_loans_applied_for: np.ndarray,
     ) -> np.ndarray:
-        """Return the shared input planning target.
-
-        Hiring and both input purchases use this same target. The separate
-        constraint weights are retained on the setter and are not applied here.
+        """Return the capital-adjusted production target for capital purchases.
 
         Args:
             [same as abstract method]
 
         Returns:
-            np.ndarray: Shared planning target
+            np.ndarray: Capital-adjusted production target
         """
         del (
             previous_production,
@@ -403,14 +528,25 @@ class DefaultTargetProductionSetter(TargetProductionSetter):
         )
 
 
-class GrowthSeekingTargetProductionSetter(DefaultTargetProductionSetter):
+class DemandWeightedTargetProductionSetter(CapitalAdjustedTargetProductionSetter):
     """Production target as a weighted average of the previous target and previous demand.
 
     The target for this quarter is ``(1 - weight_B)`` times the previous quarter's
     production target plus ``weight_B`` times observed demand from the previous quarter.
-    ``weight_B`` is set in the TargetProduction configuration and defaults to 0.7.
-    When no previous target exists, the target is previous demand.
+    When no previous target exists, the target is previous demand. Hiring and input
+    purchases still use the capital-adjusted planning target.
     """
+
+    def __init__(self, weight_B: float = 0.7, **kwargs):
+        """Initialize the demand-weighted target production setter.
+
+        Args:
+            weight_B (float): Weight on previous-quarter demand. The previous target
+                keeps weight ``1 - weight_B``. Defaults to 0.7.
+            **kwargs: Arguments accepted by ``CapitalAdjustedTargetProductionSetter``.
+        """
+        super().__init__(**kwargs)
+        self.weight_B = clip(weight_B)
 
     def compute_target_production(self, previous_demand: Optional[np.ndarray] = None, **kwargs) -> np.ndarray:
         """Update the production target from the previous target and previous demand.

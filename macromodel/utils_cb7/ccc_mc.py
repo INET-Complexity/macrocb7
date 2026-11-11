@@ -166,10 +166,32 @@ def _worker_init(
         )
 
 
+def apply_firm_target_setting(country_config: CountryConfiguration) -> None:
+    """Select the firm target-setting mechanisms used before they were split out.
+
+    The headline production target is estimated demand. If the current capital
+    stock cannot produce that headline, hiring and both input purchases use a
+    target that has moved ``adjustment_speed`` of the way toward the output that
+    stock can produce. Labour need falls as the real capital stock rises above
+    its initial level. Intermediate purchases replace inputs used this period
+    and close any remaining gap to the stock the planning target requires.
+    Capital purchases replace depreciation at the planning target and close
+    ``capacity_adjustment_speed`` of the gap to the initial stock scaled by
+    production. The CCC flag does not change this choice: it only attaches the
+    policy hooks.
+    """
+    firms = country_config.firms.functions
+    firms.target_production.name = "CapitalAdjustedTargetProductionSetter"
+    firms.desired_labour.name = "CapitalSubstitutingDesiredLabourSetter"
+    firms.target_intermediate_inputs.name = "StockReplacementTargetIntermediateInputsSetter"
+    firms.target_capital_inputs.name = "CapacityExpansionTargetCapitalInputsSetter"
+
+
 def model_run_worker(seed):
     """Run one simulation and write shallow CSV for that seed."""
     try:
         country_config = CountryConfiguration.n_industry_default(n_industries=_WORKER_DATA.n_industries)
+        apply_firm_target_setting(country_config)
         config = SimulationConfiguration(
             seed=seed,
             t_max=_WORKER_T_MAX,

@@ -415,6 +415,10 @@ REPORTING_VARIABLES = {
     "Bank equity": lambda c: _r_aggregate(c, "banks", "equity"),
     "Bank total outstanding loans": lambda c: _r_aggregate(c, "banks", "total_outstanding_loans"),
     "Firm deposits": lambda c: _r_aggregate(c, "firms", "total_deposits"),
+    "Firm debt": lambda c: _r_aggregate(c, "firms", "debt"),
+    "CM NPL firm loans": lambda c: _r_aggregate(c, "credit_market", "npl_rate_firm_loans"),
+    "CM NPL households consumption": lambda c: _r_aggregate(c, "credit_market", "npl_rate_households_consumption"),
+    "CM NPL mortgages": lambda c: _r_aggregate(c, "credit_market", "npl_rate_mortgages"),
     "Bank new loans fraction firms": lambda c: _r_aggregate(c, "banks", "new_loans_fraction_firms"),
     "Bank new loans fraction households consumption": lambda c: _r_aggregate(c, "banks", "new_loans_fraction_hh_cons"),
     "Bank new loans fraction mortgages": lambda c: _r_aggregate(c, "banks", "new_loans_fraction_mortgages"),
@@ -435,6 +439,12 @@ REPORTING_VARIABLES = {
     "Firm realised production": lambda c: _r_aggregate(c, "firms", "production"),
     "Firm estimated demand": lambda c: _r_aggregate(c, "firms", "estimated_demand"),
     "Firm realised demand": lambda c: _r_aggregate(c, "firms", "demand"),
+    "Firm unconstrained target capital inputs": lambda c: _r_aggregate(
+        c, "firms", "unconstrained_target_capital_inputs"
+    ),
+    "Firm unconstrained target intermediate inputs": lambda c: _r_aggregate(
+        c, "firms", "unconstrained_target_intermediate_inputs"
+    ),
     # Labour-market diagnostics
     "Firm average work effort": _r_firm_average_work_effort,
     "Vacancy rate": lambda c: _r_aggregate(c, "economy", "vacancy_rate"),

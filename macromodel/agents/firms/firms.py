@@ -1,3 +1,4 @@
+import inspect
 from copy import deepcopy
 from typing import Any, Callable, Optional
 
@@ -8,9 +9,6 @@ import pandas as pd
 from macro_data import SyntheticFirms
 from macromodel.agents.agent import Agent
 from macromodel.agents.firms.firm_ts import FirmTimeSeries
-from macromodel.agents.firms.func.desired_labour import (
-    capital_labour_saving_factor as capital_saving_from_stock,
-)
 from macromodel.agents.firms.func.liquidation import (
     creditor_losses,
     inventory_recovery,
@@ -23,6 +21,14 @@ from macromodel.configurations import FirmsConfiguration
 from macromodel.markets.credit_market.credit_market import CreditMarket
 from macromodel.markets.goods_market.value_type import ValueType
 from macromodel.util.function_mapping import functions_from_model, update_functions
+
+
+def call_with_accepted_arguments(func: Callable, **kwargs):
+    """Call ``func`` with the subset of ``kwargs`` its signature accepts."""
+    parameters = inspect.signature(func).parameters
+    if any(parameter.kind == inspect.Parameter.VAR_KEYWORD for parameter in parameters.values()):
+        return func(**kwargs)
+    return func(**{name: value for name, value in kwargs.items() if name in parameters})
 
 
 class Firms(Agent):
@@ -595,11 +601,18 @@ class Firms(Agent):
                 bank_overdraft_rate_on_firm_deposits=bank_overdraft_rate_on_firm_deposits,
             )
         )
-        planning_target = fillna(self.compute_input_planning_target())
-        # Installed capital above the initial stock produces the same output with fewer workers.
-        self.ts.desired_labour_inputs.append(planning_target / self.capital_labour_saving_factor())
-        self.ts.target_intermediate_inputs_production.append(planning_target.copy())
-        self.ts.target_capital_inputs_production.append(planning_target.copy())
+        target_setter = self.functions["target_production"]
+        if hasattr(target_setter, "compute_input_planning_target"):
+            # A short capital stock pulls this target toward capital capacity. Hiring,
+            # intermediate purchases, and capital purchases all use that updated target.
+            planning_target = fillna(self.compute_input_planning_target())
+            self.ts.desired_labour_inputs.append(self.compute_desired_labour_inputs(planning_target))
+            self.ts.target_intermediate_inputs_production.append(planning_target.copy())
+            self.ts.target_capital_inputs_production.append(planning_target.copy())
+        else:
+            self.ts.desired_labour_inputs.append(self.compute_desired_labour_inputs())
+            self.ts.target_intermediate_inputs_production.append(self.compute_target_intermediate_inputs_production())
+            self.ts.target_capital_inputs_production.append(self.compute_target_capital_inputs_production())
 
         # Plan productivity investment using industry-level prices
         total_investment, tfp_investment, technical_investment = self.plan_productivity_investment(
@@ -730,15 +743,16 @@ class Firms(Agent):
         )
 
     def compute_input_planning_target(self) -> np.ndarray:
-        """Calculate the shared planning target for hiring and input purchases.
+        """Pull the headline toward the output the current capital stock can support.
 
-        For every input whose capacity is below the headline production target,
-        move ``adjustment_speed`` of the way toward that capacity and keep the
-        lowest result. Hiring, intermediate purchases, and capital purchases
-        all use this target.
+        When that capacity is below the headline production target, the planning
+        target moves ``adjustment_speed`` of the way toward it. The comparison
+        uses the capital stock before this period's depreciation. Labour and
+        intermediate shortfalls do not reduce it. Hiring, intermediate purchases,
+        and capital purchases all use the result.
 
         Returns:
-            np.ndarray: Shared planning target for each firm
+            np.ndarray: Capital-adjusted production target for each firm
         """
         return self.functions["target_production"].compute_input_planning_target(
             current_target_production=self.ts.current("target_production"),
@@ -747,13 +761,86 @@ class Firms(Agent):
             current_limiting_capital_inputs=self.ts.current("limiting_capital_inputs"),
         )
 
-    def compute_desired_labour_inputs(self) -> np.ndarray:
-        """Return the shared planning target used as the hiring target.
+    def compute_target_intermediate_inputs_production(self) -> np.ndarray:
+        """Calculate target intermediate input production levels.
+
+        Determines constrained intermediate input targets based on:
+        - Previous production
+        - Target production
+        - Input constraints (labor, intermediate, capital)
+        - Financial constraints (equity, debt)
 
         Returns:
-            np.ndarray: Desired labour input, in units of output, for each firm
+            np.ndarray: Target intermediate input production for each firm
         """
-        return self.compute_input_planning_target()
+        target_intermediate_inputs = self.functions[
+            "target_production"
+        ].compute_constrained_intermediate_inputs_target_production(
+            previous_production=self.ts.current("production"),
+            current_target_production=self.ts.current("target_production"),
+            current_limiting_labour_inputs=self.ts.current("labour_inputs"),
+            current_limiting_intermediate_inputs=self.ts.current("limiting_intermediate_inputs"),
+            current_limiting_capital_inputs=self.ts.current("limiting_capital_inputs"),
+            current_firm_equity=self.ts.current("equity"),
+            current_firm_debt=self.ts.current("debt"),
+            previous_loans_applied_for=self.ts.current("target_short_term_credit")
+            + self.ts.current("target_long_term_credit"),
+        )
+        return fillna(target_intermediate_inputs)
+
+    def compute_target_capital_inputs_production(self) -> np.ndarray:
+        """Calculate target capital input production levels.
+
+        Determines constrained capital input targets based on:
+        - Previous production
+        - Target production
+        - Input constraints (labor, intermediate, capital)
+        - Financial constraints (equity, debt)
+
+        Returns:
+            np.ndarray: Target capital input production for each firm
+        """
+        target_capital_inputs = self.functions[
+            "target_production"
+        ].compute_constrained_capital_inputs_target_production(
+            previous_production=self.ts.current("production"),
+            current_target_production=self.ts.current("target_production"),
+            current_limiting_labour_inputs=self.ts.current("labour_inputs"),
+            current_limiting_intermediate_inputs=self.ts.current("limiting_intermediate_inputs"),
+            current_limiting_capital_inputs=self.ts.current("limiting_capital_inputs"),
+            current_firm_equity=self.ts.current("equity"),
+            current_firm_debt=self.ts.current("debt"),
+            previous_loans_applied_for=self.ts.current("target_short_term_credit")
+            + self.ts.current("target_long_term_credit"),
+        )
+        return fillna(target_capital_inputs)
+
+    def compute_desired_labour_inputs(self, current_target_production: Optional[np.ndarray] = None) -> np.ndarray:
+        """Calculate desired labour inputs for production.
+
+        The selected desired-labour mechanism decides how the production target,
+        input constraints, and the capital stock enter the hiring target.
+
+        Args:
+            current_target_production (np.ndarray, optional): Production target
+                used for hiring. Defaults to the headline production target.
+
+        Returns:
+            np.ndarray: Desired labour inputs for each firm
+        """
+        if current_target_production is None:
+            current_target_production = self.ts.current("target_production")
+        desired_labour = call_with_accepted_arguments(
+            self.functions["desired_labour"].compute_desired_labour,
+            current_target_production=current_target_production,
+            current_limiting_intermediate_inputs=self.ts.current("limiting_intermediate_inputs"),
+            current_limiting_capital_inputs=self.ts.current("limiting_capital_inputs"),
+            current_capital_stock=self.ts.current("capital_inputs_stock"),
+            initial_capital_stock=self.ts.initial("capital_inputs_stock"),
+            prices=self.average_initial_price,
+            elasticity=float(self.configuration.parameters.capital_labour_substitution_elasticity),
+        )
+        return fillna(desired_labour)
 
     def compute_labour_inputs(self, corresponding_firm: np.ndarray, current_labour_inputs: np.ndarray) -> np.ndarray:
         """Calculate effective labor inputs for each firm.
@@ -776,10 +863,19 @@ class Firms(Agent):
             minlength=self.ts.current("n_firms"),
         )
         industry_labour_productivity_by_firm = self.states["Labour Productivity by Industry"][self.states["Industry"]]
-        # The same factor that cut the hiring target raises output per worker, so the
-        # smaller workforce can still produce the plan. Work effort is assessed against
-        # that higher productivity, so capital investment does not itself raise effort.
-        productivity_per_worker = industry_labour_productivity_by_firm * self.capital_labour_saving_factor()
+        labour_setter = self.functions["desired_labour"]
+        if hasattr(labour_setter, "adjust_industry_labour_productivity"):
+            # The same factor that cut the hiring target raises output per worker, so the
+            # smaller workforce can still produce the plan.
+            productivity_per_worker = labour_setter.adjust_industry_labour_productivity(
+                industry_labour_productivity_by_firm,
+                current_capital_stock=self.ts.current("capital_inputs_stock"),
+                initial_capital_stock=self.ts.initial("capital_inputs_stock"),
+                prices=self.average_initial_price,
+                elasticity=float(self.configuration.parameters.capital_labour_substitution_elasticity),
+            )
+        else:
+            productivity_per_worker = industry_labour_productivity_by_firm
 
         # Compute labour productivity
         self.ts.labour_productivity_factor.append(
@@ -801,23 +897,6 @@ class Firms(Agent):
         self.ts.normalised_labour_inputs.append(industry_labour_productivity_by_firm * labour_inputs_from_employees)
 
         return labour_inputs_from_employees
-
-    def capital_labour_saving_factor(self) -> np.ndarray:
-        """Return how much installed capital reduces each firm's labour need.
-
-        The factor is 1 when the real capital stock is at or below its initial
-        level, and rises as the stock grows. ``capital_labour_substitution_elasticity``
-        sets the strength: at 1, a doubled capital stock halves labour need.
-
-        Returns:
-            np.ndarray: Labour-saving factor for each firm, at least 1
-        """
-        return capital_saving_from_stock(
-            current_capital_stock=self.ts.current("capital_inputs_stock"),
-            initial_capital_stock=self.ts.initial("capital_inputs_stock"),
-            prices=self.average_initial_price,
-            elasticity=float(self.configuration.parameters.capital_labour_substitution_elasticity),
-        )
 
     def compute_n_employees(self, corresponding_firm: np.ndarray) -> np.ndarray:
         """Count number of employees per firm.
@@ -1111,7 +1190,8 @@ class Firms(Agent):
             goods_criticality_matrix=self.goods_criticality_matrix,
             substitution_bundle_matrix=self.substitution_bundles,
         )
-        return self.functions["target_intermediate_inputs"].compute_unconstrained_target_intermediate_inputs(
+        return call_with_accepted_arguments(
+            self.functions["target_intermediate_inputs"].compute_unconstrained_target_intermediate_inputs,
             current_target_production=self.ts.current("target_intermediate_inputs_production"),
             intermediate_inputs_productivity_matrix=self.get_effective_intermediate_coefficients_for_planning(),
             prev_intermediate_inputs_stock=self.ts.current("intermediate_inputs_stock"),
@@ -1167,9 +1247,8 @@ class Firms(Agent):
             goods_criticality_matrix=self.goods_criticality_matrix,
             substitution_bundle_matrix=self.substitution_bundles,
         )
-        base_target_capital_inputs = self.functions[
-            "target_capital_inputs"
-        ].compute_unconstrained_target_capital_inputs(
+        base_target_capital_inputs = call_with_accepted_arguments(
+            self.functions["target_capital_inputs"].compute_unconstrained_target_capital_inputs,
             current_target_production=self.ts.current("target_capital_inputs_production"),
             capital_inputs_depreciation_matrix=depreciation_matrix,
             prev_capital_inputs_stock=self.ts.current("capital_inputs_stock"),

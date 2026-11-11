@@ -150,10 +150,10 @@ class Demography(BaseModel):
 class DesiredLabour(BaseModel):
     """
     The function used to calculate the desired amount of labour for each firm.
-    Options: DefaultDesiredLabourSetter
+    Options: DefaultDesiredLabourSetter, CapitalSubstitutingDesiredLabourSetter
     """
 
-    name: Literal["DefaultDesiredLabourSetter"] = "DefaultDesiredLabourSetter"
+    name: Literal["DefaultDesiredLabourSetter", "CapitalSubstitutingDesiredLabourSetter"] = "DefaultDesiredLabourSetter"
     path_name: str = "desired_labour"
     parameters: dict[str, Any] = {
         "consider_intermediate_inputs": 0.2,
@@ -216,14 +216,18 @@ class TargetCapitalInputs(BaseModel):
     """
     The function used to setting firms desired capital inputs.
     Options: FinancialTargetCapitalInputsSetter, CapacityExpansionTargetCapitalInputsSetter,
-    BundleWeightedTargetCapitalInputsSetter. CapacityExpansionTargetCapitalInputsSetter also
-    takes ``capacity_adjustment_speed`` (default 0.25).
+    BundleWeightedTargetCapitalInputsSetter, StockReplacementTargetCapitalInputsSetter,
+    BundleWeightedStockReplacementTargetCapitalInputsSetter.
+    CapacityExpansionTargetCapitalInputsSetter also takes ``capacity_adjustment_speed``
+    (default 0.25). Stock replacement also takes ``spare_capacity_fraction``.
     """
 
     name: Literal[
         "FinancialTargetCapitalInputsSetter",
         "CapacityExpansionTargetCapitalInputsSetter",
         "BundleWeightedTargetCapitalInputsSetter",
+        "StockReplacementTargetCapitalInputsSetter",
+        "BundleWeightedStockReplacementTargetCapitalInputsSetter",
     ] = "CapacityExpansionTargetCapitalInputsSetter"
     path_name: str = "target_capital_inputs"
     parameters: dict[str, Any] = {
@@ -247,12 +251,18 @@ class TargetCredit(BaseModel):
 class TargetIntermediateInputs(BaseModel):
     """
     The function for setting the firms target intermediate inputs.
-    Options: UnconstrainedTargetIntermediateInputsSetter, FinancialTargetIntermediateInputsSetter
+    Options: FinancialTargetIntermediateInputsSetter, BundleWeightedTargetIntermediateInputsSetter,
+    StockReplacementTargetIntermediateInputsSetter,
+    BundleWeightedStockReplacementTargetIntermediateInputsSetter.
+    Stock replacement also takes ``spare_capacity_fraction``.
     """
 
-    name: Literal["FinancialTargetIntermediateInputsSetter", "BundleWeightedTargetIntermediateInputsSetter"] = (
-        "FinancialTargetIntermediateInputsSetter"
-    )
+    name: Literal[
+        "FinancialTargetIntermediateInputsSetter",
+        "BundleWeightedTargetIntermediateInputsSetter",
+        "StockReplacementTargetIntermediateInputsSetter",
+        "BundleWeightedStockReplacementTargetIntermediateInputsSetter",
+    ] = "FinancialTargetIntermediateInputsSetter"
     path_name: str = "target_intermediate_inputs"
     parameters: dict[str, Any] = {
         "target_intermediate_inputs_fraction": 0.0,
@@ -279,12 +289,17 @@ class WageSetter(BaseModel):
 class TargetProduction(BaseModel):
     """
     The function for setting the firms target production.
-    Options: DefaultTargetProductionSetter, GrowthSeekingTargetProductionSetter
+    Options: DefaultTargetProductionSetter, GrowthSeekingTargetProductionSetter,
+    CapitalAdjustedTargetProductionSetter, DemandWeightedTargetProductionSetter.
+    Capital adjustment uses ``adjustment_speed``. Demand weighting uses ``weight_B``.
     """
 
-    name: Literal["DefaultTargetProductionSetter", "GrowthSeekingTargetProductionSetter"] = (
-        "DefaultTargetProductionSetter"
-    )
+    name: Literal[
+        "DefaultTargetProductionSetter",
+        "GrowthSeekingTargetProductionSetter",
+        "CapitalAdjustedTargetProductionSetter",
+        "DemandWeightedTargetProductionSetter",
+    ] = "DefaultTargetProductionSetter"
     path_name: str = "target_production"
     parameters: dict[str, Any] = {
         "existing_inventory_fraction": 0.0,
@@ -297,11 +312,14 @@ class TargetProduction(BaseModel):
         "capital_inputs_target_considers_labour_inputs": 0.2,
         "capital_inputs_target_considers_intermediate_inputs": 0.2,
         "capital_inputs_target_considers_capital_inputs": 0.2,
-        # Only used by GrowthSeekingTargetProductionSetter
+        # growth_rate and demand_tolerance are used by GrowthSeekingTargetProductionSetter.
+        # weight_B is used by DemandWeightedTargetProductionSetter.
         "growth_rate": 0.05,
         "demand_tolerance": 0.05,
         "weight_B": 0.7,
-        # Shared planning target for hiring, intermediate purchases, and capital purchases
+        # When capital capacity is below the headline production target, move
+        # this fraction of the way toward that capacity. Hiring, intermediate
+        # purchases, and capital purchases all use the updated target.
         "adjustment_speed": 0.7,
     }
 

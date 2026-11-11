@@ -145,3 +145,80 @@ class DefaultDesiredLabourSetter(DesiredLabourSetter):
             + self.consider_capital_inputs * (current_limiting_capital_inputs - current_target_production),
         )
         return current_target_production
+
+
+class CapitalSubstitutingDesiredLabourSetter(DesiredLabourSetter):
+    """Labour demand that falls as the real capital stock rises above its initial level.
+
+    The production target is not reduced for a short workforce or a short intermediate
+    stock. Installed capital above the initial stock produces the same output with
+    fewer workers. The factor is ``(K / K0) ** elasticity`` and is never below 1.
+    The same factor raises output per worker, so the smaller workforce can still
+    produce the plan.
+    """
+
+    def compute_desired_labour(
+        self,
+        current_target_production: np.ndarray,
+        current_limiting_intermediate_inputs: np.ndarray,
+        current_limiting_capital_inputs: np.ndarray,
+        current_capital_stock: np.ndarray | None = None,
+        initial_capital_stock: np.ndarray | None = None,
+        prices: np.ndarray | None = None,
+        elasticity: float = 0.0,
+    ) -> np.ndarray:
+        """Return the labour required by the production target after capital substitution.
+
+        Args:
+            current_target_production (np.ndarray): Production target used for hiring
+            current_limiting_intermediate_inputs (np.ndarray): Intermediate capacity.
+                Retained for the setter interface and not applied.
+            current_limiting_capital_inputs (np.ndarray): Capital capacity.
+                Retained for the setter interface and not applied.
+            current_capital_stock (np.ndarray): Capital stock by firm and good
+            initial_capital_stock (np.ndarray): Initial capital stock by firm and good
+            prices (np.ndarray): Initial price of each capital good
+            elasticity (float): How strongly a larger capital stock reduces labour need.
+                At 1, a doubled capital stock halves labour need. At 0, labour need
+                does not change.
+
+        Returns:
+            np.ndarray: Desired labour input, in units of output, for each firm
+        """
+        del current_limiting_intermediate_inputs, current_limiting_capital_inputs
+        target = np.asarray(current_target_production, dtype=float)
+        if current_capital_stock is None or initial_capital_stock is None or prices is None:
+            return target
+        return target / capital_labour_saving_factor(
+            current_capital_stock,
+            initial_capital_stock,
+            prices,
+            elasticity,
+        )
+
+    def adjust_industry_labour_productivity(
+        self,
+        industry_labour_productivity: np.ndarray,
+        current_capital_stock: np.ndarray,
+        initial_capital_stock: np.ndarray,
+        prices: np.ndarray,
+        elasticity: float,
+    ) -> np.ndarray:
+        """Raise output per worker by the same factor that reduced the hiring target.
+
+        Args:
+            industry_labour_productivity (np.ndarray): Output per worker before capital substitution
+            current_capital_stock (np.ndarray): Capital stock by firm and good
+            initial_capital_stock (np.ndarray): Initial capital stock by firm and good
+            prices (np.ndarray): Initial price of each capital good
+            elasticity (float): Substitution elasticity used for the hiring target
+
+        Returns:
+            np.ndarray: Output per worker after capital substitution
+        """
+        return industry_labour_productivity * capital_labour_saving_factor(
+            current_capital_stock,
+            initial_capital_stock,
+            prices,
+            elasticity,
+        )
