@@ -464,6 +464,25 @@ def readable_scenario_name(scenario_name: str) -> str:
     return label
 
 
+def scenario_colour(scenario_name: str):
+    """Return the configured colour, reusing a base scenario colour for variants."""
+    readable_name = (
+        scenario_name if scenario_name.endswith(", fossil export phase-out") else readable_scenario_name(scenario_name)
+    )
+    if readable_name in SCENARIO_COLOURS:
+        return SCENARIO_COLOURS[readable_name]
+
+    readable_base_name = readable_name.removesuffix(", fossil export phase-out")
+    if readable_base_name in SCENARIO_COLOURS:
+        return SCENARIO_COLOURS[readable_base_name]
+
+    base_name = scenario_name.removesuffix("_ff_export_phaseout")
+    return SCENARIO_COLOURS.get(
+        readable_scenario_name(base_name),
+        (90 / 250, 90 / 250, 90 / 250),
+    )
+
+
 SCENARIO_COLOURS = {
     "Baseline": (90 / 250, 90 / 250, 90 / 250),  # grey
     "CB7: No Subsidies": (213 / 255, 147 / 255, 153 / 255),  # pink
@@ -761,7 +780,7 @@ def plot_line(
         data=seaborn_data,
         x="Time",
         y="value",
-        color=SCENARIO_COLOURS[scenario_name],
+        color=scenario_colour(scenario_name),
         errorbar=seaborn_ci,
         estimator=central_line,
         ax=ax,
@@ -773,7 +792,7 @@ def plot_line(
             ci_data.index,
             ci_data[f"q{manual_ci[0]}"],
             ci_data[f"q{manual_ci[1]}"],
-            color=SCENARIO_COLOURS[scenario_name],
+            color=scenario_colour(scenario_name),
             alpha=0.2,
             linewidth=0,
             label=f"{abs(manual_ci[0]-manual_ci[1])}% CI",
@@ -841,7 +860,7 @@ def plot_industry_line(
         data=seaborn_data,
         x="Time",
         y="value",
-        color=SCENARIO_COLOURS[scenario_name],
+        color=scenario_colour(scenario_name),
         errorbar=seaborn_ci,
         estimator=central_line,
         ax=ax,
@@ -1012,7 +1031,7 @@ def plot_comparison_bar(
     # Combine all scenario dataframes into one dataframe with new index level = 'Scenario'
     scenarios_data = pd.concat(
         [*scenarios_data.values()],
-        keys=[READABLE_SCENARIOS[s] for s in scenario_order],
+        keys=[readable_scenario_name(s) for s in scenario_order],
         names=["Scenario", "Seed", "Carbon Budget Period"],
         # filter data by variable & rename (var_level, var_name)='value'
     ).loc[:, [pd.IndexSlice["Global", var_name]]]
@@ -1028,8 +1047,8 @@ def plot_comparison_bar(
     seaborn_ci = ("pi", max(confidence_intervals) - min(confidence_intervals))
 
     scenario_names = [s for s in scenario_order if s != "Baseline"]
-    hue_order = [READABLE_SCENARIOS[s] for s in scenario_names]
-    palette = sns.color_palette([SCENARIO_COLOURS[scenario] for scenario in hue_order])
+    hue_order = [readable_scenario_name(s) for s in scenario_names]
+    palette = [scenario_colour(s) for s in scenario_names]
 
     fig, ax = plt.subplots(figsize=(12, 5))
 
@@ -1135,7 +1154,7 @@ def plot_cb7_industry_bar(
         seaborn_data,
         x="Industry",
         y="value",
-        color=SCENARIO_COLOURS[scenario_name],
+        color=scenario_colour(scenario_name),
         errorbar=seaborn_ci,
         order=ordered_industries,
         estimator=central_line,
@@ -1203,7 +1222,7 @@ def line_plot_tasks(
     if scenario_name not in scenarios_data:
         return []
     df = scenarios_data[scenario_name]
-    readable = READABLE_SCENARIOS[scenario_name]
+    readable = readable_scenario_name(scenario_name)
     path = str(scenario_plots_folder)
     return [
         ("line", path, frame_key, readable, var_name, relative, confidence_intervals)
@@ -1223,7 +1242,7 @@ def industry_bar_plot_tasks(
     if scenario_name not in scenarios_data:
         return []
     df = scenarios_data[scenario_name]
-    readable = READABLE_SCENARIOS[scenario_name]
+    readable = readable_scenario_name(scenario_name)
     path = str(scenario_plots_folder)
     industry_vars = list(
         dict.fromkeys(var_name for var_level, var_name in df.columns if var_level != "Global" and var_name != "prices")
@@ -1251,7 +1270,7 @@ def all_line_plots(
         plot_line(
             results_path=scenario_plots_folder,
             scenario_data=df,
-            scenario_name=READABLE_SCENARIOS[scenario_name],
+            scenario_name=readable_scenario_name(scenario_name),
             var_name=var_name,
             relative=relative,
             confidence_intervals=confidence_intervals,
@@ -1276,7 +1295,7 @@ def all_industry_bar_plots(
         plot_cb7_industry_bar(
             results_path=scenario_plots_folder,
             scenario_data=df,
-            scenario_name=READABLE_SCENARIOS[scenario_name],
+            scenario_name=readable_scenario_name(scenario_name),
             var_name=var_name,
             relative=relative,
             confidence_intervals=confidence_intervals,
@@ -1421,9 +1440,11 @@ def produce_plots(results_folder: str, max_workers: int | None = None):
                 )
 
     comparison_root = plot_root / "plots" / "scenario_comparison_bars"
-    cb7_only_root = comparison_root / "cb7_only"
+    cb7_ff_export_phaseout_root = comparison_root / "CB7_ff_export_phaseout"
+    cb7_no_ff_export_phaseout_root = comparison_root / "CB7_no_ff_export_phaseout"
     all_scenarios_root = comparison_root / "all_scenarios"
-    os.makedirs(cb7_only_root, exist_ok=True)
+    os.makedirs(cb7_ff_export_phaseout_root, exist_ok=True)
+    os.makedirs(cb7_no_ff_export_phaseout_root, exist_ok=True)
     os.makedirs(all_scenarios_root, exist_ok=True)
 
     global_cols = [
@@ -1432,15 +1453,40 @@ def produce_plots(results_folder: str, max_workers: int | None = None):
         if var_level == "Global"
     ]
 
-    cb7_only_scenarios = {
+    cb7_ff_export_phaseout_scenarios = {
         scenario: data
         for scenario, data in relative_scenarios_by_period.items()
-        if scenario.startswith("Baseline") or scenario.startswith("CB7")
+        if scenario.startswith("CB7") and scenario.endswith("_ff_export_phaseout")
     }
-    if cb7_only_scenarios:
-        frames["comparison_cb7"] = cb7_only_scenarios
+    if cb7_ff_export_phaseout_scenarios:
+        frames["comparison_cb7_ff_export_phaseout"] = cb7_ff_export_phaseout_scenarios
         tasks.extend(
-            ("comparison_bar", str(cb7_only_root), "comparison_cb7", var_name, None) for var_name in global_cols
+            (
+                "comparison_bar",
+                str(cb7_ff_export_phaseout_root),
+                "comparison_cb7_ff_export_phaseout",
+                var_name,
+                None,
+            )
+            for var_name in global_cols
+        )
+
+    cb7_no_ff_export_phaseout_scenarios = {
+        scenario: data
+        for scenario, data in relative_scenarios_by_period.items()
+        if scenario.startswith("CB7") and not scenario.endswith("_ff_export_phaseout")
+    }
+    if cb7_no_ff_export_phaseout_scenarios:
+        frames["comparison_cb7_no_ff_export_phaseout"] = cb7_no_ff_export_phaseout_scenarios
+        tasks.extend(
+            (
+                "comparison_bar",
+                str(cb7_no_ff_export_phaseout_root),
+                "comparison_cb7_no_ff_export_phaseout",
+                var_name,
+                None,
+            )
+            for var_name in global_cols
         )
 
     frames["comparison_all"] = relative_scenarios_by_period
