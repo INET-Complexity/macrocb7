@@ -50,6 +50,7 @@ _WORKER_TARGET_PRODUCTION_SETTER = None
 _WORKER_DESIRED_LABOUR_SETTER = None
 _WORKER_LABOUR_PRODUCTIVITY_SETTER = None
 _WORKER_TARGET_CAPITAL_INPUTS_SETTER = None
+_WORKER_TARGET_INTERMEDIATE_INPUTS_SETTER = None
 
 
 def ccc_hooks(
@@ -141,11 +142,12 @@ def _worker_init(
     desired_labour_setter: str | None = None,
     labour_productivity_setter: str | None = None,
     target_capital_inputs_setter: str | None = None,
+    target_intermediate_inputs_setter: str | None = None,
 ):
 
     global _WORKER_DATA, _WORKER_HOOKS, _WORKER_RESULTS_FOLDER, _WORKER_T_MAX
     global _WORKER_TARGET_PRODUCTION_SETTER, _WORKER_DESIRED_LABOUR_SETTER, _WORKER_LABOUR_PRODUCTIVITY_SETTER
-    global _WORKER_TARGET_CAPITAL_INPUTS_SETTER
+    global _WORKER_TARGET_CAPITAL_INPUTS_SETTER, _WORKER_TARGET_INTERMEDIATE_INPUTS_SETTER
 
     # _WORKER_REP_VARS = REPORTING_VARIABLES
 
@@ -156,6 +158,7 @@ def _worker_init(
     _WORKER_DESIRED_LABOUR_SETTER = desired_labour_setter
     _WORKER_LABOUR_PRODUCTIVITY_SETTER = labour_productivity_setter
     _WORKER_TARGET_CAPITAL_INPUTS_SETTER = target_capital_inputs_setter
+    _WORKER_TARGET_INTERMEDIATE_INPUTS_SETTER = target_intermediate_inputs_setter
 
     # Load processed data
     pkl_path = str(Path(pkl_path).resolve())
@@ -192,6 +195,13 @@ def model_run_worker(seed):
             country_config.firms.functions.labour_productivity.name = _WORKER_LABOUR_PRODUCTIVITY_SETTER
         if _WORKER_TARGET_CAPITAL_INPUTS_SETTER is not None:
             country_config.firms.functions.target_capital_inputs.name = _WORKER_TARGET_CAPITAL_INPUTS_SETTER
+        if _WORKER_TARGET_INTERMEDIATE_INPUTS_SETTER is not None:
+            country_config.firms.functions.target_intermediate_inputs.name = _WORKER_TARGET_INTERMEDIATE_INPUTS_SETTER
+        if _WORKER_TARGET_PRODUCTION_SETTER == "CapitalAwareDemandTargetProductionSetter":
+            # Labour demand is the updated target. Input shortfalls do not reduce it.
+            labour_parameters = country_config.firms.functions.desired_labour.parameters
+            labour_parameters["consider_intermediate_inputs"] = 0.0
+            labour_parameters["consider_capital_inputs"] = 0.0
         config = SimulationConfiguration(
             seed=seed,
             t_max=_WORKER_T_MAX,
@@ -336,6 +346,7 @@ def parallel_run(
     desired_labour_setter: str | None = None,
     labour_productivity_setter: str | None = None,
     target_capital_inputs_setter: str | None = None,
+    target_intermediate_inputs_setter: str | None = None,
 ):
 
     if isinstance(runs, int):
@@ -464,6 +475,7 @@ def parallel_run(
             desired_labour_setter,
             labour_productivity_setter,
             target_capital_inputs_setter,
+            target_intermediate_inputs_setter,
         ),
     ) as pool:
         list(tqdm(pool.imap_unordered(model_run_worker, range(*runs)), total=total_runs, desc=exp_name))
