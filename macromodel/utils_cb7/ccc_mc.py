@@ -47,6 +47,8 @@ _WORKER_RESULTS_FOLDER = None
 _WORKER_T_MAX = None
 _WORKER_EXP_NAME = None
 _WORKER_TARGET_PRODUCTION_SETTER = None
+_WORKER_DESIRED_LABOUR_SETTER = None
+_WORKER_LABOUR_PRODUCTIVITY_SETTER = None
 
 
 def ccc_hooks(
@@ -135,9 +137,12 @@ def _worker_init(
     fossil_fuel_export_phaseout: bool,
     t_max,
     target_production_setter: str | None = None,
+    desired_labour_setter: str | None = None,
+    labour_productivity_setter: str | None = None,
 ):
 
-    global _WORKER_DATA, _WORKER_HOOKS, _WORKER_RESULTS_FOLDER, _WORKER_T_MAX, _WORKER_TARGET_PRODUCTION_SETTER
+    global _WORKER_DATA, _WORKER_HOOKS, _WORKER_RESULTS_FOLDER, _WORKER_T_MAX
+    global _WORKER_TARGET_PRODUCTION_SETTER, _WORKER_DESIRED_LABOUR_SETTER, _WORKER_LABOUR_PRODUCTIVITY_SETTER
 
     # _WORKER_REP_VARS = REPORTING_VARIABLES
 
@@ -145,6 +150,8 @@ def _worker_init(
 
     _WORKER_T_MAX = t_max
     _WORKER_TARGET_PRODUCTION_SETTER = target_production_setter
+    _WORKER_DESIRED_LABOUR_SETTER = desired_labour_setter
+    _WORKER_LABOUR_PRODUCTIVITY_SETTER = labour_productivity_setter
 
     # Load processed data
     pkl_path = str(Path(pkl_path).resolve())
@@ -175,6 +182,10 @@ def model_run_worker(seed):
         country_config = CountryConfiguration.n_industry_default(n_industries=_WORKER_DATA.n_industries)
         if _WORKER_TARGET_PRODUCTION_SETTER is not None:
             country_config.firms.functions.target_production.name = _WORKER_TARGET_PRODUCTION_SETTER
+        if _WORKER_DESIRED_LABOUR_SETTER is not None:
+            country_config.firms.functions.desired_labour.name = _WORKER_DESIRED_LABOUR_SETTER
+        if _WORKER_LABOUR_PRODUCTIVITY_SETTER is not None:
+            country_config.firms.functions.labour_productivity.name = _WORKER_LABOUR_PRODUCTIVITY_SETTER
         config = SimulationConfiguration(
             seed=seed,
             t_max=_WORKER_T_MAX,
@@ -316,6 +327,8 @@ def parallel_run(
     hh_energy: bool | None = None,
     fossil_fuel_export_phaseout: bool = False,
     target_production_setter: str | None = None,
+    desired_labour_setter: str | None = None,
+    labour_productivity_setter: str | None = None,
 ):
 
     if isinstance(runs, int):
@@ -441,6 +454,8 @@ def parallel_run(
             fossil_fuel_export_phaseout,
             t_max,
             target_production_setter,
+            desired_labour_setter,
+            labour_productivity_setter,
         ),
     ) as pool:
         list(tqdm(pool.imap_unordered(model_run_worker, range(*runs)), total=total_runs, desc=exp_name))

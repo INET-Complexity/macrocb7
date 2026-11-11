@@ -84,12 +84,14 @@ class ExcessDemand(BaseModel):
 class LabourProductivity(BaseModel):
     """
     The function used to calculate the labour productivity of firms.
-    Options: WorkEffortLabourProductivitySetter, ExogenousLabourProductivitySetter
+    Options: WorkEffortLabourProductivitySetter, ExogenousLabourProductivitySetter,
+    CapitalDeepeningLabourProductivitySetter
     """
 
     name: Literal[
         "WorkEffortLabourProductivitySetter",
         "ExogenousLabourProductivitySetter",
+        "CapitalDeepeningLabourProductivitySetter",
     ] = "WorkEffortLabourProductivitySetter"
     path_name: str = "labour_productivity"
     parameters: dict[str, Any] = {
@@ -97,6 +99,9 @@ class LabourProductivity(BaseModel):
         "consider_intermediate_inputs": True,
         "consider_capital_inputs": True,
         "work_effort_increase_speed": 1.0,
+        # Only used by CapitalDeepeningLabourProductivitySetter.
+        # Elasticity of labour productivity to capital installed above its initial level.
+        "elasticity": 0.3,
     }
 
 
@@ -150,14 +155,17 @@ class Demography(BaseModel):
 class DesiredLabour(BaseModel):
     """
     The function used to calculate the desired amount of labour for each firm.
-    Options: DefaultDesiredLabourSetter
+    Options: DefaultDesiredLabourSetter, CapitalDeepeningDesiredLabourSetter
     """
 
-    name: Literal["DefaultDesiredLabourSetter"] = "DefaultDesiredLabourSetter"
+    name: Literal["DefaultDesiredLabourSetter", "CapitalDeepeningDesiredLabourSetter"] = "DefaultDesiredLabourSetter"
     path_name: str = "desired_labour"
     parameters: dict[str, Any] = {
         "consider_intermediate_inputs": 0.2,
         "consider_capital_inputs": 0.2,
+        # Only used by CapitalDeepeningDesiredLabourSetter.
+        # Elasticity of labour productivity to capital installed above its initial level.
+        "elasticity": 0.3,
     }
 
 
