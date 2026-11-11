@@ -271,12 +271,15 @@ class WageSetter(BaseModel):
 class TargetProduction(BaseModel):
     """
     The function for setting the firms target production.
-    Options: DefaultTargetProductionSetter, GrowthSeekingTargetProductionSetter
+    Options: DefaultTargetProductionSetter, GrowthSeekingTargetProductionSetter,
+    WeightedAverageTargetProductionSetter
     """
 
-    name: Literal["DefaultTargetProductionSetter", "GrowthSeekingTargetProductionSetter"] = (
-        "DefaultTargetProductionSetter"
-    )
+    name: Literal[
+        "DefaultTargetProductionSetter",
+        "GrowthSeekingTargetProductionSetter",
+        "WeightedAverageTargetProductionSetter",
+    ] = "DefaultTargetProductionSetter"
     path_name: str = "target_production"
     parameters: dict[str, Any] = {
         "existing_inventory_fraction": 0.0,
@@ -292,6 +295,9 @@ class TargetProduction(BaseModel):
         # Only used by GrowthSeekingTargetProductionSetter
         "growth_rate": 0.05,
         "demand_tolerance": 0.05,
+        # Only used by WeightedAverageTargetProductionSetter.
+        # Weight on last quarter's target; last quarter's demand receives 1 - weight.
+        "weight": 0.7,
     }
 
 

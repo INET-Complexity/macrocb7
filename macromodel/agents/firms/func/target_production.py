@@ -44,6 +44,8 @@ class TargetProductionSetter(ABC):
         growth_rate (float): Proportional increase on previous production sought by growth-seeking firms
         demand_tolerance (float): Minimum relative unmet demand, as a fraction of previous
             production, required before a growth-seeking firm may raise production
+        weight (float): Weight on last quarter's target in the weighted-average setter.
+            Last quarter's demand receives ``1 - weight``. Unused by other setters.
     """
 
     def __init__(
@@ -60,6 +62,7 @@ class TargetProductionSetter(ABC):
         capital_inputs_target_considers_capital_inputs: float,
         growth_rate: float = 0.0,
         demand_tolerance: float = 0.0,
+        weight: float = 0.7,
     ):
         """Initialize the target production setter with configuration parameters.
 
@@ -78,9 +81,12 @@ class TargetProductionSetter(ABC):
                 other setters. Defaults to 0.0.
             demand_tolerance (float, optional): Minimum unmet-demand ratio for growth-seeking
                 firms; unused by other setters. Defaults to 0.0.
+            weight (float, optional): Weight on last quarter's target for the weighted-average
+                setter; unused by other setters. Defaults to 0.7.
         """
         self.growth_rate = growth_rate
         self.demand_tolerance = demand_tolerance
+        self.weight = clip(weight)
         self.existing_inventory_fraction = existing_inventory_fraction
         self.target_inventory_to_production_fraction = target_inventory_to_production_fraction
         self.financial_constrains_fraction = financial_constrains_fraction
@@ -410,3 +416,51 @@ class GrowthSeekingTargetProductionSetter(DefaultTargetProductionSetter):
             np.maximum(target, (1 + self.growth_rate) * previous_production),
             np.minimum(target, previous_production),
         )
+
+
+class WeightedAverageTargetProductionSetter(DefaultTargetProductionSetter):
+    """Target production set from last quarter's target and last quarter's demand.
+
+    The model advances one quarter per period. Each firm sets
+
+        target = weight * last_quarter_target + (1 - weight) * last_quarter_demand
+
+    ``weight`` is the weight on last quarter's target and defaults to 0.7, so
+    demand receives the remaining 0.3. Before a firm has a finite target (the
+    initial period stores NaN), the target is last quarter's demand. ``weight``
+    is set in the TargetProduction configuration.
+    """
+
+    def compute_target_production(
+        self,
+        current_estimated_demand: np.ndarray,
+        initial_inventory: np.ndarray,
+        previous_inventory: np.ndarray,
+        previous_production: np.ndarray,
+        current_target_production: np.ndarray,
+        current_limiting_intermediate_inputs: np.ndarray,
+        current_limiting_capital_inputs: np.ndarray,
+        current_firm_equity: np.ndarray,
+        current_firm_debt: np.ndarray,
+        previous_loans_applied_for: np.ndarray,
+        current_firm_deposits: np.ndarray,
+        interest_on_overdraft_rates: np.ndarray,
+        interest_paid_on_loans: np.ndarray,
+        previous_demand: Optional[np.ndarray] = None,
+    ) -> np.ndarray:
+        """Set each firm's target to the weighted average of last quarter's target and demand.
+
+        Args:
+            current_estimated_demand (np.ndarray): Expected demand, used when realised
+                demand for last quarter is not supplied
+            previous_demand (np.ndarray, optional): Last quarter's realised demand
+            current_target_production (np.ndarray): Last quarter's production target
+            [remaining arguments]: Accepted for the shared setter interface
+
+        Returns:
+            np.ndarray: Target production quantities for each firm
+        """
+        demand = current_estimated_demand if previous_demand is None else previous_demand
+        blended = self.weight * current_target_production + (1.0 - self.weight) * demand
+        target = np.where(np.isfinite(current_target_production), blended, demand)
+        return np.maximum(1e-12, target)
