@@ -24,13 +24,14 @@ The following specialized readers are used internally by DefaultReaders:
 
 ### Core Economic Data
 
-- ICIOReader: Inter-Country Input-Output tables
+- ExchangeRatesReader: Currency exchange rates
 - EuroStatReader: EU economic statistics
+- ICIOReader: Inter-Country Input-Output tables
 - WorldBankReader: Global economic indicators
 - OECDEconData: OECD economic data
 - IMFReader: IMF economic data
 - PolicyRatesReader: Central bank policy rates
-- ExchangeRatesReader: Currency exchange rates
+
 
 ### Population and Financial Data
 
