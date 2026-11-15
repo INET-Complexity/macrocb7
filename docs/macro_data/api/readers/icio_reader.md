@@ -1,5 +1,12 @@
 # ICIOReader
 
+Inter-Country Input-Output tables
+
+Latest available (in 11/2026): 2022
+
+Examples: [SML data 2016-2022](https://webfs-sti.oecd.org/files/STI-PIE/ICIO/2025/2016-2022_SML.zip)
+The {year}_SML_P.csv is a reorganisation of the original country–industry identifiers into separate dimensions, making the data easier to manipulate, aggregate and analyse.
+
 ::: macro_data.readers.io_tables.icio_reader
     options:
         members:
