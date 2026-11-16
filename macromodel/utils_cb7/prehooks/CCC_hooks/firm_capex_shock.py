@@ -37,13 +37,7 @@ def apply_output_weighted_capex(
     output_by_industry: dict[str, float],
     model_industries: set[str],
 ) -> dict[str, dict[str, float]]:
-    """Replace the equal capex split with shares of initial output.
-
-    ``output_weighted_capex`` holds the equal-split slice each group contributed
-    to each ONS code. That slice is removed and the group total is written back
-    using one set of shares. Amounts from other CCC labels on the same code,
-    including engineered removals, are left in place.
-    """
+    # Replace the equal capex split with shares of initial output.
     if output_weighted_capex is None or output_weighted_capex.empty:
         return {}
 
