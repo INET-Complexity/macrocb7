@@ -22,7 +22,7 @@ FOOD_AND_DRINK = [
     "C1107",
 ]
 CHEMICALS = ["C203", "C204", "C205", "C20A", "C20B", "C20C"]
-# Manufacturing codes with no other CCC capex match, plus C32. Other industry is split equally across them.
+# Manufacturing codes with no other CCC capex match, plus C32.
 OTHER_INDUSTRY = [
     "C13",
     "C14",
@@ -43,6 +43,16 @@ OTHER_INDUSTRY = [
     "C3316",
     "C33OTHER",
 ]
+
+# Capex for these labels is written as an equal split, then replaced once at the
+# start of the simulation with shares of initial output. Energy demand stays equal.
+# Non-residential buildings, Engineered removals, and Residential buildings are not reweighted.
+INDUSTRY_CAPEX_OUTPUT_GROUPS = {
+    "Food and drink": FOOD_AND_DRINK,
+    "Chemicals": CHEMICALS,
+    "Other industry": OTHER_INDUSTRY,
+}
+_INDUSTRY_CODE_TO_CAPEX_GROUP = {code: group for group, codes in INDUSTRY_CAPEX_OUTPUT_GROUPS.items() for code in codes}
 
 
 def residential_buildings_from_data(measure_path="dev/data/CCC_raw_data_measure_level.csv", rounding=1):
@@ -285,6 +295,23 @@ def wide_costs(df, cost_col="Cost: additional capital expenditure annualised (ad
     return CAPEX
 
 
+def _output_group_capex_frame(parts: list[tuple[str, str, pd.Series]], scale: float) -> pd.DataFrame:
+    """Long frame of the capex each output-weighted group contributed to each ONS code."""
+    rows = []
+    for group, code, series in parts:
+        for year, value in series.items():
+            amount = 0.0 if pd.isna(value) else float(value) * scale
+            rows.append(
+                {
+                    "group": group,
+                    "industry_code": code,
+                    "year": int(year),
+                    "extra_capex_pounds": amount,
+                }
+            )
+    return pd.DataFrame(rows, columns=["group", "industry_code", "year", "extra_capex_pounds"])
+
+
 def process_ccc(
     firms_CAPEX,
     firms_energy,
@@ -349,6 +376,9 @@ def process_ccc(
 
         # Map dissaggregated sectors to their subsector dataframes
         subsector_data = {"Industry": industry_subsector, "Fuel supply": fuel_subsector, "Land use": landuse_subsector}
+        # Equal-split slices that the capex hook replaces with initial-output shares.
+        # Fuel supply and land use are not recorded, so hydrogen and synthetic fuels stay put.
+        output_group_parts: list[tuple[str, str, pd.Series]] = []
 
         for sector in subsector_data.keys():
             # Extract costs for all subsectors in a dissagregated sector
@@ -361,6 +391,10 @@ def process_ccc(
             subsector_costs["Total"] = subsector_costs.sum(axis=1)
             for col in [col for col in subsector_costs.columns if col != "Total"]:
                 allocated = sector_costs[sector] * subsector_costs[col] / subsector_costs["Total"]
+                if sector == "Industry":
+                    group = _INDUSTRY_CODE_TO_CAPEX_GROUP.get(col)
+                    if group is not None:
+                        output_group_parts.append((group, col, allocated.copy()))
                 if col in sector_costs.columns:
                     sector_costs[col] = sector_costs[col].add(allocated, fill_value=0)
                 else:
@@ -387,6 +421,7 @@ def process_ccc(
         CAPEX["extra_capex_pounds"] *= 1000000
 
         data["firms_CAPEX"] = CAPEX
+        data["firms_CAPEX_output_groups"] = _output_group_capex_frame(output_group_parts, scale=1000000)
 
     ################ HOUSEHOLDS ################
 
