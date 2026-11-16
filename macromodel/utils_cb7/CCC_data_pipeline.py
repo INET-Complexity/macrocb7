@@ -84,7 +84,9 @@ def residential_buildings_from_data(measure_path="dev/data/CCC_raw_data_measure_
         residential_buildings["Energy efficiency"] + residential_buildings["Low carbon heat"]
     )
     residential_buildings[CONSTRUCTION] = residential_buildings["Energy efficiency"] / residential_buildings["total"]
-    residential_buildings[HH_LOW_CARBON_HEAT] = residential_buildings["Low carbon heat"] / residential_buildings["total"]
+    residential_buildings[HH_LOW_CARBON_HEAT] = (
+        residential_buildings["Low carbon heat"] / residential_buildings["total"]
+    )
 
     residential_buildings.drop(["Energy efficiency", "Low carbon heat", "total"], axis=1, inplace=True)
     return residential_buildings.round(rounding)
