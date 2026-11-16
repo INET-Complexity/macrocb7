@@ -9,6 +9,7 @@ simple_hh_split = pd.DataFrame(
     {"year": [*range(2025, 2051)], ELECTRICITY: [0.6] * 7 + [1] * 19, CONSTRUCTION: [0.4] * 7 + [0] * 19}
 ).set_index("year")
 
+# Assign "Food and drink" to relevant ONS sectors.
 FOOD_AND_DRINK = [
     "C101",
     "C102_3",
@@ -21,8 +22,11 @@ FOOD_AND_DRINK = [
     "C1101T1106 & C12",
     "C1107",
 ]
+
+# Assign "Chemicals" to relevant ONS sectors.
 CHEMICALS = ["C203", "C204", "C205", "C20A", "C20B", "C20C"]
-# Manufacturing codes with no other CCC capex match, plus C32.
+
+# Assign manufacturing codes with no other CCC capex match to "Other industry".
 OTHER_INDUSTRY = [
     "C13",
     "C14",
@@ -44,9 +48,8 @@ OTHER_INDUSTRY = [
     "C33OTHER",
 ]
 
-# Capex for these labels is written as an equal split, then replaced once at the
-# start of the simulation with shares of initial output. Energy demand stays equal.
-# Non-residential buildings, Engineered removals, and Residential buildings are not reweighted.
+# The additional capex for "Food and drink", "Chemicals", and "Other industry"
+# will be slit between the corresponding ONS sectors
 INDUSTRY_CAPEX_OUTPUT_GROUPS = {
     "Food and drink": FOOD_AND_DRINK,
     "Chemicals": CHEMICALS,
@@ -324,16 +327,14 @@ def process_ccc(
 ):
     data = {}
 
-    # Read CCC sector level data. Capex and the energy buyers share this map except
-    # engineered removals (capex is split below; energy buyers stay on E39).
-    # F-gases is C20A for both. Other industry uses the same codes for both.
+    # Read CCC sector level data.
     sector_rows = pd.read_csv(
         sector_path, encoding="latin1", usecols=["sector", "year", "variable", "scenario", "value"]
     )
     ccc_sector = _expand_industry_codes(sector_rows, "sector", _sector_map("C28"))
     energy_sector = _expand_industry_codes(sector_rows, "sector", _sector_map("E39"))
 
-    # Read CCC subsector level data for fuel, industry, land, hh dissaggregation
+    # Read CCC subsector level data for fuel, industry, land, hh disaggregation.
     ccc_subsector = pd.read_csv(
         subsector_path, encoding="latin1", usecols=["sector", "subsector", "year", "variable", "scenario", "value"]
     )
@@ -343,7 +344,6 @@ def process_ccc(
         industry_subsector = _expand_industry_codes(industry_rows, "subsector", _industry_subsector_map())
         energy_industry = _expand_industry_codes(industry_rows, "subsector", _industry_subsector_map())
         fuel_rows = ccc_subsector.loc[ccc_subsector["sector"] == "Fuel supply"].copy()
-        # Synthetic fuels is C20B for both capex and energy demand.
         fuel_subsector = _expand_industry_codes(fuel_rows, "subsector", _fuel_subsector_map())
         energy_fuel = _expand_industry_codes(fuel_rows, "subsector", _fuel_subsector_map())
         landuse_subsector = _expand_industry_codes(
@@ -356,38 +356,37 @@ def process_ccc(
 
     if firms_energy:
         CCC_sector_subsector = pd.concat([energy_sector, energy_industry, energy_fuel, landuse_subsector])
-        # Process energy demand data for firms across sectors & disaggregated subsectors
+        # Process energy demand data for firms across sectors & disaggregated subsectors.
         data["firms_energy"] = wide_energy(
             CCC_sector_subsector.loc[
                 ~CCC_sector_subsector["industry_code"].isin(
-                    # Exclude sectors that have been disaggregated & hh sector
+                    # Exclude sectors that have been disaggregated & hh sector.
                     ["Industry", "Fuel Supply", "Land use", "Other", "Residential buildings"]
                 )
             ]
         )
 
     if firms_CAPEX:
-        # Hold "Engineered removals" out of the one-to-one map to allow for splitting the CAPEX between two sectors
+        # Hold "Engineered removals" out of the one-to-one map to allow for splitting the CAPEX between two sectors.
         removals_mask = ccc_sector["sector"] == "Engineered removals"
         removals = ccc_sector.loc[removals_mask]
         sector_costs = wide_costs(
             ccc_sector.loc[~removals_mask & (ccc_sector["industry_code"] != "Residential buildings")]
         ).pivot(index=["year"], columns="industry_code", values="extra_capex_pounds")
 
-        # Map dissaggregated sectors to their subsector dataframes
+        # Map dissaggregated sectors to their subsector dataframes.
         subsector_data = {"Industry": industry_subsector, "Fuel supply": fuel_subsector, "Land use": landuse_subsector}
         # Equal-split slices that the capex hook replaces with initial-output shares.
-        # Fuel supply and land use are not recorded, so hydrogen and synthetic fuels stay put.
         output_group_parts: list[tuple[str, str, pd.Series]] = []
 
         for sector in subsector_data.keys():
-            # Extract costs for all subsectors in a dissagregated sector
+            # Extract costs for all subsectors in a disagregated sector-
             subsector_costs = wide_costs(
                 subsector_data[sector],
                 cost_col="Cost: additional capital expenditure (unadjusted)",  # subsector level cost_col
             ).pivot(index=["year"], columns="industry_code", values="extra_capex_pounds")
 
-            # Calculate ratio of total sector costs for each subsector
+            # Calculate ratio of total sector costs for each subsector.
             subsector_costs["Total"] = subsector_costs.sum(axis=1)
             for col in [col for col in subsector_costs.columns if col != "Total"]:
                 allocated = sector_costs[sector] * subsector_costs[col] / subsector_costs["Total"]
