@@ -1,12 +1,13 @@
 import numpy as np
 import pandas as pd
 
-# ONS construction is one industry. Low-carbon heat is electricity supply.
+# ONS construction is one industry. Household low-carbon-heat capex is machinery.
 CONSTRUCTION = "F41, F42 & F43"
 ELECTRICITY = "D351"
+HH_LOW_CARBON_HEAT = "C28"
 
 simple_hh_split = pd.DataFrame(
-    {"year": [*range(2025, 2051)], ELECTRICITY: [0.6] * 7 + [1] * 19, CONSTRUCTION: [0.4] * 7 + [0] * 19}
+    {"year": [*range(2025, 2051)], HH_LOW_CARBON_HEAT: [0.6] * 7 + [1] * 19, CONSTRUCTION: [0.4] * 7 + [0] * 19}
 ).set_index("year")
 
 # Assign "Food and drink" to relevant ONS sectors.
@@ -83,7 +84,7 @@ def residential_buildings_from_data(measure_path="dev/data/CCC_raw_data_measure_
         residential_buildings["Energy efficiency"] + residential_buildings["Low carbon heat"]
     )
     residential_buildings[CONSTRUCTION] = residential_buildings["Energy efficiency"] / residential_buildings["total"]
-    residential_buildings[ELECTRICITY] = residential_buildings["Low carbon heat"] / residential_buildings["total"]
+    residential_buildings[HH_LOW_CARBON_HEAT] = residential_buildings["Low carbon heat"] / residential_buildings["total"]
 
     residential_buildings.drop(["Energy efficiency", "Low carbon heat", "total"], axis=1, inplace=True)
     return residential_buildings.round(rounding)
