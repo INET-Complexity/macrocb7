@@ -27,9 +27,9 @@ The following specialized readers are used internally by DefaultReaders:
 - ExchangeRatesReader: Currency exchange rates
 - EuroStatReader: EU economic statistics
 - ICIOReader: Inter-Country Input-Output tables
+- IMFReader: IMF economic data
 - WorldBankReader: Global economic indicators
 - OECDEconData: OECD economic data
-- IMFReader: IMF economic data
 - PolicyRatesReader: Central bank policy rates
 
 
