@@ -163,12 +163,16 @@ def test_saving_rates_fallback_to_5pct_when_two_year_savings_missing(
 def test_saving_rates_computed_when_two_year_savings_present(
     caplog: pytest.LogCaptureFixture,
 ):
-    """With ``Two-Year Savings`` present → rate = savings/(2·income), clipped to [0, 1)."""
+    """Rate = (savings/2)·scale / (income·yearly_factor), clipped to [0, 1).
+
+    The minimal population has ``scale=1`` and ``yearly_factor=4``, so each rate is the
+    unscaled annual-saving / quarterly-income ratio divided by 4.
+    """
     households = pd.DataFrame(
         {
             "HID": [1, 2, 3],
             "Income": [20_000.0, 50_000.0, 100_000.0],
-            "Two-Year Savings": [2_000.0, 10_000.0, 400_000.0],  # last row implies rate > 1
+            "Two-Year Savings": [2_000.0, 10_000.0, 400_000.0],
         }
     )
     population = _make_minimal_population(households)
@@ -177,9 +181,35 @@ def test_saving_rates_computed_when_two_year_savings_present(
     population.set_household_saving_rates()
 
     sr = population.household_data["Saving Rate"].values
-    assert sr[0] == pytest.approx(0.05)
-    assert sr[1] == pytest.approx(0.1)
-    assert sr[2] <= 1 - 1e-6
+    assert sr[0] == pytest.approx(0.05 / 4)
+    assert sr[1] == pytest.approx(0.1 / 4)
+    assert sr[2] == pytest.approx(0.5)  # (400_000/2) / (100_000*4)
+    assert not _unavailable_warnings(caplog, "Two-Year Savings")
+
+
+def test_saving_rates_invariant_to_scale_when_income_is_scaled(
+    caplog: pytest.LogCaptureFixture,
+):
+    """Income already on the model scale → rate is annualised survey saving over annual survey income."""
+    scale = 1000
+    survey_annual_income = np.array([20_000.0, 50_000.0, 100_000.0])
+    two_year = np.array([2_000.0, 10_000.0, 400_000.0])
+    households = pd.DataFrame(
+        {
+            "HID": [1, 2, 3],
+            "Income": survey_annual_income * scale / 4,
+            "Two-Year Savings": two_year,
+        }
+    )
+    population = _make_minimal_population(households, scale=scale)
+    caplog.set_level(logging.WARNING)
+
+    population.set_household_saving_rates()
+
+    sr = population.household_data["Saving Rate"].values
+    expected = (two_year / 2) / survey_annual_income
+    expected[-1] = 1 - 1e-6  # 200_000 / 100_000 exceeds 1
+    assert sr == pytest.approx(expected)
     assert not _unavailable_warnings(caplog, "Two-Year Savings")
 
 

@@ -333,13 +333,14 @@ class SyntheticWASPopulation(SyntheticPopulation):
         else:
             prop_total_by_hid = None
 
-        # FSavAb → GBP per person, max per household (must run before process_individual_data drops columns)
+        # FSavAb → GBP per person, summed per household (must run before process_individual_data drops columns).
+        # Bands 1–4 are dissaving and stay negative here; the saving rate clips them to 0.
         two_year_savings_by_hid: pd.Series | None = None
         _sav = "Savings in the past two years"
         if _sav in individuals_df.columns and "HID" in individuals_df.columns:
             _codes = pd.to_numeric(individuals_df[_sav], errors="coerce")
             _gbp = _codes.map(lambda c: FSAVAB_BAND_TO_GBP.get(int(c), 0) if pd.notna(c) and 1 <= c <= 11 else 0)
-            two_year_savings_by_hid = individuals_df.assign(_gbp=_gbp).groupby("HID")["_gbp"].max()
+            two_year_savings_by_hid = individuals_df.assign(_gbp=_gbp).groupby("HID")["_gbp"].sum()
 
         # Reset index to 0, 1, 2, ... so positional indices from np.flatnonzero match .iloc/.loc
         individuals_df = individuals_df.reset_index(drop=True)
@@ -424,6 +425,11 @@ class SyntheticWASPopulation(SyntheticPopulation):
         if two_year_savings_by_hid is not None and "Two-Year Savings" not in households_df.columns:
             if "HID" in households_df.columns:
                 households_df["Two-Year Savings"] = households_df["HID"].map(two_year_savings_by_hid).fillna(0)
+                if len(households_df) > 0 and (households_df["Two-Year Savings"] == 0).all():
+                    logging.warning(
+                        "WAS saving rates: 'Two-Year Savings' is zero for every household "
+                        "(failed HID join or no FSavAb codes in 1-11)."
+                    )
 
         # Apply household column mappings
         for was_col, expected_col in household_column_mapping.items():
@@ -1061,7 +1067,13 @@ class SyntheticWASPopulation(SyntheticPopulation):
             self.household_data["Debt Installments"] = total_installments
 
     def set_household_saving_rates(self, independents: Optional[list[str]] = None) -> None:
-        """Set household saving rates as ratio of two-year savings (GBP, converted to annual) to income."""
+        """Set household saving rates as annualised two-year saving over annual model income.
+
+        ``Two-Year Savings`` is one survey household's two-year GBP flow. ``Income`` is a
+        quarterly flow for ``scale`` real households, so annual model saving is
+        ``(Two-Year Savings / 2) * scale`` and annual model income is ``Income * yearly_factor``.
+        Negative bands (dissaving) are clipped to 0.
+        """
         if "Two-Year Savings" not in self.household_data.columns:
             # Direct saving-rate fallback (5%) when the source amount column is absent.
             logging.warning(
@@ -1073,12 +1085,12 @@ class SyntheticWASPopulation(SyntheticPopulation):
             self.household_data["Two-Year Savings"] = 2.0 * self.household_data["Saving"]
             return
 
-        two_year_savings = self.household_data["Two-Year Savings"].fillna(0).values
-        self.household_data["Saving"] = two_year_savings / 2
+        two_year_savings = self.household_data["Two-Year Savings"].fillna(0)
+        annual_saving = (two_year_savings / 2.0) * self.scale
+        self.household_data["Saving"] = annual_saving
 
-        income = self.household_data["Income"].fillna(0)
-        safe_income = income.replace(0, np.nan)
-        saving_rate = (self.household_data["Saving"] / safe_income).fillna(0)
+        annual_income = (self.household_data["Income"].fillna(0) * self.yearly_factor).replace(0, np.nan)
+        saving_rate = (annual_saving / annual_income).fillna(0)
         self.household_data["Saving Rate"] = saving_rate.clip(lower=0, upper=1 - 1e-6)
 
     def set_household_investment_rates(

@@ -75,7 +75,7 @@ person_var_mapping = {
     "RentAmt{round}": "DV - Annual rental income (alternate)",  # Second fallback when dvrentincamannual/dvrentamtannual missing
     "fincv{round}": "Total income in £ over last 12 months received in dividends, interest or return on investments",
     "DVNIINV{round}": "Approx interest received, dividends or return on investments",  # Fallback for fincv, banded 1-11
-    "FSavAb{round}": "Savings in the past two years",  # Categorical 1-11, mapped via FSAVAB_BAND_TO_GBP
+    "FSavAb{round}": "Savings in the past two years",  # Categorical 1-11; GBP midpoints applied in SyntheticWASPopulation
     # Property and business (person-level)
     "uvals{round}": "Value of second homes",
     "BworthB{round}": "Approximate value of share of business after deducting outstanding debts",
