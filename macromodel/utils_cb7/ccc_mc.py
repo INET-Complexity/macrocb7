@@ -73,7 +73,14 @@ def ccc_hooks(
     )
 
     if firms_CAPEX:
-        hooks.append(create_firm_capex_shock_hook(country_code, data["firms_CAPEX"], firms_subsidy))
+        hooks.append(
+            create_firm_capex_shock_hook(
+                country_code,
+                data["firms_CAPEX"],
+                firms_subsidy,
+                output_weighted_capex=data.get("firms_CAPEX_output_groups"),
+            )
+        )
 
     if firms_energy:
         if not industries:
