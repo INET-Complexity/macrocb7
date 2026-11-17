@@ -1,43 +1,91 @@
 # IMFReader
 
-The `IMFReader` loads macroeconomic inputs from the IMF International Financial Statistics (IFS)
-series and the Financial Access Survey (FAS) banking dataset. It is used to provide country-level
-inflation, quarterly national accounts growth, and labour-market indicators for the synthetic data
-pipeline.
+The `IMFReader` provides macroeconomic data from the IMF for the model. It reads banking and macro-financial series and turns them into the quarterly time series and country-level statistics used during calibration and exogenous-data preparation.
 
-## What it reads
+## Purpose
 
-The reader expects two CSV files in the IMF data directory:
+This reader is used to obtain:
 
-- `imf_fas_bank_demographics.csv` — commercial banking structure and counts. Data available in https://data.imf.org/en/Data-Explorer. API  - https://api.imf.org/external/sdmx/3.0/structure/dataflow/IMF.STA/FAS/9.0.0? 
-- `IFS.csv` — macroeconomic time series for inflation, national accounts, and labour-market indicators from the IMF. Data available in https://fgeerolf.com/data/imf/IFS_Q.html. API - [IMF International Financial Statistics (IFS) database](https://data.imf.org/en/Resource-Pages/IMF-API).
+- banking-sector size and structure
+- inflation rates from CPI and PPI series
+- quarterly national accounts growth rates
+- labour-market levels and unemployment rates
 
+It sits alongside the other economic readers (Eurostat, World Bank, OECD, etc.) and is especially useful when those sources are incomplete or when the model needs IMF-backed macro variables for a country.
 
-The data is loaded in `IMFReader.from_data()` and stored in `self.data` keyed by:
+## Data sources
+
+`IMFReader.from_data()` expects to find the following files in the IMF data directory:
+
+- `imf_fas_bank_demographics.csv`
+- `IFS.csv`
+
+These are loaded into `self.data` under the keys:
 
 - `bank_demography`
 - `international_financial_statistics`
 
-## Typical uses
+## What the reader returns
 
-`IMFReader` is mainly used to supply:
+### Banking data
 
-- banking sector counts and volumes (commercial banks, depositors, borrowers, deposits, loans)
-- inflation time series from CPI and PPI data
-- quarterly growth rates for national accounts components
-- labour market statistics (labour force, employment, unemployment)
+The bank-demography dataset is used to retrieve:
 
-These are consumed by the higher-level data readers and model calibration pipeline, especially when
-Eurostat or World Bank data is incomplete or unavailable.
+- number of institutions of commercial banks
+- number of commercial bank depositors
+- number of commercial bank borrowers
+- total outstanding deposits
+- total outstanding loans
 
-## Example
+These are exposed through methods such as:
+
+- `number_of_commercial_banks()`
+- `number_of_commercial_depositors()`
+- `number_of_commercial_borrowers()`
+- `total_commercial_deposits()`
+- `total_commercial_loans()`
+
+### Inflation data
+
+`get_inflation(country)` extracts CPI and PPI inflation series from the IMF IFS data, converts them into quarterly timestamps, and returns a DataFrame with:
+
+- `CPI Inflation`
+- `PPI Inflation`
+
+The values are period-over-period growth rates, returned as decimals.
+
+### National accounts growth
+
+`get_na_growth_rates(country)` builds a quarterly DataFrame containing growth rates for macroeconomic components such as:
+
+- GDP
+- household and NPISH consumption
+- government consumption
+- gross fixed capital formation
+- inventories
+- exports and imports of goods and services
+
+The method combines the IMF series into a consistent quarterly growth table and adds `Gross Output` and `Intermediate Consumption` placeholders to match the model’s expected structure.
+
+### Labour market data
+
+`get_labour_stats(country)` extracts quarterly labour-force indicators:
+
+- labour force
+- employment number
+- unemployment number
+- unemployment rate
+
+The unemployment rate is returned as a decimal (for example, 0.05 for 5%), while the other series are scaled by region-level value-added ratios where relevant.
+
+## Example usage
 
 ```python
 from pathlib import Path
 from macro_data.readers.economic_data.imf_reader import IMFReader
 from macro_data.configuration.countries import Country
 
-scale_dict = {Country.FRANCE: 1_000, Country.GERMANY: 1_000}
+scale_dict = {Country.FRANCE: 1000, Country.GERMANY: 1000}
 reader = IMFReader.from_data(
     data_path=Path("path/to/imf/data"),
     scale_dict=scale_dict,
@@ -53,11 +101,11 @@ loans = reader.total_commercial_loans(2020, "FRA")
 
 ## Data conventions
 
-- Monetary banking values are returned in domestic currency units, generally scaled to the model.
-- Growth rates are returned as decimals (for example, 0.02 for 2%).
-- Inflation series are quarterly and are expressed as period-over-period changes.
-- Labour-market unemployment is returned as a decimal rate, not a percentage.
-- For Argentina, inflation data is intentionally skipped and replaced by central-bank data elsewhere in the pipeline.
+- Monetary banking series are returned in domestic currency units and are scaled according to `scale_dict`.
+- Growth rates are returned as decimals.
+- Inflation and labour statistics are quarterly time series with a `DatetimeIndex`.
+- For Argentina, the reader deliberately skips IMF inflation data and relies on central-bank data instead.
+- `prune()` can be used to remove data after a specified date.
 
 ## API reference
 
