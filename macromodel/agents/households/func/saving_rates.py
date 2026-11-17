@@ -43,6 +43,7 @@ class SavingRatesSetter(ABC):
         current_independents: np.ndarray,
         initial_independents: np.ndarray,
         model: Optional[Any],
+        previous_saving_rates: Optional[np.ndarray] = None,
     ) -> np.ndarray:
         """Calculate household saving rates.
 
@@ -52,6 +53,9 @@ class SavingRatesSetter(ABC):
             current_independents (np.ndarray): Current independent variables
             initial_independents (np.ndarray): Initial independent variables
             model (Optional[Any]): Prediction model
+            previous_saving_rates (Optional[np.ndarray]): Saving rate recorded for
+                the previous period, one value per household. Unused by setters
+                that recompute the rate.
 
         Returns:
             np.ndarray: Saving rates by household
@@ -73,6 +77,7 @@ class AverageSavingRatesSetter(SavingRatesSetter):
         current_independents: np.ndarray,
         initial_independents: np.ndarray,
         model: Optional[Any],
+        previous_saving_rates: Optional[np.ndarray] = None,
     ) -> np.ndarray:
         """Return average saving rate for all households.
 
@@ -82,6 +87,7 @@ class AverageSavingRatesSetter(SavingRatesSetter):
             current_independents (np.ndarray): Current independent variables
             initial_independents (np.ndarray): Initial independent variables
             model (Optional[Any]): Prediction model
+            previous_saving_rates (Optional[np.ndarray]): Unused.
 
         Returns:
             np.ndarray: Uniform saving rate array
@@ -97,6 +103,7 @@ class ConstantSavingRatesSetter(SavingRatesSetter):
         current_independents: np.ndarray,
         initial_independents: np.ndarray,
         model: Optional[Any],
+        previous_saving_rates: Optional[np.ndarray] = None,
     ) -> np.ndarray:
         # x = (x - x.min()) / (x.max() - x.min())  # noqa
         initial_independents = initial_independents.astype(float)
@@ -123,6 +130,7 @@ class DefaultSavingRatesSetter(SavingRatesSetter):
         current_independents: np.ndarray,
         initial_independents: np.ndarray,
         model: Optional[Any],
+        previous_saving_rates: Optional[np.ndarray] = None,
     ) -> np.ndarray:
         """Calculate saving rates using default behavior.
 
@@ -137,6 +145,7 @@ class DefaultSavingRatesSetter(SavingRatesSetter):
             current_independents (np.ndarray): Current independent variables
             initial_independents (np.ndarray): Initial independent variables
             model (Optional[Any]): Prediction model
+            previous_saving_rates (Optional[np.ndarray]): Unused.
 
         Returns:
             np.ndarray: Saving rates by household
@@ -146,3 +155,41 @@ class DefaultSavingRatesSetter(SavingRatesSetter):
         pred_sr[pred_sr > 1.0] = 1.0
         pred_sr[pred_sr < 0.0] = 0.0
         return pred_sr
+
+
+class LaggedSavingRatesSetter(SavingRatesSetter):
+    """Keep each household's saving rate from the previous period.
+
+    The vector is the initial ``Saving Rate`` stored on the household time series
+    (for WAS, the survey rate after the IOT rescale). A caller that replaces the
+    current tip before consumption changes this period, and that new value is what
+    the next period retains. Income and debt are not used.
+    """
+
+    def get_saving_rates(
+        self,
+        n_households: int,
+        average_saving_rate: float,
+        current_independents: np.ndarray,
+        initial_independents: np.ndarray,
+        model: Optional[Any],
+        previous_saving_rates: Optional[np.ndarray] = None,
+    ) -> np.ndarray:
+        """Return a copy of the previous period's saving rates, clipped to [0, 1).
+
+        Args:
+            n_households (int): Number of households
+            average_saving_rate (float): Used only when no previous vector is supplied
+            current_independents (np.ndarray): Unused
+            initial_independents (np.ndarray): Unused
+            model (Optional[Any]): Unused
+            previous_saving_rates (Optional[np.ndarray]): Saving rate from the previous period
+
+        Returns:
+            np.ndarray: Saving rates by household
+        """
+        if previous_saving_rates is None:
+            return np.full(n_households, average_saving_rate)
+        rates = np.array(previous_saving_rates, dtype=float, copy=True)
+        np.clip(rates, 0.0, 1.0 - 1e-6, out=rates)
+        return rates

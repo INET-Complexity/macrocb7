@@ -155,9 +155,12 @@ class SavingRatesFunction(BaseModel):
     """
 
     path_name: str = "saving_rates"
-    name: Literal["AverageSavingRatesSetter", "ConstantSavingRatesSetter", "DefaultSavingRatesSetter"] = (
-        "AverageSavingRatesSetter"
-    )
+    name: Literal[
+        "AverageSavingRatesSetter",
+        "ConstantSavingRatesSetter",
+        "DefaultSavingRatesSetter",
+        "LaggedSavingRatesSetter",
+    ] = "LaggedSavingRatesSetter"
     parameters: dict[str, Any] = {
         "independents": ["Income", "Debt"],
     }

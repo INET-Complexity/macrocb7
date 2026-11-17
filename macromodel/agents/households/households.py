@@ -594,12 +594,14 @@ class Households(Agent):
         else:
             current_independents = np.array([])
             initial_independents = np.array([])
+        previous_saving_rates = self.ts.current("saving_rate") if "saving_rate" in self.ts.dicts else None
         return self.functions["saving_rates"].get_saving_rates(
             n_households=self.ts.current("n_households"),
             average_saving_rate=self.states["average_saving_rate"],
             current_independents=current_independents,
             initial_independents=initial_independents,
             model=self.states["saving_rates_model"],
+            previous_saving_rates=previous_saving_rates,
         )
 
     def compute_target_consumption(
@@ -643,6 +645,10 @@ class Households(Agent):
             np.ndarray: Target consumption by household
         """
         saving_rates = self.get_saving_rates_by_household()
+        # Record after the read. The tip at decision time is still last period's rate;
+        # appending here is what the next period retains. The init histogram must not append.
+        if "saving_rate" in self.ts.dicts:
+            self.ts.saving_rate.append(np.array(saving_rates, copy=True))
         self.ts.saving_rates_histogram.append(get_histogram(saving_rates, None))
 
         # Target consumption
