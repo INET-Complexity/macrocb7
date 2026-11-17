@@ -416,7 +416,7 @@ class SyntheticWASPopulation(SyntheticPopulation):
             "Value of main residence": "Value of the Main Residence",
             "Total value of other houses": "Value of other Properties",
             "Annual Household Income - Gross rental income": "Rental Income from Real Estate",
-            "Total gross regular household annual income": "Income",
+            "Total net regular household annual income (before housing costs)": "Income",
             "Total net regular household annual income (after housing costs)": "Income after housing",
             "Savings in the past two years": "Two-Year Savings",
         }
@@ -435,6 +435,12 @@ class SyntheticWASPopulation(SyntheticPopulation):
         for was_col, expected_col in household_column_mapping.items():
             if was_col in households_df.columns and expected_col not in households_df.columns:
                 households_df[expected_col] = households_df[was_col]
+
+        # Older extracts may lack net income before housing costs. Keep the gross
+        # total only so later steps still have an income column to fall back on.
+        gross_income_col = "Total gross regular household annual income"
+        if "Income" not in households_df.columns and gross_income_col in households_df.columns:
+            households_df["Income"] = households_df[gross_income_col]
 
         # Initialize required household columns with defaults if missing
         required_household_columns = {
@@ -491,6 +497,7 @@ class SyntheticWASPopulation(SyntheticPopulation):
             "Outstanding Balance of HMR Mortgages",
             "Outstanding Balance of Mortgages on other Properties",
             "Income",
+            "Total net regular household annual income (before housing costs)",
             "Income after housing",
             "Two-Year Savings",
         ]
@@ -1022,18 +1029,29 @@ class SyntheticWASPopulation(SyntheticPopulation):
         self.household_data["Income from Financial Assets"] = self.coefficient_fa_income * wofa
 
     def set_household_income(self) -> None:
-        """Set total household income from WAS data.
+        """Set total household income from WAS net income before housing costs.
 
-        Match HFCS behaviour: total ``Income`` is the sum of components built in
-        ``set_household_employee_income``, ``set_household_social_transfers``, etc.
+        ``Total net regular household annual income (before housing costs)`` is
+        survey annual GBP after income tax and National Insurance, before rent
+        and mortgage interest. Model ``Income`` is a quarterly flow for ``scale``
+        households, so the survey figure is multiplied by ``scale / yearly_factor``.
 
-        Do **not** keep ``Total gross regular household annual income`` as ``Income``
-        when that column exists: it is survey annual GBP and is not on the same
-        construction / scale as individual ``Income`` after ``fill_individual_employee_income``
-        (``* scale / 4``). Keeping it also leaves ``Income`` at 0 when the gross column
-        was missing and was defaulted to 0.0 in ``from_readers``, while individuals
-        still have positive processed incomes.
+        Employee earnings, benefits, rent and asset income stay on their own
+        columns. Those remain the gross pieces used for wages and tax. When the
+        net column is missing, ``Income`` falls back to their sum.
         """
+        net_col = "Total net regular household annual income (before housing costs)"
+        if net_col in self.household_data.columns:
+            net_income = pd.to_numeric(self.household_data[net_col], errors="coerce")
+            if net_income.notna().any():
+                self.household_data["Income"] = net_income.fillna(0).clip(lower=0) * (
+                    self.scale / self.yearly_factor
+                )
+                return
+        logging.warning(
+            "WAS household income: net income before housing costs is unavailable; "
+            "using the sum of employee, transfer, rental and financial income."
+        )
         self.household_data["Income"] = (
             self.household_data["Employee Income"].fillna(0)
             + self.household_data["Regular Social Transfers"].fillna(0)
@@ -1072,7 +1090,7 @@ class SyntheticWASPopulation(SyntheticPopulation):
         ``Two-Year Savings`` is one survey household's two-year GBP flow. ``Income`` is a
         quarterly flow for ``scale`` real households, so annual model saving is
         ``(Two-Year Savings / 2) * scale`` and annual model income is ``Income * yearly_factor``.
-        Negative bands (dissaving) are clipped to 0.
+        Dissaving stays negative, and a rate may exceed 1.
         """
         if "Two-Year Savings" not in self.household_data.columns:
             # Direct saving-rate fallback (5%) when the source amount column is absent.
@@ -1090,8 +1108,7 @@ class SyntheticWASPopulation(SyntheticPopulation):
         self.household_data["Saving"] = annual_saving
 
         annual_income = (self.household_data["Income"].fillna(0) * self.yearly_factor).replace(0, np.nan)
-        saving_rate = (annual_saving / annual_income).fillna(0)
-        self.household_data["Saving Rate"] = saving_rate.clip(lower=0, upper=1 - 1e-6)
+        self.household_data["Saving Rate"] = (annual_saving / annual_income).fillna(0)
 
     def set_household_investment_rates(
         self,
@@ -1180,7 +1197,7 @@ class SyntheticWASPopulation(SyntheticPopulation):
         Args:
             iot_hh_consumption (np.ndarray | pd.Series): The household consumption to be normalized.
             vat (float): The value-added tax rate.
-            positive_saving_rates_only (bool, optional): Flag indicating whether to enforce positive saving rates only. Defaults to True.
+            positive_saving_rates_only (bool, optional): When True, scale the rates again so the total still matches after the first adjustment. Rates may stay negative. Defaults to True.
             independents (Optional[list[str]], optional): List of independent variables. Defaults to None.
         """
         if independents is None:
@@ -1188,7 +1205,6 @@ class SyntheticWASPopulation(SyntheticPopulation):
         cons_weights = self.consumption_weights
         income = self.household_data["Income"].values
         sr = self.household_data["Saving Rate"].values
-        sr_before = np.array(sr, copy=True)
         current_hh_consumption = default_desired_consumption(
             income_=income,
             consumption_weights_=cons_weights,
@@ -1206,17 +1222,8 @@ class SyntheticWASPopulation(SyntheticPopulation):
         else:
             factor = iot_hh_consumption.sum() / current_total
         self.household_data["Saving Rate"] = 1 - (1 - self.household_data["Saving Rate"]) * factor
-        # Guard: if step1 drives all households non-positive, keep pre-step1 saving rates.
-        sr_after_step1 = self.household_data["Saving Rate"].values
-        if len(sr_after_step1) > 0 and np.all(sr_after_step1 <= 0):
-            logging.warning(
-                "WAS consumption normalization (guard): step1 produced non-positive Saving Rate for all households; "
-                "reverting to pre-step1 Saving Rate values."
-            )
-            self.household_data["Saving Rate"] = sr_before
         if positive_saving_rates_only:
             sr = self.household_data["Saving Rate"].values
-            sr[sr < 0] = 0.0
             current_hh_consumption = default_desired_consumption(
                 income_=income,
                 consumption_weights_=cons_weights,
@@ -1243,7 +1250,7 @@ class SyntheticWASPopulation(SyntheticPopulation):
                 )
                 sr_after = sr
             else:
-                sr_after = np.clip(factor * sr, 0.0, 1 - 1e-6)
+                sr_after = factor * sr
             self.household_data["Saving Rate"] = sr_after
 
         safe_income = self.household_data["Income"].fillna(0)

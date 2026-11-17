@@ -138,6 +138,52 @@ def _unavailable_warnings(caplog: pytest.LogCaptureFixture, needle: str) -> list
     return [r.getMessage() for r in caplog.records if r.levelno == logging.WARNING and needle in r.getMessage()]
 
 
+def test_household_income_uses_scaled_net_income_before_housing_costs():
+    """Net income before housing costs replaces the gross component sum.
+
+    Survey net income is annual GBP. Model income is quarterly and stands for
+    ``scale`` households.
+    """
+    scale = 1000
+    households = pd.DataFrame(
+        {
+            "HID": [1, 2, 3],
+            "Total net regular household annual income (before housing costs)": [40_000.0, np.nan, -500.0],
+            "Employee Income": [1.0, 1.0, 1.0],
+            "Regular Social Transfers": [1.0, 1.0, 1.0],
+            "Rental Income from Real Estate": [1.0, 1.0, 1.0],
+            "Income from Financial Assets": [1.0, 1.0, 1.0],
+        }
+    )
+    population = _make_minimal_population(households, scale=scale)
+
+    population.set_household_income()
+
+    assert population.household_data["Income"].tolist() == pytest.approx([40_000.0 * scale / 4, 0.0, 0.0])
+
+
+def test_household_income_falls_back_to_components_without_net_income(
+    caplog: pytest.LogCaptureFixture,
+):
+    """No net-income column → Income is the sum of the processed components."""
+    households = pd.DataFrame(
+        {
+            "HID": [1],
+            "Employee Income": [10.0],
+            "Regular Social Transfers": [3.0],
+            "Rental Income from Real Estate": [2.0],
+            "Income from Financial Assets": [1.0],
+        }
+    )
+    population = _make_minimal_population(households)
+    caplog.set_level(logging.WARNING)
+
+    population.set_household_income()
+
+    assert population.household_data["Income"].iloc[0] == pytest.approx(16.0)
+    assert _unavailable_warnings(caplog, "net income before housing costs")
+
+
 def test_saving_rates_fallback_to_5pct_when_two_year_savings_missing(
     caplog: pytest.LogCaptureFixture,
 ):
@@ -163,7 +209,7 @@ def test_saving_rates_fallback_to_5pct_when_two_year_savings_missing(
 def test_saving_rates_computed_when_two_year_savings_present(
     caplog: pytest.LogCaptureFixture,
 ):
-    """Rate = (savings/2)·scale / (income·yearly_factor), clipped to [0, 1).
+    """Rate = (savings/2)·scale / (income·yearly_factor). Negative saving stays negative.
 
     The minimal population has ``scale=1`` and ``yearly_factor=4``, so each rate is the
     unscaled annual-saving / quarterly-income ratio divided by 4.
@@ -208,7 +254,6 @@ def test_saving_rates_invariant_to_scale_when_income_is_scaled(
 
     sr = population.household_data["Saving Rate"].values
     expected = (two_year / 2) / survey_annual_income
-    expected[-1] = 1 - 1e-6  # 200_000 / 100_000 exceeds 1
     assert sr == pytest.approx(expected)
     assert not _unavailable_warnings(caplog, "Two-Year Savings")
 
