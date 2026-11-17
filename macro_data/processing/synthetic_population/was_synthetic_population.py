@@ -1044,9 +1044,7 @@ class SyntheticWASPopulation(SyntheticPopulation):
         if net_col in self.household_data.columns:
             net_income = pd.to_numeric(self.household_data[net_col], errors="coerce")
             if net_income.notna().any():
-                self.household_data["Income"] = net_income.fillna(0).clip(lower=0) * (
-                    self.scale / self.yearly_factor
-                )
+                self.household_data["Income"] = net_income.fillna(0).clip(lower=0) * (self.scale / self.yearly_factor)
                 return
         logging.warning(
             "WAS household income: net income before housing costs is unavailable; "
