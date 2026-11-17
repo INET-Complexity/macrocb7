@@ -108,10 +108,7 @@ class ConstantSavingRatesSetter(SavingRatesSetter):
         # x = (x - x.min()) / (x.max() - x.min())  # noqa
         initial_independents = initial_independents.astype(float)
         initial_independents /= initial_independents.sum(axis=0)
-        pred_sr = model.predict(initial_independents)
-        pred_sr[pred_sr > 1.0] = 1.0
-        pred_sr[pred_sr < 0.0] = 0.0
-        return pred_sr
+        return model.predict(initial_independents)
 
 
 class DefaultSavingRatesSetter(SavingRatesSetter):
@@ -120,7 +117,6 @@ class DefaultSavingRatesSetter(SavingRatesSetter):
     Implements saving rate determination through:
     - Model-based predictions
     - Variable normalization
-    - Rate bounds enforcement
     """
 
     def get_saving_rates(
@@ -137,7 +133,6 @@ class DefaultSavingRatesSetter(SavingRatesSetter):
         Determines rates through:
         - Variable normalization
         - Model prediction
-        - Rate bounding
 
         Args:
             n_households (int): Number of households
@@ -151,10 +146,7 @@ class DefaultSavingRatesSetter(SavingRatesSetter):
             np.ndarray: Saving rates by household
         """
         current_independents /= current_independents.sum(axis=0)
-        pred_sr = model.predict(current_independents)
-        pred_sr[pred_sr > 1.0] = 1.0
-        pred_sr[pred_sr < 0.0] = 0.0
-        return pred_sr
+        return model.predict(current_independents)
 
 
 class LaggedSavingRatesSetter(SavingRatesSetter):
@@ -175,7 +167,7 @@ class LaggedSavingRatesSetter(SavingRatesSetter):
         model: Optional[Any],
         previous_saving_rates: Optional[np.ndarray] = None,
     ) -> np.ndarray:
-        """Return a copy of the previous period's saving rates, clipped to [0, 1).
+        """Return a copy of the previous period's saving rates.
 
         Args:
             n_households (int): Number of households
@@ -190,6 +182,4 @@ class LaggedSavingRatesSetter(SavingRatesSetter):
         """
         if previous_saving_rates is None:
             return np.full(n_households, average_saving_rate)
-        rates = np.array(previous_saving_rates, dtype=float, copy=True)
-        np.clip(rates, 0.0, 1.0 - 1e-6, out=rates)
-        return rates
+        return np.array(previous_saving_rates, dtype=float, copy=True)
