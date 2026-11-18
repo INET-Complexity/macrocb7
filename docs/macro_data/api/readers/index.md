@@ -30,6 +30,7 @@ The following specialized readers are used internally by DefaultReaders:
 - IMFReader: IMF economic data
 - WorldBankReader: Global economic indicators
 - OECDEconData: OECD economic data
+- ONSReader: UK firm-size distributions and structural economic data
 - PolicyRatesReader: Central bank policy rates
 
 
@@ -46,6 +47,10 @@ The following specialized readers are used internally by DefaultReaders:
 ### Supply Chain Data
 
 - [GoodsCriticalityReader](goods_criticality.md): Industry-by-industry input criticality (IHS Markit)
+
+### United Kingdom Data
+
+- [ONSReader](ons_reader.md): Firm-size distributions and UK structural economic data
 
 ## Usage Example
 

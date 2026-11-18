@@ -43,6 +43,16 @@ Manages World Bank data for global economic indicators:
 
 [View WorldBankReader documentation →](world_bank.md)
 
+#### ONSReader
+
+Processes UK Office for National Statistics data:
+
+- Firm-size distributions and Zeta parameters
+- SIC07-to-sector mappings
+- Supply-use and capital-stock structural data
+
+[View ONSReader documentation →](ons_reader.md)
+
 #### OECDEconData
 
 Handles OECD economic data:
