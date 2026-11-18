@@ -177,7 +177,8 @@ class ONSReader:
         supply_year = select_latest_year(pd.Series(available_supply_years), requested_year, "ONS supply-use")
         supply_df = pd.read_excel(supply_excel, sheet_name=f"Table 2 - Int Con {supply_year}", header=None)
 
-        code_row_candidates = supply_df.index[(supply_df.iloc[:, 2] == "A01") & (supply_df.iloc[:, 9] == "C101")]
+        C101_pos = 8 if 2024 in available_supply_years else 9
+        code_row_candidates = supply_df.index[(supply_df.iloc[:, 2] == "A01") & (supply_df.iloc[:, C101_pos] == "C101")]
         if code_row_candidates.empty:
             raise RuntimeError(f"Could not locate code header row in ONS supply-use table for {supply_year}.")
         code_row = supply_df.loc[code_row_candidates[0]]
