@@ -172,6 +172,7 @@ sector_l_iot.csv
 
 tec00132_linear.csv
 [Investment by institutional sectors] (https://ec.europa.eu/eurostat/databrowser/view/tec00132/default/table)
+**Also used for UK post-brexit.**
 
 ::: macro_data.readers.economic_data.eurostat_reader
     options:
