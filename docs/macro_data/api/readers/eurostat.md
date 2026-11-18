@@ -169,6 +169,7 @@ perc_growth_services.csv #ToDo
 
 sector_l_iot.csv
 [Symmetric input-output table at basic prices (product by product)](https://ec.europa.eu/eurostat/databrowser/view/naio_10_cp1700/default/table?lang=en)
+**Also used for UK pos-brexit.** 
 
 tec00132_linear.csv
 [Investment by institutional sectors] (https://ec.europa.eu/eurostat/databrowser/view/tec00132/default/table)
