@@ -174,7 +174,6 @@ class DefaultSyntheticFirms(SyntheticFirms):
                         year,
                     )
 
-
                 keys = set(firm_size_zetas.keys())
                 if len(keys) != len(industries):
                     avg_zeta = np.mean([firm_size_zetas[key] for key in keys])
