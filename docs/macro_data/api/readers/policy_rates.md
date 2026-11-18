@@ -9,7 +9,7 @@ API: https://data.bis.org/static/bulk/WS_CBPOL_csv_col.zip
 Especial cases:
 - `policy_rate_sgp.csv` - if country code is SGP (Singapore). MAS SORA daily series.
 
-    API: "https://eservices.mas.gov.sg/Statistics/dir/DomesticInterestRates.aspx"
+    API: https://liddat.com/sora/singapore-sora-rates.csv
 
 
 - `policy_rate_cri.csv` - if country code is CRI (Costa Rica).  BCCR - Daily Monetary Policy Rate. Tasa de política monetaria. BCCR table code: 3541 (TPM)
