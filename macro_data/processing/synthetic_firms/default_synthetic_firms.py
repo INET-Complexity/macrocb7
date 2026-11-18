@@ -165,12 +165,15 @@ class DefaultSyntheticFirms(SyntheticFirms):
 
         match firm_configuration.constructor:
             case "Default":
-                firm_size_zetas = readers.oecd_econ.read_firm_size_zetas(
-                    country_name,
-                    year,
-                )
-                if firm_size_zetas is None:
+
+                if country_name == "GBR":
                     firm_size_zetas = readers.ons.get_firm_size_zetas()
+                else:
+                    firm_size_zetas = readers.oecd_econ.read_firm_size_zetas(
+                        country_name,
+                        year,
+                    )
+
 
                 keys = set(firm_size_zetas.keys())
                 if len(keys) != len(industries):

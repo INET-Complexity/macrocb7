@@ -43,6 +43,16 @@ Manages World Bank data for global economic indicators:
 
 [View WorldBankReader documentation →](world_bank.md)
 
+#### ONSReader
+
+Processes UK Office for National Statistics data:
+
+- Firm-size distributions and Zeta parameters
+- SIC07-to-sector mappings
+- Supply-use and capital-stock structural data
+
+[View ONSReader documentation →](ons_reader.md)
+
 #### OECDEconData
 
 Handles OECD economic data:
@@ -132,6 +142,14 @@ Manages environmental data:
 - Climate data
 
 [View EmissionsReader documentation →](emissions.md)
+
+### Supply Chain Data Readers
+
+#### GoodsCriticalityReader
+
+Loads the IHS Markit goods criticality matrix and aggregates it to NACE section level. The matrix records whether each supplying industry is a critical, important, or optional input for each demanding industry, and is passed through to firm production as a bottleneck map (not as IO quantities).
+
+[View GoodsCriticalityReader documentation →](goods_criticality.md)
 
 ## Usage Example
 
