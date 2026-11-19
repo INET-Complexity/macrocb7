@@ -194,6 +194,7 @@ def cb_names(date) -> str:
         return "CB8"
     return "After CB8"
 
+
 INDUSTRIES = {
     # OECD 42-sector codes, plus the ONS 104-sector codes. Shared codes keep one name.
     "A01": "Agriculture",
@@ -507,6 +508,7 @@ def _bar_label(var_name: str, value: float, relative: bool, unit: str | None = N
 def _signed_money(value: float, suffix: str) -> str:
     sign = "-" if value < 0 else ""
     return f"{sign}£{abs(value):.1f}{suffix}"
+
 
 READABLE_SCENARIOS = {
     "Baseline": "Baseline",
@@ -1045,9 +1047,7 @@ def plot_industry_line(
     ax.set(
         xlim=SERIES_XLIM,
         ylabel=level_gap_unit(var_name) if level_gap else axis_unit(var_name, relative),
-        title=_comparison_title(
-            f"{display_name(var_name)}, {industry_label}", scenario_name, relative, level_gap
-        ),
+        title=_comparison_title(f"{display_name(var_name)}, {industry_label}", scenario_name, relative, level_gap),
     )
     _format_time_axis(ax)
     _finish(fig, ax, results_path, f"{industry_code}_{var_name}")
@@ -1117,7 +1117,9 @@ def plot_price_lines(
     _finish(fig, ax, results_path, "energy_prices")
 
 
-def _level_series(frame: pd.DataFrame, column: tuple[str, str], scenario_label: str, var_name: str) -> pd.DataFrame | None:
+def _level_series(
+    frame: pd.DataFrame, column: tuple[str, str], scenario_label: str, var_name: str
+) -> pd.DataFrame | None:
     """One absolute series, clipped and scaled, tagged with its scenario label."""
     if column not in frame.columns:
         return None
@@ -1141,10 +1143,14 @@ def plot_overlay_line(
 ):
     """Absolute baseline and one scenario on the same axis, each in its own colour."""
     column = ("Global", var_name) if industry_code is None else (industry_code, var_name)
-    series = [part for part in (
-        _level_series(baseline_data, column, "Baseline", var_name),
-        _level_series(scenario_data, column, scenario_name, var_name),
-    ) if part is not None]
+    series = [
+        part
+        for part in (
+            _level_series(baseline_data, column, "Baseline", var_name),
+            _level_series(scenario_data, column, scenario_name, var_name),
+        )
+        if part is not None
+    ]
     if len(series) < 2:
         return
     combined = pd.concat(series, ignore_index=True)
@@ -1342,7 +1348,9 @@ def plot_cb7_industry_bar(
     ax.set(
         xlabel="Industry",
         ylabel=unit,
-        title=_comparison_title(display_name(var_name), f"CB7 average, {ind_str}, {scenario_name}", relative, level_gap),
+        title=_comparison_title(
+            display_name(var_name), f"CB7 average, {ind_str}, {scenario_name}", relative, level_gap
+        ),
     )
     ax.tick_params(axis="x", rotation=45)
     plt.setp(ax.get_xticklabels(), ha="right")
@@ -1386,9 +1394,7 @@ def industry_bar_plot_tasks(
     industry_vars = list(
         dict.fromkeys(var_name for var_level, var_name in df.columns if var_level != "Global" and var_name != "prices")
     )
-    return [
-        (kind, path, frame_key, readable, var_name, relative, confidence_intervals) for var_name in industry_vars
-    ]
+    return [(kind, path, frame_key, readable, var_name, relative, confidence_intervals) for var_name in industry_vars]
 
 
 def all_line_plots(

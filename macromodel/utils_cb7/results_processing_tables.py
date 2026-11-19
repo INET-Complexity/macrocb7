@@ -29,10 +29,7 @@ def _summary_table(scenarios_data: dict[str, pd.DataFrame], var_name: str) -> pd
     """Return one summary table in the same order as the comparison chart."""
     scenario_order = list(scenarios_data)
     combined = pd.concat(
-        [
-            data.loc[:, [("Global", var_name)]]
-            for data in scenarios_data.values()
-        ],
+        [data.loc[:, [("Global", var_name)]] for data in scenarios_data.values()],
         keys=[readable_scenario_name(scenario) for scenario in scenario_order],
         names=["Scenario", "Seed", "Carbon Budget Period"],
     )
@@ -81,10 +78,7 @@ def generate_summary_tables(results_folder: str | Path, output_folder: str | Pat
         raise ValueError(f"No experiment data found in {data_folder}")
 
     relative_scenarios = relative_runs_by_scenario(scenario_data)
-    relative_scenarios_by_period = {
-        scenario: agg_by_cb_periods(data)
-        for scenario, data in relative_scenarios.items()
-    }
+    relative_scenarios_by_period = {scenario: agg_by_cb_periods(data) for scenario, data in relative_scenarios.items()}
     if not relative_scenarios_by_period:
         raise ValueError(f"No relative scenario data found in {data_folder}")
 
@@ -94,9 +88,7 @@ def generate_summary_tables(results_folder: str | Path, output_folder: str | Pat
         if var_level == "Global"
     ]
     output_root = (
-        Path(output_folder)
-        if output_folder is not None
-        else plot_root / "tables" / "scenario_comparison_bars"
+        Path(output_folder) if output_folder is not None else plot_root / "tables" / "scenario_comparison_bars"
     )
 
     tables_written = 0

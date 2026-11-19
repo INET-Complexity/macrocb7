@@ -418,7 +418,9 @@ def plot_debt_by_decile(population) -> plt.Figure:
     return plot_decile_bars({"": debt_by_decile(population.household_data)}, "Income decile", "Mean debt (LCU)")
 
 
-def _plot_rate_histogram(households: pd.DataFrame, rates: pd.Series, xlabel: str, window: tuple[float, float]) -> plt.Figure:
+def _plot_rate_histogram(
+    households: pd.DataFrame, rates: pd.Series, xlabel: str, window: tuple[float, float]
+) -> plt.Figure:
     """Histogram of ``rates`` for the bottom and top half of households by income.
 
     Households with no income are left out. Bars cover ``window``; the title counts
@@ -427,9 +429,7 @@ def _plot_rate_histogram(households: pd.DataFrame, rates: pd.Series, xlabel: str
     earners = households.loc[households["Income"] > 0, ["Income"]].copy()
     earners["Rate"] = rates.reindex(earners.index)
     earners = earners.replace([np.inf, -np.inf], np.nan).dropna()
-    earners["Earners"] = np.where(
-        earners["Income"].rank(method="first") <= len(earners) / 2, "Bottom 50%", "Top 50%"
-    )
+    earners["Earners"] = np.where(earners["Income"].rank(method="first") <= len(earners) / 2, "Bottom 50%", "Top 50%")
     low, high = window
     outside = earners.loc[(earners["Rate"] < low) | (earners["Rate"] > high), "Earners"].value_counts()
     bottom_outside = int(outside.get("Bottom 50%", 0))
