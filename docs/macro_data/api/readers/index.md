@@ -31,6 +31,7 @@ The following specialized readers are used internally by DefaultReaders:
 - WorldBankReader: Global economic indicators
 - OECDEconData: OECD economic data
 - ONSReader: UK firm-size distributions and structural economic data
+- ECBReader: ECB firm and household lending rates
 - PolicyRatesReader: Central bank policy rates
 
 
@@ -51,6 +52,10 @@ The following specialized readers are used internally by DefaultReaders:
 ### United Kingdom Data
 
 - [ONSReader](ons_reader.md): Firm-size distributions and UK structural economic data
+
+### Notation 
+Make sure your data has a `notation/wikipedia-iso-country-codes.csv` with the ISO 3166-1 alpha-3 country codes for all countries in your dataset. This is used to map country codes across different data sources.
+
 
 ## Usage Example
 

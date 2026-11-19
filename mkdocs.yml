@@ -46,6 +46,7 @@ nav:
     - OECD: macro_data/api/readers/oecd.md
     - IMF: macro_data/api/readers/imf.md
     - ONS: macro_data/api/readers/ons_reader.md
+    - ECB: macro_data/api/readers/ecb_reader.md
     - Emissions: macro_data/api/readers/emissions.md
     - Goods Criticality: macro_data/api/readers/goods_criticality.md
     - Exchange Rates: macro_data/api/readers/exchange_rates.md
