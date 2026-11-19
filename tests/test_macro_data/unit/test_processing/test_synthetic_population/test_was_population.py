@@ -33,6 +33,10 @@ import pandas as pd
 import pytest
 from sklearn.linear_model import LinearRegression
 
+from macro_data.processing.synthetic_population.pareto_saving_rate import (
+    income_wealth_rank,
+    pareto_saving_rates,
+)
 from macro_data.processing.synthetic_population.was_synthetic_population import (
     RESTRICT_COLS,
     SyntheticWASPopulation,
@@ -221,6 +225,12 @@ def test_consumption_normalisation_fits_pareto_saving_rates(monkeypatch: pytest.
     assert sr.max() <= 1.0
     assert sr[0] <= sr[1] <= sr[2] <= sr[3]
     assert population.household_data["Consumption"].sum() == pytest.approx(50.0)
+    assert population.saving_rate_pareto_alpha >= 1.0
+    rebuilt = pareto_saving_rates(
+        income_wealth_rank(households["Income"].to_numpy(), households["Wealth"].to_numpy()),
+        population.saving_rate_pareto_alpha,
+    )
+    assert sr == pytest.approx(rebuilt)
 
 
 def test_deposits_fallback_when_savings_column_missing(

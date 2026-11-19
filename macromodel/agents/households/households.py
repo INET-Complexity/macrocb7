@@ -27,6 +27,7 @@ import pandas as pd
 from macro_data import SyntheticCountry, SyntheticPopulation
 from macromodel.agents.agent import Agent
 from macromodel.agents.banks.banks import Banks
+from macromodel.agents.households.func.saving_rates import ParetoSavingRatesSetter
 from macromodel.agents.households.household_properties import HouseholdType
 from macromodel.agents.households.households_ts import create_households_timeseries
 from macromodel.agents.households.utils.create_bundle_matrix import create_bundle_matrix
@@ -207,6 +208,7 @@ class Households(Agent):
         # Additional states
         states: dict[str, float | np.ndarray | list[np.ndarray] | Any] = {
             "saving_rates_model": synthetic_population.saving_rates_model,
+            "saving_rate_pareto_alpha": float(getattr(synthetic_population, "saving_rate_pareto_alpha", 1.0)),
             "social_transfers_model": synthetic_population.social_transfers_model,
             "wealth_distribution_model": synthetic_population.wealth_distribution_model,
             "average_saving_rate": synthetic_population.household_data["Saving Rate"].mean(),
@@ -595,13 +597,23 @@ class Households(Agent):
             current_independents = np.array([])
             initial_independents = np.array([])
         previous_saving_rates = self.ts.current("saving_rate") if "saving_rate" in self.ts.dicts else None
-        return self.functions["saving_rates"].get_saving_rates(
+        setter = self.functions["saving_rates"]
+        extra = {}
+        if isinstance(setter, ParetoSavingRatesSetter):
+            income_key = "expected_income" if "expected_income" in self.ts.dicts else "income"
+            extra = {
+                "income": self.ts.current(income_key),
+                "wealth": self.ts.current("wealth"),
+                "pareto_alpha": self.states["saving_rate_pareto_alpha"],
+            }
+        return setter.get_saving_rates(
             n_households=self.ts.current("n_households"),
             average_saving_rate=self.states["average_saving_rate"],
             current_independents=current_independents,
             initial_independents=initial_independents,
             model=self.states["saving_rates_model"],
             previous_saving_rates=previous_saving_rates,
+            **extra,
         )
 
     def compute_target_consumption(

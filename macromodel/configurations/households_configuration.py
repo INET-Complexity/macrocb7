@@ -160,7 +160,8 @@ class SavingRatesFunction(BaseModel):
         "ConstantSavingRatesSetter",
         "DefaultSavingRatesSetter",
         "LaggedSavingRatesSetter",
-    ] = "LaggedSavingRatesSetter"
+        "ParetoSavingRatesSetter",
+    ] = "ParetoSavingRatesSetter"
     parameters: dict[str, Any] = {
         "independents": ["Income", "Debt"],
     }

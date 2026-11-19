@@ -18,6 +18,11 @@ from typing import Any, Optional
 
 import numpy as np
 
+from macro_data.processing.synthetic_population.pareto_saving_rate import (
+    income_wealth_rank,
+    pareto_saving_rates,
+)
+
 
 class SavingRatesSetter(ABC):
     """Abstract base class for household saving rate behavior.
@@ -184,3 +189,49 @@ class LaggedSavingRatesSetter(SavingRatesSetter):
         if previous_saving_rates is None:
             return np.clip(np.full(n_households, average_saving_rate), 0.0, 1.0)
         return np.clip(np.array(previous_saving_rates, dtype=float, copy=True), 0.0, 1.0)
+
+
+class ParetoSavingRatesSetter(SavingRatesSetter):
+    """Reapply the initial Pareto saving-rate model each period.
+
+    Households are ranked on current income and wealth with the same weights
+    used at initialisation. The shape fitted then, ``pareto_alpha``, is held
+    fixed, so the mode stays at zero and every rate stays in [0, 1]. A
+    household's rate changes when its rank changes.
+    """
+
+    def get_saving_rates(
+        self,
+        n_households: int,
+        average_saving_rate: float,
+        current_independents: np.ndarray,
+        initial_independents: np.ndarray,
+        model: Optional[Any],
+        previous_saving_rates: Optional[np.ndarray] = None,
+        income: Optional[np.ndarray] = None,
+        wealth: Optional[np.ndarray] = None,
+        pareto_alpha: float = 1.0,
+    ) -> np.ndarray:
+        """Return Pareto saving rates for the current income and wealth.
+
+        Args:
+            n_households (int): Number of households
+            average_saving_rate (float): Used when income or wealth is missing
+            current_independents (np.ndarray): Unused
+            initial_independents (np.ndarray): Unused
+            model (Optional[Any]): Unused
+            previous_saving_rates (Optional[np.ndarray]): Unused when income and
+                wealth are supplied
+            income (Optional[np.ndarray]): Current household income
+            wealth (Optional[np.ndarray]): Current household wealth
+            pareto_alpha (float): Shape fitted at initialisation. Defaults to 1.
+
+        Returns:
+            np.ndarray: Saving rates by household
+        """
+        if income is None or wealth is None:
+            if previous_saving_rates is None:
+                return np.clip(np.full(n_households, average_saving_rate), 0.0, 1.0)
+            return np.clip(np.array(previous_saving_rates, dtype=float, copy=True), 0.0, 1.0)
+        rank = income_wealth_rank(income, wealth)
+        return pareto_saving_rates(rank, pareto_alpha)

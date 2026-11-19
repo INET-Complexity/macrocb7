@@ -6,6 +6,10 @@ import pandas as pd
 from sklearn.linear_model import LinearRegression
 
 from macro_data.configuration.countries import Country
+from macro_data.processing.synthetic_population.pareto_saving_rate import (
+    income_wealth_rank,
+    pareto_saving_rates,
+)
 from macro_data.processing.synthetic_population.synthetic_population import (
     SyntheticPopulation,
     default_target_investment,
@@ -66,36 +70,6 @@ RESTRICT_COLS = [
     "Number of buy to let properties",
     "Consumption",
 ]
-
-
-def _income_wealth_rank(income: np.ndarray, wealth: np.ndarray) -> np.ndarray:
-    """Rank households by income and wealth, with the poorest at zero.
-
-    Uses the same log relative-income and log relative-wealth terms as the
-    investment rate, with income weighted twice wealth. The lowest score is
-    mapped to 0 and the highest to 1.
-    """
-    income = np.nan_to_num(np.asarray(income, dtype=float), nan=0.0)
-    wealth = np.nan_to_num(np.asarray(wealth, dtype=float), nan=0.0)
-    income_ratio = income / (income.mean() + 1e-6)
-    wealth_ratio = wealth / (wealth.mean() + 1e-6)
-    score = np.log(np.maximum(income_ratio, 0.0) + 1.0) + 0.5 * np.log(np.maximum(wealth_ratio, 0.0) + 1.0)
-    rank = pd.Series(score).rank(method="min").to_numpy()
-    span = float(rank.max() - rank.min())
-    if span <= 0.0:
-        return np.zeros(len(rank), dtype=float)
-    return (rank - rank.min()) / span
-
-
-def _pareto_saving_rates(rank: np.ndarray, alpha: float) -> np.ndarray:
-    """Pareto saving rates on [0, 1] with mode at zero.
-
-    For ``alpha >= 1`` the density ``alpha * (1 - s) ** (alpha - 1)`` is
-    decreasing, so the mode is at zero. The poorest rank is exactly zero and
-    the richest rank is exactly one.
-    """
-    alpha = max(float(alpha), 1.0)
-    return np.clip(1.0 - np.power(1.0 - rank, 1.0 / alpha), 0.0, 1.0)
 
 
 class SyntheticWASPopulation(SyntheticPopulation):
@@ -1107,8 +1081,9 @@ class SyntheticWASPopulation(SyntheticPopulation):
             wealth = self.household_data["Wealth"].fillna(0).to_numpy()
         else:
             wealth = np.zeros(len(self.household_data))
-        rank = _income_wealth_rank(income, wealth)
-        saving_rate = _pareto_saving_rates(rank, alpha=1.0)
+        rank = income_wealth_rank(income, wealth)
+        saving_rate = pareto_saving_rates(rank, alpha=1.0)
+        self.saving_rate_pareto_alpha = 1.0
         self.household_data["Saving Rate"] = saving_rate
         self.household_data["Saving"] = saving_rate * income
 
@@ -1224,11 +1199,12 @@ class SyntheticWASPopulation(SyntheticPopulation):
                 "skipping rescale (n=%d).",
                 len(income),
             )
+            self.saving_rate_pareto_alpha = 1.0
         else:
-            rank = _income_wealth_rank(income, wealth)
+            rank = income_wealth_rank(income, wealth)
 
             def consumption_at(alpha: float) -> float:
-                rate = _pareto_saving_rates(rank, alpha)
+                rate = pareto_saving_rates(rank, alpha)
                 return float(((1.0 - rate) * income).sum() / (1.0 + vat))
 
             floor = consumption_at(1.0)
@@ -1272,7 +1248,8 @@ class SyntheticWASPopulation(SyntheticPopulation):
                         else:
                             high = mid
                     alpha = high
-            fitted = _pareto_saving_rates(rank, alpha)
+            self.saving_rate_pareto_alpha = float(alpha)
+            fitted = pareto_saving_rates(rank, alpha)
             self.household_data["Saving Rate"] = fitted
             self.household_data["Saving"] = fitted * income
 
