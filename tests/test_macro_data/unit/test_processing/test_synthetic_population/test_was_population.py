@@ -138,124 +138,89 @@ def _unavailable_warnings(caplog: pytest.LogCaptureFixture, needle: str) -> list
     return [r.getMessage() for r in caplog.records if r.levelno == logging.WARNING and needle in r.getMessage()]
 
 
-def test_household_income_uses_scaled_net_income_before_housing_costs():
-    """Net income before housing costs replaces the gross component sum.
+def test_household_income_is_sum_of_gross_components():
+    """Income is employee income plus transfers, rent and financial income.
 
-    Survey net income is annual GBP. Model income is quarterly and stands for
-    ``scale`` households.
-    """
-    scale = 1000
-    households = pd.DataFrame(
-        {
-            "HID": [1, 2, 3],
-            "Total net regular household annual income (before housing costs)": [40_000.0, np.nan, -500.0],
-            "Employee Income": [1.0, 1.0, 1.0],
-            "Regular Social Transfers": [1.0, 1.0, 1.0],
-            "Rental Income from Real Estate": [1.0, 1.0, 1.0],
-            "Income from Financial Assets": [1.0, 1.0, 1.0],
-        }
-    )
-    population = _make_minimal_population(households, scale=scale)
-
-    population.set_household_income()
-
-    assert population.household_data["Income"].tolist() == pytest.approx([40_000.0 * scale / 4, 0.0, 0.0])
-
-
-def test_household_income_falls_back_to_components_without_net_income(
-    caplog: pytest.LogCaptureFixture,
-):
-    """No net-income column → Income is the sum of the processed components."""
-    households = pd.DataFrame(
-        {
-            "HID": [1],
-            "Employee Income": [10.0],
-            "Regular Social Transfers": [3.0],
-            "Rental Income from Real Estate": [2.0],
-            "Income from Financial Assets": [1.0],
-        }
-    )
-    population = _make_minimal_population(households)
-    caplog.set_level(logging.WARNING)
-
-    population.set_household_income()
-
-    assert population.household_data["Income"].iloc[0] == pytest.approx(16.0)
-    assert _unavailable_warnings(caplog, "net income before housing costs")
-
-
-def test_saving_rates_fallback_to_5pct_when_two_year_savings_missing(
-    caplog: pytest.LogCaptureFixture,
-):
-    """No ``Two-Year Savings`` column → flat 5% Saving Rate, single WARNING logged."""
-    households = pd.DataFrame(
-        {
-            "HID": [1, 2, 3],
-            "Income": [20_000.0, 40_000.0, 60_000.0],
-        }
-    )
-    population = _make_minimal_population(households)
-    caplog.set_level(logging.WARNING)
-
-    population.set_household_saving_rates()
-
-    assert (population.household_data["Saving Rate"] == 0.05).all()
-    assert "Two-Year Savings" in population.household_data.columns
-    assert population.household_data["Saving"].tolist() == [1_000.0, 2_000.0, 3_000.0]
-    warn_msgs = _unavailable_warnings(caplog, "Two-Year Savings")
-    assert len(warn_msgs) == 1, f"Expected a single fallback WARNING; got: {warn_msgs}"
-
-
-def test_saving_rates_computed_when_two_year_savings_present(
-    caplog: pytest.LogCaptureFixture,
-):
-    """Rate = (savings/2)·scale / (income·yearly_factor), then clipped to [-1, 1 - investment rate].
-
-    The minimal population has ``scale=1`` and ``yearly_factor=4``, so each rate is the
-    unscaled annual-saving / quarterly-income ratio divided by 4.
+    A survey net-income column, when present, is not used.
     """
     households = pd.DataFrame(
         {
-            "HID": [1, 2, 3],
-            "Income": [20_000.0, 50_000.0, 100_000.0],
-            "Two-Year Savings": [2_000.0, 10_000.0, 400_000.0],
+            "HID": [1, 2],
+            "Total net regular household annual income (before housing costs)": [40_000.0, 80_000.0],
+            "Employee Income": [10.0, 20.0],
+            "Regular Social Transfers": [3.0, 4.0],
+            "Rental Income from Real Estate": [2.0, 1.0],
+            "Income from Financial Assets": [1.0, 5.0],
         }
     )
-    population = _make_minimal_population(households)
-    caplog.set_level(logging.WARNING)
+    population = _make_minimal_population(households, scale=1000)
 
-    population.set_household_saving_rates()
+    population.set_household_income()
 
-    sr = population.household_data["Saving Rate"].values
-    assert sr[0] == pytest.approx(0.05 / 4)
-    assert sr[1] == pytest.approx(0.1 / 4)
-    assert sr[2] == pytest.approx(0.5)  # (400_000/2) / (100_000*4)
-    assert not _unavailable_warnings(caplog, "Two-Year Savings")
+    assert population.household_data["Income"].tolist() == pytest.approx([16.0, 30.0])
 
 
-def test_saving_rates_invariant_to_scale_when_income_is_scaled(
-    caplog: pytest.LogCaptureFixture,
-):
-    """Income already on the model scale → rate is annualised survey saving over annual survey income."""
-    scale = 1000
-    survey_annual_income = np.array([20_000.0, 50_000.0, 100_000.0])
-    two_year = np.array([2_000.0, 10_000.0, 400_000.0])
+def test_saving_rate_is_zero_for_the_poorest_and_bounded():
+    """Pareto rate on [0, 1]: poorest household at 0, richest at 1, increasing in resources."""
     households = pd.DataFrame(
         {
             "HID": [1, 2, 3],
-            "Income": survey_annual_income * scale / 4,
-            "Two-Year Savings": two_year,
+            "Income": [10.0, 50.0, 100.0],
+            "Wealth": [0.0, 20.0, 80.0],
         }
     )
-    population = _make_minimal_population(households, scale=scale)
-    caplog.set_level(logging.WARNING)
+    population = _make_minimal_population(households)
 
     population.set_household_saving_rates()
 
-    sr = population.household_data["Saving Rate"].values
-    raw = (two_year / 2) / survey_annual_income
-    assert sr == pytest.approx(np.clip(raw, -1, 1))
-    assert not _unavailable_warnings(caplog, "Two-Year Savings")
+    sr = population.household_data["Saving Rate"].to_numpy()
+    assert sr[0] == pytest.approx(0.0)
+    assert sr[2] == pytest.approx(1.0)
+    assert sr[0] < sr[1] < sr[2]
+    assert ((sr >= 0.0) & (sr <= 1.0)).all()
+
+
+def test_saving_rates_zero_when_resources_are_equal():
+    """Identical income and wealth is the bottom of the distribution, so every rate is zero."""
+    households = pd.DataFrame(
+        {
+            "HID": [1, 2, 3],
+            "Income": [10.0, 10.0, 10.0],
+            "Wealth": [5.0, 5.0, 5.0],
+        }
+    )
+    population = _make_minimal_population(households)
+
+    population.set_household_saving_rates()
+
+    assert population.household_data["Saving Rate"].tolist() == pytest.approx([0.0, 0.0, 0.0])
+
+
+def test_consumption_normalisation_fits_pareto_saving_rates(monkeypatch: pytest.MonkeyPatch):
+    """The fitted Pareto matches the consumption target, stays in [0, 1], and keeps the poorest at zero."""
+    monkeypatch.setattr(
+        "macro_data.processing.synthetic_population.was_synthetic_population.fit_linear",
+        lambda **_: None,
+    )
+    households = pd.DataFrame(
+        {
+            "HID": [1, 2, 3, 4],
+            "Income": [10.0, 20.0, 40.0, 80.0],
+            "Wealth": [1.0, 5.0, 10.0, 50.0],
+            "Debt": [1.0, 2.0, 3.0, 4.0],
+            "Saving Rate": [0.0, 0.0, 0.0, 0.0],
+        }
+    )
+    population = _make_minimal_population(households)
+
+    population.normalise_household_consumption(iot_hh_consumption=np.array([50.0]), vat=0.0)
+
+    sr = population.household_data["Saving Rate"].to_numpy()
+    assert sr[0] == pytest.approx(0.0)
+    assert sr.min() >= 0.0
+    assert sr.max() <= 1.0
+    assert sr[0] <= sr[1] <= sr[2] <= sr[3]
+    assert population.household_data["Consumption"].sum() == pytest.approx(50.0)
 
 
 def test_deposits_fallback_when_savings_column_missing(
@@ -278,49 +243,46 @@ def test_deposits_fallback_when_savings_column_missing(
     assert len(warn_msgs) == 1, f"Expected a single fallback WARNING; got: {warn_msgs}"
 
 
-def test_saving_rate_clipped_to_investment_bounds():
-    """Saving rate is clipped to [-1, 1 - investment rate] after the raw ratio."""
-    income = np.array([100.0, 100.0, 100.0, 100.0])
-    raw = np.array([-3.0, 0.2, 2.0, 0.0])
-    investment = np.array([0.2, 0.0, 0.4, 2.5])
-    households = pd.DataFrame(
-        {
-            "HID": [1, 2, 3, 4],
-            "Income": income,
-            "Two-Year Savings": raw * income * 4 * 2,
-            "Investment Rate": investment,
-        }
-    )
-    population = _make_minimal_population(households)
+def test_consumption_normalization_guards_against_zero_income(
+    caplog: pytest.LogCaptureFixture,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """All-zero income triggers both the step1 current-total guard and the step2 income-weighted guard.
 
-    population.set_household_saving_rates()
-
-    assert population.household_data["Saving Rate"].tolist() == pytest.approx([-1.0, 0.2, 0.6, -1.5])
-
-
-def test_consumption_is_residual_of_saving_and_investment(monkeypatch: pytest.MonkeyPatch):
-    """Consumption propensity is max(1 - saving rate - investment rate, 0) and may exceed 1."""
+    The downstream ``fit_linear`` regression is not under test here (zero-variance
+    inputs would make sklearn raise ``ValueError`` regardless of our guards), so
+    we stub it with a no-op. The test's purpose is to verify the guard-branch
+    WARNINGs fire on degenerate inputs.
+    """
     monkeypatch.setattr(
         "macro_data.processing.synthetic_population.was_synthetic_population.fit_linear",
         lambda **_: None,
     )
     households = pd.DataFrame(
         {
-            "HID": [1, 2, 3, 4],
-            "Income": [100.0, 100.0, 0.0, 100.0],
-            "Saving Rate": [0.2, 0.7, 0.3, -0.5],
-            "Investment Rate": [0.1, 0.5, 0.0, 0.1],
-            "Debt": [0.0, 0.0, 0.0, 0.0],
+            "HID": [1, 2, 3],
+            "Income": [0.0, 0.0, 0.0],
+            "Saving Rate": [0.1, 0.2, 0.3],
+            "Debt": [0.0, 0.0, 0.0],
         }
     )
     population = _make_minimal_population(households)
+    caplog.set_level(logging.WARNING)
 
-    population.normalise_household_consumption(iot_hh_consumption=np.array([1.0]), vat=0.2)
-
-    assert population.household_data["Saving Rate"].tolist() == [0.2, 0.7, 0.3, -0.5]
-    assert population.household_data["Consumption"].tolist() == pytest.approx(
-        [100 * 0.7 / 1.2, 0.0, 0.0, 100 * 1.4 / 1.2]
+    iot_hh_consumption = np.array([1e6, 1e6, 1e6])
+    population.normalise_household_consumption(
+        iot_hh_consumption=iot_hh_consumption,
+        vat=0.2,
     )
+
+    assert np.isfinite(population.household_data["Saving Rate"].values).all()
+    warn_msgs = [r.getMessage() for r in caplog.records if r.levelno == logging.WARNING]
+    assert any(
+        "current consumption total is non-finite or zero" in m for m in warn_msgs
+    ), f"Expected step1 current-total guard WARNING. Got: {warn_msgs}"
+    assert any(
+        "income-weighted savings sum" in m for m in warn_msgs
+    ), f"Expected step2 income-weighted guard WARNING. Got: {warn_msgs}"
 
 
 def test_wealth_distribution_fallback_when_inputs_nonfinite(
