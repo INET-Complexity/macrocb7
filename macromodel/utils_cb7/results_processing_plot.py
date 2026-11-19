@@ -31,6 +31,11 @@ from macromodel.utils_cb7.custom_shallow_output import REPORTING_VARIABLES
 
 _WORKER_FRAMES: dict | None = None
 
+PLOT_TITLE_SIZE = 16
+PLOT_LABEL_SIZE = 13
+PLOT_TICK_SIZE = 11
+PLOT_ZERO_LINE_WIDTH = 2.0
+
 
 def _default_max_workers() -> int:
     return max(1, min(8, os.cpu_count() or 1))
@@ -136,6 +141,41 @@ def save_plot(fig, results_path: Path, name: str) -> None:
     results_path.mkdir(parents=True, exist_ok=True)
     fig.savefig(results_path / plot_filename(name))
     plt.close(fig)
+
+
+def add_bottom_legend(ax, fig) -> None:
+    """Move plotted-series labels into a shared legend below the axes."""
+    handles, labels = ax.get_legend_handles_labels()
+    if not handles:
+        return
+    ax.legend_.remove() if ax.legend_ is not None else None
+    fig.legend(
+        handles,
+        labels,
+        loc="lower center",
+        bbox_to_anchor=(0.5, 0.0),
+        ncol=min(4, len(labels)),
+        fontsize=PLOT_TICK_SIZE,
+        frameon=False,
+    )
+    fig.subplots_adjust(bottom=0.22)
+
+
+def style_plot_axes(ax, xlabel: str, ylabel: str, title: str) -> None:
+    """Apply shared typography and the zero reference line."""
+    ax.axhline(0.0, color="0.4", linewidth=PLOT_ZERO_LINE_WIDTH, zorder=1)
+    ax.set(
+        xlabel=xlabel,
+        ylabel=ylabel,
+        title=title,
+    )
+    ax.title.set_fontsize(PLOT_TITLE_SIZE)
+    ax.xaxis.label.set_size(PLOT_LABEL_SIZE)
+    ax.yaxis.label.set_size(PLOT_LABEL_SIZE)
+    ax.tick_params(axis="both", labelsize=PLOT_TICK_SIZE)
+    ax.tick_params(axis="x", labelrotation=45)
+    for label in ax.get_xticklabels():
+        label.set_horizontalalignment("right")
 
 
 cb_names = lambda date: (
@@ -325,63 +365,129 @@ CUSTOM_OUTPUT_VARIABLES = frozenset(REPORTING_VARIABLES) | INDUSTRY_OUTPUT_VARIA
 class PlotSpec:
     """Formatting and baseline-comparison rules for one plotted variable."""
 
-    prefix: str = "£"
-    suffix: str = "B"
+    prefix: str = ""
+    suffix: str = ""
     relative_function: Callable = rate_difference
     relative_label: str = "% change from Baseline"
 
 
+_MONETARY_PLOT_SPEC = PlotSpec(prefix="£", suffix="B")
+_RATE_PLOT_SPEC = PlotSpec(
+    prefix="", suffix="%", relative_function=absolute_difference, relative_label="difference from Baseline (pp)"
+)
+_INDEX_PLOT_SPEC = PlotSpec(
+    prefix="",
+    suffix="index (base=1)",
+    relative_function=absolute_difference,
+    relative_label="difference from Baseline (index points)",
+)
+_FRACTION_PLOT_SPEC = PlotSpec(
+    prefix="",
+    suffix="fraction",
+    relative_function=absolute_difference,
+    relative_label="difference from Baseline (fraction)",
+)
+
+
 _PLOT_SPEC_OVERRIDES = {
     # Percentage, rate, and index variables.
-    "Unemployment Rate": PlotSpec(
+    "Unemployment Rate": _RATE_PLOT_SPEC,
+    "GDP Growth": _RATE_PLOT_SPEC,
+    "CPI": _INDEX_PLOT_SPEC,
+    "CPI YoY % change": _RATE_PLOT_SPEC,
+    "Government Debt / GDP": _RATE_PLOT_SPEC,
+    "Government Debt / GDP_nominal": _RATE_PLOT_SPEC,
+    "inflation": _RATE_PLOT_SPEC,
+    "CPI Level": _INDEX_PLOT_SPEC,
+    "Sector Price Index Electricity": _INDEX_PLOT_SPEC,
+    "Sector Price Index Gas": _INDEX_PLOT_SPEC,
+    "Sector Price Index Oil": _INDEX_PLOT_SPEC,
+    "GDP Deflator": _INDEX_PLOT_SPEC,
+    "Retrofitted Housing Proportion": _RATE_PLOT_SPEC,
+    "Household Insolvency Rate": _RATE_PLOT_SPEC,
+    "Vacancy rate": _RATE_PLOT_SPEC,
+    "HM housing vacancy rate": _RATE_PLOT_SPEC,
+    "Central Bank Policy Rate": _RATE_PLOT_SPEC,
+    "Deficit Risk Premium (pp)": PlotSpec(
         prefix="", suffix="pp", relative_function=absolute_difference, relative_label="difference from Baseline (pp)"
     ),
-    "GDP Growth": PlotSpec(
-        prefix="", suffix="%", relative_function=absolute_difference, relative_label="difference from Baseline (pp)"
-    ),
-    "CPI": PlotSpec(
-        prefix="", suffix="%", relative_function=absolute_difference, relative_label="difference from Baseline (%)"
-    ),
-    "Government Debt / GDP": PlotSpec(
-        prefix="", suffix="%", relative_function=absolute_difference, relative_label="difference from Baseline (%)"
-    ),
-    "Government Debt / GDP_nominal": PlotSpec(
-        prefix="", suffix="%", relative_function=absolute_difference, relative_label="difference from Baseline (%)"
-    ),
-    "inflation": PlotSpec(
-        prefix="", suffix="%", relative_function=absolute_difference, relative_label="difference from Baseline (%)"
-    ),
-    "CPI Level": PlotSpec(
-        suffix="pp", relative_function=absolute_difference, relative_label="difference from Baseline (pp)"
-    ),
-    "Sector Price Index Electricity": PlotSpec(
-        prefix="", suffix="%", relative_function=absolute_difference, relative_label="difference from Baseline (%)"
-    ),
-    "Sector Price Index Gas": PlotSpec(
-        prefix="", suffix="%", relative_function=absolute_difference, relative_label="difference from Baseline (%)"
-    ),
-    "Sector Price Index Oil": PlotSpec(
-        prefix="", suffix="%", relative_function=absolute_difference, relative_label="difference from Baseline (%)"
-    ),
-    "GDP Deflator": PlotSpec(
-        prefix="", suffix="%", relative_function=absolute_difference, relative_label="difference from Baseline (%)"
-    ),
-    "Retrofitted Housing Proportion": PlotSpec(
-        prefix="", suffix="%", relative_function=absolute_difference, relative_label="difference from Baseline (%)"
-    ),
-    "Household Insolvency Rate": PlotSpec(
-        prefix="", suffix="%", relative_function=absolute_difference, relative_label="difference from Baseline (%)"
-    ),
-    "Vacancy rate": PlotSpec(
-        prefix="", suffix="%", relative_function=absolute_difference, relative_label="difference from Baseline (%)"
-    ),
-    "HM housing vacancy rate": PlotSpec(
-        prefix="", suffix="%", relative_function=absolute_difference, relative_label="difference from Baseline (%)"
-    ),
+    "Bank new loans fraction firms": _FRACTION_PLOT_SPEC,
+    "Bank new loans fraction households consumption": _FRACTION_PLOT_SPEC,
+    "Bank new loans fraction mortgages": _FRACTION_PLOT_SPEC,
+    "Firm average work effort": _FRACTION_PLOT_SPEC,
+    # Monetary variables.
+    "GDP_nominal": _MONETARY_PLOT_SPEC,
+    "GDP_real": _MONETARY_PLOT_SPEC,
+    "Wages": _MONETARY_PLOT_SPEC,
+    "Government Debt_nominal": _MONETARY_PLOT_SPEC,
+    "Government Debt_real": _MONETARY_PLOT_SPEC,
+    "Government Revenue_nominal": _MONETARY_PLOT_SPEC,
+    "Government Revenue_real": _MONETARY_PLOT_SPEC,
+    "Government Deficit_nominal": _MONETARY_PLOT_SPEC,
+    "Government Deficit_real": _MONETARY_PLOT_SPEC,
+    "Taxes Paid on Production": _MONETARY_PLOT_SPEC,
+    "Government Consumption": _MONETARY_PLOT_SPEC,
+    "Household Income_nominal": _MONETARY_PLOT_SPEC,
+    "Household Income_real": _MONETARY_PLOT_SPEC,
+    "Household Consumption_nominal": _MONETARY_PLOT_SPEC,
+    "Household Consumption_real": _MONETARY_PLOT_SPEC,
+    "Household Target Consumption_nominal": _MONETARY_PLOT_SPEC,
+    "Household Target Consumption_real": _MONETARY_PLOT_SPEC,
+    "Household Realised Consumption_nominal": _MONETARY_PLOT_SPEC,
+    "Household Realised Consumption_real": _MONETARY_PLOT_SPEC,
+    "Household Investment_nominal": _MONETARY_PLOT_SPEC,
+    "Household Investment_real": _MONETARY_PLOT_SPEC,
+    "Household Target Investment_nominal": _MONETARY_PLOT_SPEC,
+    "Household Target Investment_real": _MONETARY_PLOT_SPEC,
+    "Household Realised Investment_nominal": _MONETARY_PLOT_SPEC,
+    "Household Realised Investment_real": _MONETARY_PLOT_SPEC,
+    "Household Extra Investment_nominal": _MONETARY_PLOT_SPEC,
+    "Household Extra Investment_real": _MONETARY_PLOT_SPEC,
+    "Household Consumption Electricity_nominal": _MONETARY_PLOT_SPEC,
+    "Household Consumption Electricity_real": _MONETARY_PLOT_SPEC,
+    "Household Consumption Gas_nominal": _MONETARY_PLOT_SPEC,
+    "Household Consumption Gas_real": _MONETARY_PLOT_SPEC,
+    "Household Consumption Oil_nominal": _MONETARY_PLOT_SPEC,
+    "Household Consumption Oil_real": _MONETARY_PLOT_SPEC,
+    "Household Debt Total_nominal": _MONETARY_PLOT_SPEC,
+    "Household Debt Total_real": _MONETARY_PLOT_SPEC,
+    "Consumption Loan Debt": _MONETARY_PLOT_SPEC,
+    "Mortgage Debt": _MONETARY_PLOT_SPEC,
+    "Household Wealth Total_nominal": _MONETARY_PLOT_SPEC,
+    "Household Wealth Total_real": _MONETARY_PLOT_SPEC,
+    "Household Property Wealth_nominal": _MONETARY_PLOT_SPEC,
+    "Household Property Wealth_real": _MONETARY_PLOT_SPEC,
+    "Household Real Assets_nominal": _MONETARY_PLOT_SPEC,
+    "Household Real Assets_real": _MONETARY_PLOT_SPEC,
+    "Household Savings_nominal": _MONETARY_PLOT_SPEC,
+    "Household Savings_real": _MONETARY_PLOT_SPEC,
+    "Bank equity": _MONETARY_PLOT_SPEC,
+    "Bank total outstanding loans": _MONETARY_PLOT_SPEC,
+    "Firm deposits": _MONETARY_PLOT_SPEC,
+    "Target mortgages": _MONETARY_PLOT_SPEC,
+    "Received mortgages": _MONETARY_PLOT_SPEC,
+    "Imports": _MONETARY_PLOT_SPEC,
+    "Exports": _MONETARY_PLOT_SPEC,
+    "Sales": _MONETARY_PLOT_SPEC,
+    "Gross Output": _MONETARY_PLOT_SPEC,
+    "Used Input Costs": _MONETARY_PLOT_SPEC,
+    "Bought Input Costs": _MONETARY_PLOT_SPEC,
+    "Operating Surplus": _MONETARY_PLOT_SPEC,
+    "Profits": _MONETARY_PLOT_SPEC,
+    "Capital Bought": _MONETARY_PLOT_SPEC,
+    "Firm target production": _MONETARY_PLOT_SPEC,
+    "Firm realised production": _MONETARY_PLOT_SPEC,
+    "Firm estimated demand": _MONETARY_PLOT_SPEC,
+    "Firm realised demand": _MONETARY_PLOT_SPEC,
     # Series whose existing labels use counts or price units rather than £B.
     "C27_to_D351_sales_LCU": PlotSpec(suffix="M"),
     "real_amount_bought_as_capital_goods": PlotSpec(suffix="M"),
-    "prices": PlotSpec(suffix=""),
+    "demand": _MONETARY_PLOT_SPEC,
+    "production": _MONETARY_PLOT_SPEC,
+    "nominal_amount_sold_in_lcu": _MONETARY_PLOT_SPEC,
+    "ind_hh_cons": _MONETARY_PLOT_SPEC,
+    "profits": _MONETARY_PLOT_SPEC,
+    "prices": _INDEX_PLOT_SPEC,
     "LM desired hires": PlotSpec(prefix="", suffix=""),
     "LM realised hires": PlotSpec(prefix="", suffix=""),
     "LM regular firings": PlotSpec(prefix="", suffix=""),
@@ -418,7 +524,13 @@ READABLE_INDUSTRY_VARIABLES = {
     "profits": "Profits",
 }
 
-READABLE_GLOBAL_VARIABLES = lambda var_name: var_name if var_name != "C27_to_D351_sales_LCU" else "C27 to D351 Sales"
+READABLE_GLOBAL_VARIABLES = lambda var_name: (
+    "C27 to D351 Sales"
+    if var_name == "C27_to_D351_sales_LCU"
+    else "CPI year-on-year change"
+    if var_name == "CPI YoY % change"
+    else var_name
+)
 
 READABLE_SCENARIOS = {
     "Baseline": "Baseline",
@@ -783,6 +895,7 @@ def plot_line(
         color=scenario_colour(scenario_name),
         errorbar=seaborn_ci,
         estimator=central_line,
+        label=scenario_name,
         ax=ax,
     )
 
@@ -824,9 +937,10 @@ def plot_line(
     else:
         y_axis = var_str + f" ({VAR_PREFIX[var_name]}{VAR_SUFFIX[var_name]})"
 
-    title = f"{var_str}\n{scenario_name}"
-
-    g.set(xlim=(dt.datetime(2014, 1, 1), dt.datetime(2051, 1, 1)), xlabel="Date", ylabel=y_axis, title=title)
+    title = var_str
+    g.set(xlim=(dt.datetime(2014, 1, 1), dt.datetime(2051, 1, 1)))
+    style_plot_axes(g, "Date", y_axis, title)
+    add_bottom_legend(g, fig)
 
     save_plot(fig, results_path, var_name)
 
@@ -863,6 +977,7 @@ def plot_industry_line(
         color=scenario_colour(scenario_name),
         errorbar=seaborn_ci,
         estimator=central_line,
+        label=scenario_name,
         ax=ax,
     )
 
@@ -887,8 +1002,10 @@ def plot_industry_line(
     else:
         y_axis = var_str + f" ({VAR_PREFIX[var_name]}{VAR_SUFFIX[var_name]})"
 
-    title = f"{var_str}\n{scenario_name}"
-    g.set(xlim=(dt.datetime(2014, 1, 1), dt.datetime(2051, 1, 1)), xlabel="Date", ylabel=y_axis, title=title)
+    title = var_str
+    g.set(xlim=(dt.datetime(2014, 1, 1), dt.datetime(2051, 1, 1)))
+    style_plot_axes(g, "Date", y_axis, title)
+    add_bottom_legend(g, fig)
     save_plot(fig, results_path, f"{industry_code}_{var_name}")
 
 
@@ -961,6 +1078,7 @@ def plot_price_lines(
         estimator=central_line,
         ax=ax,
     )
+    ax.plot([], [], color="0.35", label=scenario_name)
 
     # Add optional second set of error_bars
     if manual_ci:
@@ -1002,9 +1120,10 @@ def plot_price_lines(
     else:
         y_axis = var_str + f" ({VAR_PREFIX['prices']}{VAR_SUFFIX['prices']})"
 
-    title = f"{var_str}\n{scenario_name}"
-
-    g.set(xlim=(dt.datetime(2014, 1, 1), dt.datetime(2051, 1, 1)), xlabel="Date", ylabel=y_axis, title=title)
+    title = var_str
+    g.set(xlim=(dt.datetime(2014, 1, 1), dt.datetime(2051, 1, 1)))
+    style_plot_axes(g, "Date", y_axis, title)
+    add_bottom_legend(g, fig)
 
     save_plot(fig, results_path, "energy_prices")
 
@@ -1065,8 +1184,6 @@ def plot_comparison_bar(
         ax=ax,
     )
 
-    ax.axhline(0.0, color="0.4", linewidth=0.9, zorder=1)
-
     for c in g.containers:
         for i, r in enumerate(c):
             val = c.datavalues[i]
@@ -1093,8 +1210,8 @@ def plot_comparison_bar(
 
     # Create title from readable strings
     title = f"{var_str}\nComparison of Scenarios at each Carbon Budget Period"
-
-    g.set(xlabel="Carbon Budget Period", ylabel=y_axis, title=title)
+    style_plot_axes(g, "Carbon Budget Period", y_axis, title)
+    add_bottom_legend(g, fig)
 
     save_plot(fig, results_path, var_name)
 
@@ -1161,8 +1278,6 @@ def plot_cb7_industry_bar(
         ax=ax,
     )
 
-    ax.axhline(0.0, color="0.4", linewidth=0.9, zorder=1)
-
     if relative:
         label_func = lambda v: ("%.1f%%" % v)
     else:
@@ -1201,13 +1316,12 @@ def plot_cb7_industry_bar(
 
     ind_str = "industries" if n_industries is None else f"top {n_industries} industries"
     # Create title
-    title = f"{var_str}\nCB7 period average, across {ind_str} for {scenario_name}"
+    title = f"{var_str}\nCB7 period average, across {ind_str}"
+    ax.plot([], [], color=scenario_colour(scenario_name), label=scenario_name)
+    style_plot_axes(g, "Industry", y_axis, title)
+    add_bottom_legend(g, fig)
 
-    g.set(xlabel="Industry", ylabel=y_axis, title=title)
-    ax.tick_params(axis="x", rotation=45)
-    plt.setp(ax.get_xticklabels(), ha="right")
-
-    fig.tight_layout()
+    fig.tight_layout(rect=(0, 0.22, 1, 1))
     save_plot(fig, results_path, var_name)
 
 

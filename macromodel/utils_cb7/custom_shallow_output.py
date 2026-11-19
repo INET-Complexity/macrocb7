@@ -23,6 +23,20 @@ def _cpi(c):
     return np.asarray(c.economy.ts.get_aggregate("cpi"), dtype=float)
 
 
+def _cpi_yoy_change(c):
+    """Return quarterly CPI percentage change from the same quarter last year."""
+    cpi = _cpi(c)
+    periods_per_year = 4
+    result = np.full(cpi.shape, np.nan, dtype=float)
+    if cpi.ndim != 1:
+        raise ValueError(f"Expected one-dimensional CPI timeseries, got shape {cpi.shape}")
+    if len(cpi) > periods_per_year:
+        result[periods_per_year:] = (
+            _safe_div(cpi[periods_per_year:], cpi[:-periods_per_year]) - 1.0
+        ) * 100.0
+    return result
+
+
 def _hpi(c):
     return np.asarray(c.economy.ts.get_aggregate("hpi"), dtype=float)
 
@@ -354,6 +368,7 @@ REPORTING_VARIABLES = {
     "GDP Growth": _r_gdp_growth,
     # Price / deflator indices (unsuffixed)
     "CPI Level": _cpi,
+    "CPI YoY % change": _cpi_yoy_change,
     "Sector Price Index Electricity": lambda c: _fuel_price_index(c, _ELECTRICITY_CODES),
     "Sector Price Index Gas": lambda c: _fuel_price_index(c, _GAS_CODES),
     "Sector Price Index Oil": lambda c: _fuel_price_index(c, _OIL_CODES),
