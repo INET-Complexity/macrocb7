@@ -254,6 +254,7 @@ DATA_PATH = PROJECT_ROOT / "inet-macro-dev" / "data"
 PKL_NAME = "data_GBR_2019_sav.pkl"
 RUNS = 20  # Number of runs for each experiment
 
+
 def run_experiment(
     experiment_index: int,
     results_folder: Path = RESULTS_FOLDER,
