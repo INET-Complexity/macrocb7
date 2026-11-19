@@ -209,7 +209,7 @@ def test_saving_rates_fallback_to_5pct_when_two_year_savings_missing(
 def test_saving_rates_computed_when_two_year_savings_present(
     caplog: pytest.LogCaptureFixture,
 ):
-    """Rate = (savings/2)·scale / (income·yearly_factor). Negative saving stays negative.
+    """Rate = (savings/2)·scale / (income·yearly_factor), clipped to [0, 1].
 
     The minimal population has ``scale=1`` and ``yearly_factor=4``, so each rate is the
     unscaled annual-saving / quarterly-income ratio divided by 4.
@@ -253,7 +253,7 @@ def test_saving_rates_invariant_to_scale_when_income_is_scaled(
     population.set_household_saving_rates()
 
     sr = population.household_data["Saving Rate"].values
-    expected = (two_year / 2) / survey_annual_income
+    expected = np.clip((two_year / 2) / survey_annual_income, 0, 1)
     assert sr == pytest.approx(expected)
     assert not _unavailable_warnings(caplog, "Two-Year Savings")
 

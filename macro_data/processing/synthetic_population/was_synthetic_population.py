@@ -1088,7 +1088,8 @@ class SyntheticWASPopulation(SyntheticPopulation):
         ``Two-Year Savings`` is one survey household's two-year GBP flow. ``Income`` is a
         quarterly flow for ``scale`` real households, so annual model saving is
         ``(Two-Year Savings / 2) * scale`` and annual model income is ``Income * yearly_factor``.
-        Dissaving stays negative, and a rate may exceed 1.
+        The rate is clipped to [0, 1], so the marginal propensities to save and to consume
+        both stay in that range.
         """
         if "Two-Year Savings" not in self.household_data.columns:
             # Direct saving-rate fallback (5%) when the source amount column is absent.
@@ -1106,7 +1107,8 @@ class SyntheticWASPopulation(SyntheticPopulation):
         self.household_data["Saving"] = annual_saving
 
         annual_income = (self.household_data["Income"].fillna(0) * self.yearly_factor).replace(0, np.nan)
-        self.household_data["Saving Rate"] = (annual_saving / annual_income).fillna(0)
+        saving_rate = (annual_saving / annual_income).fillna(0)
+        self.household_data["Saving Rate"] = saving_rate.clip(lower=0, upper=1)
 
     def set_household_investment_rates(
         self,
@@ -1195,7 +1197,7 @@ class SyntheticWASPopulation(SyntheticPopulation):
         Args:
             iot_hh_consumption (np.ndarray | pd.Series): The household consumption to be normalized.
             vat (float): The value-added tax rate.
-            positive_saving_rates_only (bool, optional): When True, scale the rates again so the total still matches after the first adjustment. Rates may stay negative. Defaults to True.
+            positive_saving_rates_only (bool, optional): When True, scale the rates again so the total still matches after the first adjustment. The stored rate is then clipped to [0, 1]. Defaults to True.
             independents (Optional[list[str]], optional): List of independent variables. Defaults to None.
         """
         if independents is None:
@@ -1251,6 +1253,7 @@ class SyntheticWASPopulation(SyntheticPopulation):
                 sr_after = factor * sr
             self.household_data["Saving Rate"] = sr_after
 
+        self.household_data["Saving Rate"] = self.household_data["Saving Rate"].clip(lower=0, upper=1)
         safe_income = self.household_data["Income"].fillna(0)
         safe_sr = self.household_data["Saving Rate"].fillna(0)
         self.household_data["Consumption"] = 1 / (1 + vat) * (1 - safe_sr) * safe_income

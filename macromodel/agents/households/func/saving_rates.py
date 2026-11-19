@@ -108,7 +108,7 @@ class ConstantSavingRatesSetter(SavingRatesSetter):
         # x = (x - x.min()) / (x.max() - x.min())  # noqa
         initial_independents = initial_independents.astype(float)
         initial_independents /= initial_independents.sum(axis=0)
-        return model.predict(initial_independents)
+        return np.clip(model.predict(initial_independents), 0.0, 1.0)
 
 
 class DefaultSavingRatesSetter(SavingRatesSetter):
@@ -117,6 +117,7 @@ class DefaultSavingRatesSetter(SavingRatesSetter):
     Implements saving rate determination through:
     - Model-based predictions
     - Variable normalization
+    Predictions are clipped to [0, 1].
     """
 
     def get_saving_rates(
@@ -146,7 +147,7 @@ class DefaultSavingRatesSetter(SavingRatesSetter):
             np.ndarray: Saving rates by household
         """
         current_independents /= current_independents.sum(axis=0)
-        return model.predict(current_independents)
+        return np.clip(model.predict(current_independents), 0.0, 1.0)
 
 
 class LaggedSavingRatesSetter(SavingRatesSetter):
@@ -167,7 +168,7 @@ class LaggedSavingRatesSetter(SavingRatesSetter):
         model: Optional[Any],
         previous_saving_rates: Optional[np.ndarray] = None,
     ) -> np.ndarray:
-        """Return a copy of the previous period's saving rates.
+        """Return the previous period's saving rates, clipped to [0, 1].
 
         Args:
             n_households (int): Number of households
@@ -181,5 +182,5 @@ class LaggedSavingRatesSetter(SavingRatesSetter):
             np.ndarray: Saving rates by household
         """
         if previous_saving_rates is None:
-            return np.full(n_households, average_saving_rate)
-        return np.array(previous_saving_rates, dtype=float, copy=True)
+            return np.clip(np.full(n_households, average_saving_rate), 0.0, 1.0)
+        return np.clip(np.array(previous_saving_rates, dtype=float, copy=True), 0.0, 1.0)
