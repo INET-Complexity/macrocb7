@@ -1023,17 +1023,17 @@ class SyntheticCountry:
             total_social_transfers=central_government.central_gov_data["Other Social Benefits"].values[0],
             independents=independents,
         )
-        population.set_household_saving_rates(independents=independents)
 
         population.set_household_investment_rates(capital_formation_taxrate=tax_data.capital_formation_tax)
-        iot_consumption = country_industry_data["industry_vectors"]["Household Consumption in LCU"]
-        population.normalise_household_consumption(
-            iot_hh_consumption=iot_consumption, vat=tax_data.value_added_tax, independents=independents
-        )
-
         population.normalise_household_investment(
             tau_cf=tax_data.capital_formation_tax,
             iot_hh_investment=country_industry_data["industry_vectors"]["Household Capital Inputs in LCU"],
+        )
+        population.set_household_saving_rates(independents=independents)
+
+        iot_consumption = country_industry_data["industry_vectors"]["Household Consumption in LCU"]
+        population.normalise_household_consumption(
+            iot_hh_consumption=iot_consumption, vat=tax_data.value_added_tax, independents=independents
         )
 
         population.match_consumption_weights_by_income(

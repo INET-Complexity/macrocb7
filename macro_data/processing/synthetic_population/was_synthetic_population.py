@@ -6,6 +6,10 @@ import pandas as pd
 from sklearn.linear_model import LinearRegression
 
 from macro_data.configuration.countries import Country
+from macro_data.processing.synthetic_population.pareto_saving_rate import (
+    income_wealth_rank,
+    pareto_saving_rates,
+)
 from macro_data.processing.synthetic_population.synthetic_population import (
     SyntheticPopulation,
     default_target_investment,
@@ -333,13 +337,14 @@ class SyntheticWASPopulation(SyntheticPopulation):
         else:
             prop_total_by_hid = None
 
-        # FSavAb → GBP per person, max per household (must run before process_individual_data drops columns)
+        # FSavAb → GBP per person, summed per household (must run before process_individual_data drops columns).
+        # Bands 1–4 are dissaving and stay negative here; the saving rate clips them to 0.
         two_year_savings_by_hid: pd.Series | None = None
         _sav = "Savings in the past two years"
         if _sav in individuals_df.columns and "HID" in individuals_df.columns:
             _codes = pd.to_numeric(individuals_df[_sav], errors="coerce")
             _gbp = _codes.map(lambda c: FSAVAB_BAND_TO_GBP.get(int(c), 0) if pd.notna(c) and 1 <= c <= 11 else 0)
-            two_year_savings_by_hid = individuals_df.assign(_gbp=_gbp).groupby("HID")["_gbp"].max()
+            two_year_savings_by_hid = individuals_df.assign(_gbp=_gbp).groupby("HID")["_gbp"].sum()
 
         # Reset index to 0, 1, 2, ... so positional indices from np.flatnonzero match .iloc/.loc
         individuals_df = individuals_df.reset_index(drop=True)
@@ -424,6 +429,11 @@ class SyntheticWASPopulation(SyntheticPopulation):
         if two_year_savings_by_hid is not None and "Two-Year Savings" not in households_df.columns:
             if "HID" in households_df.columns:
                 households_df["Two-Year Savings"] = households_df["HID"].map(two_year_savings_by_hid).fillna(0)
+                if len(households_df) > 0 and (households_df["Two-Year Savings"] == 0).all():
+                    logging.warning(
+                        "WAS saving rates: 'Two-Year Savings' is zero for every household "
+                        "(failed HID join or no FSavAb codes in 1-11)."
+                    )
 
         # Apply household column mappings
         for was_col, expected_col in household_column_mapping.items():
@@ -1016,17 +1026,12 @@ class SyntheticWASPopulation(SyntheticPopulation):
         self.household_data["Income from Financial Assets"] = self.coefficient_fa_income * wofa
 
     def set_household_income(self) -> None:
-        """Set total household income from WAS data.
+        """Set total household income from the gross income components.
 
-        Match HFCS behaviour: total ``Income`` is the sum of components built in
-        ``set_household_employee_income``, ``set_household_social_transfers``, etc.
-
-        Do **not** keep ``Total gross regular household annual income`` as ``Income``
-        when that column exists: it is survey annual GBP and is not on the same
-        construction / scale as individual ``Income`` after ``fill_individual_employee_income``
-        (``* scale / 4``). Keeping it also leaves ``Income`` at 0 when the gross column
-        was missing and was defaulted to 0.0 in ``from_readers``, while individuals
-        still have positive processed incomes.
+        ``Income`` is employee income plus social transfers, rental income and
+        income from financial assets. Those components are already on the model
+        scale. The survey gross and net totals are not used: they are annual
+        amounts for one household and are not the income the model taxes.
         """
         self.household_data["Income"] = (
             self.household_data["Employee Income"].fillna(0)
@@ -1061,25 +1066,26 @@ class SyntheticWASPopulation(SyntheticPopulation):
             self.household_data["Debt Installments"] = total_installments
 
     def set_household_saving_rates(self, independents: Optional[list[str]] = None) -> None:
-        """Set household saving rates as ratio of two-year savings (GBP, converted to annual) to income."""
-        if "Two-Year Savings" not in self.household_data.columns:
-            # Direct saving-rate fallback (5%) when the source amount column is absent.
-            logging.warning(
-                "WAS saving rates: 'Two-Year Savings' column not found; using Saving Rate fallback of 0.05."
-            )
-            income = self.household_data["Income"].fillna(0)
-            self.household_data["Saving Rate"] = 0.05
-            self.household_data["Saving"] = 0.05 * income
-            self.household_data["Two-Year Savings"] = 2.0 * self.household_data["Saving"]
-            return
+        """Set saving rates from income and wealth on a Pareto with mode at zero.
 
-        two_year_savings = self.household_data["Two-Year Savings"].fillna(0).values
-        self.household_data["Saving"] = two_year_savings / 2
-
-        income = self.household_data["Income"].fillna(0)
-        safe_income = income.replace(0, np.nan)
-        saving_rate = (self.household_data["Saving"] / safe_income).fillna(0)
-        self.household_data["Saving Rate"] = saving_rate.clip(lower=0, upper=1 - 1e-6)
+        Households are ranked by log relative income and log relative wealth, the
+        same terms used for the investment rate. The saving rate is the Pareto
+        quantile of that rank on [0, 1]: zero for the poorest households, one for
+        the richest, and a decreasing density in between. ``alpha = 1`` is the
+        provisional shape; ``normalise_household_consumption`` refits ``alpha``
+        so aggregate consumption matches the input-output total.
+        """
+        _ = independents
+        income = self.household_data["Income"].fillna(0).to_numpy()
+        if "Wealth" in self.household_data.columns:
+            wealth = self.household_data["Wealth"].fillna(0).to_numpy()
+        else:
+            wealth = np.zeros(len(self.household_data))
+        rank = income_wealth_rank(income, wealth)
+        saving_rate = pareto_saving_rates(rank, alpha=1.0)
+        self.saving_rate_pareto_alpha = 1.0
+        self.household_data["Saving Rate"] = saving_rate
+        self.household_data["Saving"] = saving_rate * income
 
     def set_household_investment_rates(
         self,
@@ -1151,89 +1157,103 @@ class SyntheticWASPopulation(SyntheticPopulation):
         positive_saving_rates_only: bool = True,
         independents: Optional[list[str]] = None,
     ) -> None:
-        """
-        Normalizes the household consumption based on the input parameters.
-        This is necessary because we need to match the household consumption to the IOT data.
+        """Fit the Pareto saving rate so household consumption matches the IOT total.
 
-        We first adjust the savings rate of the households by multiplying it with a factor that ensures that the total
-        consumption of the households across all sectors and income quantiles matches the aggregate household consumption.
-
-        Next, we need to make sure that the different consumption shares of the different quantiles match the aggregate household consumption
-        for each sector. We do this by solving a constrained optimisation problem, where the constraints are that the consumptions match,
-        and that is set up so that the consumption shares are a weighted average of the consumption shares of the quantiles
-        (from the consumption_weights attribute) and of the averaged consumption shares over all quantiles.
-
-        This attempts to get consumption shares that are not too far from the quantile data, but that also match the aggregate consumption.
+        The rate stays a Pareto function of the income-and-wealth rank, with its
+        mode at zero and every rate in [0, 1]. The shape ``alpha`` is chosen so
+        that ``(1 - s) * Income / (1 + vat)`` sums to the input-output household
+        consumption. ``alpha`` is kept at least 1, which is what holds the mode
+        at zero.
 
         Args:
-            iot_hh_consumption (np.ndarray | pd.Series): The household consumption to be normalized.
-            vat (float): The value-added tax rate.
-            positive_saving_rates_only (bool, optional): Flag indicating whether to enforce positive saving rates only. Defaults to True.
-            independents (Optional[list[str]], optional): List of independent variables. Defaults to None.
+            iot_hh_consumption (np.ndarray | pd.Series): Target household consumption.
+            vat (float): Value-added tax rate.
+            positive_saving_rates_only (bool, optional): Retained for API
+                compatibility. Rates are always fitted on [0, 1]. Defaults to True.
+            independents (Optional[list[str]], optional): Regressors for the
+                saving-rate model. Defaults to income and debt.
         """
+        _ = positive_saving_rates_only
         if independents is None:
             independents = ["Income", "Debt"]
-        cons_weights = self.consumption_weights
-        income = self.household_data["Income"].values
-        sr = self.household_data["Saving Rate"].values
-        sr_before = np.array(sr, copy=True)
-        current_hh_consumption = default_desired_consumption(
-            income_=income,
-            consumption_weights_=cons_weights,
-            saving_rates_=sr,
-            tau_vat_=vat,
+        income = self.household_data["Income"].fillna(0).to_numpy(dtype=float)
+        if "Wealth" in self.household_data.columns:
+            wealth = self.household_data["Wealth"].fillna(0).to_numpy(dtype=float)
+        else:
+            wealth = np.zeros(len(income))
+        target = float(np.asarray(iot_hh_consumption, dtype=float).sum())
+        income_sum = float(np.nansum(income))
+        cannot_fit = (
+            (not np.isfinite(income_sum))
+            or income_sum == 0.0
+            or (not np.isfinite(target))
+            or target <= 0.0
+            or (1.0 + vat) == 0.0
         )
-
-        # Adjust saving rates
-        current_total = current_hh_consumption.sum()
-        if not np.isfinite(current_total) or current_total == 0:
+        if cannot_fit:
             logging.warning(
                 "WAS consumption normalization: current consumption total is non-finite or zero; skipping rescale."
             )
-            factor = 1.0
-        else:
-            factor = iot_hh_consumption.sum() / current_total
-        self.household_data["Saving Rate"] = 1 - (1 - self.household_data["Saving Rate"]) * factor
-        # Guard: if step1 drives all households non-positive, keep pre-step1 saving rates.
-        sr_after_step1 = self.household_data["Saving Rate"].values
-        if len(sr_after_step1) > 0 and np.all(sr_after_step1 <= 0):
             logging.warning(
-                "WAS consumption normalization (guard): step1 produced non-positive Saving Rate for all households; "
-                "reverting to pre-step1 Saving Rate values."
+                "WAS consumption normalization: income-weighted savings sum is non-finite or zero; "
+                "skipping rescale (n=%d).",
+                len(income),
             )
-            self.household_data["Saving Rate"] = sr_before
-        if positive_saving_rates_only:
-            sr = self.household_data["Saving Rate"].values
-            sr[sr < 0] = 0.0
-            current_hh_consumption = default_desired_consumption(
-                income_=income,
-                consumption_weights_=cons_weights,
-                saving_rates_=sr,
-                tau_vat_=vat,
-            )
-            diff = iot_hh_consumption.sum() - current_hh_consumption.sum()
-            inc_sr = (1.0 / (1 + vat) * np.outer(cons_weights, sr * income).T).sum()
-            if not np.isfinite(inc_sr) or inc_sr == 0:
-                logging.warning(
-                    "WAS consumption normalization: income-weighted savings sum is non-finite or zero; "
-                    "skipping rescale (n=%d).",
-                    len(income),
-                )
-                factor = 1.0
-            else:
-                factor = 1.0 - diff / inc_sr
-            sr = np.nan_to_num(sr, nan=0.0, posinf=0.0, neginf=0.0)
-            if (not np.isfinite(factor)) or (factor <= 0):
-                logging.warning(
-                    "WAS consumption normalization (guard step2): factor is non-finite/non-positive (%.6g); "
-                    "keeping current Saving Rate unchanged before step2 scaling.",
-                    float(factor),
-                )
-                sr_after = sr
-            else:
-                sr_after = np.clip(factor * sr, 0.0, 1 - 1e-6)
-            self.household_data["Saving Rate"] = sr_after
+            self.saving_rate_pareto_alpha = 1.0
+        else:
+            rank = income_wealth_rank(income, wealth)
 
+            def consumption_at(alpha: float) -> float:
+                rate = pareto_saving_rates(rank, alpha)
+                return float(((1.0 - rate) * income).sum() / (1.0 + vat))
+
+            floor = consumption_at(1.0)
+            if np.all(rank == 0.0):
+                alpha = 1.0
+                if abs(target - floor) > 1e-6:
+                    logging.warning(
+                        "WAS consumption normalization: households are equally poor, so every saving "
+                        "rate stays zero and consumption %.6g cannot match target %.6g.",
+                        floor,
+                        target,
+                    )
+            elif target <= floor:
+                alpha = 1.0
+                if target < floor - 1e-6:
+                    logging.warning(
+                        "WAS consumption normalization: target %.6g is below the Pareto floor %.6g "
+                        "at alpha=1; keeping the mode at zero.",
+                        target,
+                        floor,
+                    )
+            else:
+                low = 1.0
+                high = 1.0
+                ceiling = floor
+                while ceiling < target and high < 1.0e6:
+                    high *= 2.0
+                    ceiling = consumption_at(high)
+                if ceiling < target:
+                    alpha = high
+                    logging.warning(
+                        "WAS consumption normalization: target %.6g is above the Pareto ceiling %.6g.",
+                        target,
+                        ceiling,
+                    )
+                else:
+                    for _ in range(60):
+                        mid = 0.5 * (low + high)
+                        if consumption_at(mid) < target:
+                            low = mid
+                        else:
+                            high = mid
+                    alpha = high
+            self.saving_rate_pareto_alpha = float(alpha)
+            fitted = pareto_saving_rates(rank, alpha)
+            self.household_data["Saving Rate"] = fitted
+            self.household_data["Saving"] = fitted * income
+
+        self.household_data["Saving Rate"] = self.household_data["Saving Rate"].clip(lower=0, upper=1)
         safe_income = self.household_data["Income"].fillna(0)
         safe_sr = self.household_data["Saving Rate"].fillna(0)
         self.household_data["Consumption"] = 1 / (1 + vat) * (1 - safe_sr) * safe_income

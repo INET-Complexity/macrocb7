@@ -120,6 +120,7 @@ def create_households_timeseries(
         industry_investment=initial_investment_by_industry,
         #
         income=data["Income"].values,
+        saving_rate=_col("Saving Rate"),
         income_histogram=get_histogram(data["Income"].values, scale),
         expected_income=data["Income"].values,
         income_employee=data["Employee Income"].values,

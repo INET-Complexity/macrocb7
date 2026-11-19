@@ -234,6 +234,7 @@ class TestWASReader:
         hh_r7 = get_var_mapping("r7", household_var_mapping)
         hh_vars = [
             "Dvtotgirr7",
+            "DVTotInc_BHCr7",
             "hvaluer7",
             "DVSaValr7_aggr",
             "DVFFAssetsr7_aggr",

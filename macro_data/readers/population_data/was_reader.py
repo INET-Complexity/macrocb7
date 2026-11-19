@@ -75,7 +75,7 @@ person_var_mapping = {
     "RentAmt{round}": "DV - Annual rental income (alternate)",  # Second fallback when dvrentincamannual/dvrentamtannual missing
     "fincv{round}": "Total income in £ over last 12 months received in dividends, interest or return on investments",
     "DVNIINV{round}": "Approx interest received, dividends or return on investments",  # Fallback for fincv, banded 1-11
-    "FSavAb{round}": "Savings in the past two years",  # Categorical 1-11, mapped via FSAVAB_BAND_TO_GBP
+    "FSavAb{round}": "Savings in the past two years",  # Categorical 1-11; GBP midpoints applied in SyntheticWASPopulation
     # Property and business (person-level)
     "uvals{round}": "Value of second homes",
     "BworthB{round}": "Approximate value of share of business after deducting outstanding debts",
@@ -138,6 +138,7 @@ household_var_mapping = {
     "DVGIPPen{round}_aggr": "Annual Household Income - Gross occupational or private pension",
     "DVBenefitAnnual{round}_aggr": "Annual Household Income - Total benefits received",
     "Dvtotgir{round}": "Total gross regular household annual income",
+    "DVTotInc_BHC{round}": "Total net regular household annual income (before housing costs)",
     "DVTotInc_AHC{round}": "Total net regular household annual income (after housing costs)",
     # Household Assets
     "hvalue{round}": "Current value of main residence",
@@ -195,6 +196,7 @@ def get_var_mapping(variable_suffix: str, base_mapping: dict[str, str]) -> dict[
 var_numerical = [
     # Income variables
     "Total gross regular household annual income",  # Total gross regular household annual income
+    "Total net regular household annual income (before housing costs)",  # After income tax and NI, before housing costs
     "Annual Household Income - Gross Employment income",  # Gross annual income from employment
     "Annual Household Income - Gross Self-Employed income",  # Gross annual self-employed income
     "DV - Annual amount (£) received from rental income",

@@ -33,6 +33,10 @@ import pandas as pd
 import pytest
 from sklearn.linear_model import LinearRegression
 
+from macro_data.processing.synthetic_population.pareto_saving_rate import (
+    income_wealth_rank,
+    pareto_saving_rates,
+)
 from macro_data.processing.synthetic_population.was_synthetic_population import (
     RESTRICT_COLS,
     SyntheticWASPopulation,
@@ -138,49 +142,95 @@ def _unavailable_warnings(caplog: pytest.LogCaptureFixture, needle: str) -> list
     return [r.getMessage() for r in caplog.records if r.levelno == logging.WARNING and needle in r.getMessage()]
 
 
-def test_saving_rates_fallback_to_5pct_when_two_year_savings_missing(
-    caplog: pytest.LogCaptureFixture,
-):
-    """No ``Two-Year Savings`` column → flat 5% Saving Rate, single WARNING logged."""
+def test_household_income_is_sum_of_gross_components():
+    """Income is employee income plus transfers, rent and financial income.
+
+    A survey net-income column, when present, is not used.
+    """
+    households = pd.DataFrame(
+        {
+            "HID": [1, 2],
+            "Total net regular household annual income (before housing costs)": [40_000.0, 80_000.0],
+            "Employee Income": [10.0, 20.0],
+            "Regular Social Transfers": [3.0, 4.0],
+            "Rental Income from Real Estate": [2.0, 1.0],
+            "Income from Financial Assets": [1.0, 5.0],
+        }
+    )
+    population = _make_minimal_population(households, scale=1000)
+
+    population.set_household_income()
+
+    assert population.household_data["Income"].tolist() == pytest.approx([16.0, 30.0])
+
+
+def test_saving_rate_is_zero_for_the_poorest_and_bounded():
+    """Pareto rate on [0, 1]: poorest household at 0, richest at 1, increasing in resources."""
     households = pd.DataFrame(
         {
             "HID": [1, 2, 3],
-            "Income": [20_000.0, 40_000.0, 60_000.0],
+            "Income": [10.0, 50.0, 100.0],
+            "Wealth": [0.0, 20.0, 80.0],
         }
     )
     population = _make_minimal_population(households)
-    caplog.set_level(logging.WARNING)
 
     population.set_household_saving_rates()
 
-    assert (population.household_data["Saving Rate"] == 0.05).all()
-    assert "Two-Year Savings" in population.household_data.columns
-    assert population.household_data["Saving"].tolist() == [1_000.0, 2_000.0, 3_000.0]
-    warn_msgs = _unavailable_warnings(caplog, "Two-Year Savings")
-    assert len(warn_msgs) == 1, f"Expected a single fallback WARNING; got: {warn_msgs}"
+    sr = population.household_data["Saving Rate"].to_numpy()
+    assert sr[0] == pytest.approx(0.0)
+    assert sr[2] == pytest.approx(1.0)
+    assert sr[0] < sr[1] < sr[2]
+    assert ((sr >= 0.0) & (sr <= 1.0)).all()
 
 
-def test_saving_rates_computed_when_two_year_savings_present(
-    caplog: pytest.LogCaptureFixture,
-):
-    """With ``Two-Year Savings`` present → rate = savings/(2·income), clipped to [0, 1)."""
+def test_saving_rates_zero_when_resources_are_equal():
+    """Identical income and wealth is the bottom of the distribution, so every rate is zero."""
     households = pd.DataFrame(
         {
             "HID": [1, 2, 3],
-            "Income": [20_000.0, 50_000.0, 100_000.0],
-            "Two-Year Savings": [2_000.0, 10_000.0, 400_000.0],  # last row implies rate > 1
+            "Income": [10.0, 10.0, 10.0],
+            "Wealth": [5.0, 5.0, 5.0],
         }
     )
     population = _make_minimal_population(households)
-    caplog.set_level(logging.WARNING)
 
     population.set_household_saving_rates()
 
-    sr = population.household_data["Saving Rate"].values
-    assert sr[0] == pytest.approx(0.05)
-    assert sr[1] == pytest.approx(0.1)
-    assert sr[2] <= 1 - 1e-6
-    assert not _unavailable_warnings(caplog, "Two-Year Savings")
+    assert population.household_data["Saving Rate"].tolist() == pytest.approx([0.0, 0.0, 0.0])
+
+
+def test_consumption_normalisation_fits_pareto_saving_rates(monkeypatch: pytest.MonkeyPatch):
+    """The fitted Pareto matches the consumption target, stays in [0, 1], and keeps the poorest at zero."""
+    monkeypatch.setattr(
+        "macro_data.processing.synthetic_population.was_synthetic_population.fit_linear",
+        lambda **_: None,
+    )
+    households = pd.DataFrame(
+        {
+            "HID": [1, 2, 3, 4],
+            "Income": [10.0, 20.0, 40.0, 80.0],
+            "Wealth": [1.0, 5.0, 10.0, 50.0],
+            "Debt": [1.0, 2.0, 3.0, 4.0],
+            "Saving Rate": [0.0, 0.0, 0.0, 0.0],
+        }
+    )
+    population = _make_minimal_population(households)
+
+    population.normalise_household_consumption(iot_hh_consumption=np.array([50.0]), vat=0.0)
+
+    sr = population.household_data["Saving Rate"].to_numpy()
+    assert sr[0] == pytest.approx(0.0)
+    assert sr.min() >= 0.0
+    assert sr.max() <= 1.0
+    assert sr[0] <= sr[1] <= sr[2] <= sr[3]
+    assert population.household_data["Consumption"].sum() == pytest.approx(50.0)
+    assert population.saving_rate_pareto_alpha >= 1.0
+    rebuilt = pareto_saving_rates(
+        income_wealth_rank(households["Income"].to_numpy(), households["Wealth"].to_numpy()),
+        population.saving_rate_pareto_alpha,
+    )
+    assert sr == pytest.approx(rebuilt)
 
 
 def test_deposits_fallback_when_savings_column_missing(

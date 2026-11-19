@@ -860,7 +860,7 @@ init:
         saving_rates:
           name:
             desc: The function for setting household saving rates.
-            options: AverageSavingRatesSetter,ConstantSavingRatesSetter,DefaultSavingRatesSetter
+            options: AverageSavingRatesSetter,ConstantSavingRatesSetter,DefaultSavingRatesSetter,LaggedSavingRatesSetter,ParetoSavingRatesSetter
             type: str
             value: ConstantSavingRatesSetter
           parameters:
