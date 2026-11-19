@@ -92,7 +92,7 @@ API2: https://sdmx.oecd.org/public/rest/data/OECD.SDD.STES,DSD_KEI@DF_KEI,/all?d
 
 [Discontinued by OECD](https://www.oecd.org/en/publications/serials/bank-profitability-financial-statements-of-banks_g1gha515.html). 
 
-`oecd_bank_data.csv` - OECD bank data
+`oecd_bank_capital_reqs.csv` - OECD bank data
 
 [Discontinued by OECD](https://www.oecd.org/en/publications/serials/bank-profitability-financial-statements-of-banks_g1gha515.html).
 
@@ -161,6 +161,14 @@ DATASET: DSD_TAX_SSC@DF_SSC_EMPLOYER
 API: https://sdmx.oecd.org/public/rest/data/OECD.SDD.TPS,DSD_LFS@DF_IALFS_UNE_M,/AUS+AUT+BEL+CAN+CZE+DNK+FIN+FRA+DEU+GRC+HUN+ISL+IRL+ITA+JPN+KOR+LUX+MEX+NLD+NZL+NOR+POL+PRT+SVK+ESP+SWE+CHE+TUR+GBR+USA+CHL+EST+ISR+SVN+OECD+G7+EA+LVA+LTU+COL+EU+CRI.UNE_LF_M.PT_LF_SUB._Z.N+Y._T+M+F.Y_GE15._Z.A+Q+M?dimensionAtObservation=AllDimensions&format=csvfile
 
 DATASET: DSD_LFS@DF_IALFS_UNE_M
+
+FOR TEST ONLY:
+* `DP_LIVE_HH_SAV_RATE.csv`
+* `DP_LIVE_HH_DISP_INC.csv`
+* `HISTPOP.csv`
+* `MEI_FIN.csv`
+* `oecd_bank_data.csv`
+
 
 ## Common outputs
 
