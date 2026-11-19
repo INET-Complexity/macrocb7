@@ -1088,8 +1088,8 @@ class SyntheticWASPopulation(SyntheticPopulation):
         ``Two-Year Savings`` is one survey household's two-year GBP flow. ``Income`` is a
         quarterly flow for ``scale`` real households, so annual model saving is
         ``(Two-Year Savings / 2) * scale`` and annual model income is ``Income * yearly_factor``.
-        The rate is clipped to [0, 1], so the marginal propensities to save and to consume
-        both stay in that range.
+        The rate is then clipped to ``[-1, 1 - investment rate]``. The upper bound keeps the
+        consumption residual non-negative. Call this after the investment rate is final.
         """
         if "Two-Year Savings" not in self.household_data.columns:
             # Direct saving-rate fallback (5%) when the source amount column is absent.
@@ -1100,15 +1100,21 @@ class SyntheticWASPopulation(SyntheticPopulation):
             self.household_data["Saving Rate"] = 0.05
             self.household_data["Saving"] = 0.05 * income
             self.household_data["Two-Year Savings"] = 2.0 * self.household_data["Saving"]
-            return
+        else:
+            two_year_savings = self.household_data["Two-Year Savings"].fillna(0)
+            annual_saving = (two_year_savings / 2.0) * self.scale
+            self.household_data["Saving"] = annual_saving
 
-        two_year_savings = self.household_data["Two-Year Savings"].fillna(0)
-        annual_saving = (two_year_savings / 2.0) * self.scale
-        self.household_data["Saving"] = annual_saving
+            annual_income = (self.household_data["Income"].fillna(0) * self.yearly_factor).replace(0, np.nan)
+            self.household_data["Saving Rate"] = (annual_saving / annual_income).fillna(0)
 
-        annual_income = (self.household_data["Income"].fillna(0) * self.yearly_factor).replace(0, np.nan)
-        saving_rate = (annual_saving / annual_income).fillna(0)
-        self.household_data["Saving Rate"] = saving_rate.clip(lower=0, upper=1)
+        if "Investment Rate" in self.household_data.columns:
+            investment_rate = self.household_data["Investment Rate"].fillna(0).to_numpy(dtype=float)
+        else:
+            investment_rate = np.zeros(len(self.household_data))
+        self.household_data["Saving Rate"] = clip_saving_rate(
+            self.household_data["Saving Rate"].to_numpy(dtype=float), investment_rate
+        )
 
     def set_household_investment_rates(
         self,
@@ -1170,6 +1176,7 @@ class SyntheticWASPopulation(SyntheticPopulation):
             consumption_weights_=self.consumption_weights,
             saving_rates_=self.household_data["Saving Rate"].values,
             tau_vat_=0,
+            investment_rates_=self.household_data["Investment Rate"].values,
         )
         return current_hh_consumption
 
@@ -1180,83 +1187,32 @@ class SyntheticWASPopulation(SyntheticPopulation):
         positive_saving_rates_only: bool = True,
         independents: Optional[list[str]] = None,
     ) -> None:
-        """
-        Normalizes the household consumption based on the input parameters.
-        This is necessary because we need to match the household consumption to the IOT data.
+        """Set consumption as the residual of the saving rate and the investment rate.
 
-        We first adjust the savings rate of the households by multiplying it with a factor that ensures that the total
-        consumption of the households across all sectors and income quantiles matches the aggregate household consumption.
-
-        Next, we need to make sure that the different consumption shares of the different quantiles match the aggregate household consumption
-        for each sector. We do this by solving a constrained optimisation problem, where the constraints are that the consumptions match,
-        and that is set up so that the consumption shares are a weighted average of the consumption shares of the quantiles
-        (from the consumption_weights attribute) and of the averaged consumption shares over all quantiles.
-
-        This attempts to get consumption shares that are not too far from the quantile data, but that also match the aggregate consumption.
+        Both rates are already final. The consumption propensity is
+        ``max(1 - saving rate - investment rate, 0)``. It can exceed 1 when the
+        saving rate is negative. Consumption is that propensity times income,
+        divided by ``1 + VAT``. ``iot_hh_consumption`` is retained for the caller
+        and is not used to rewrite the saving rate.
 
         Args:
-            iot_hh_consumption (np.ndarray | pd.Series): The household consumption to be normalized.
+            iot_hh_consumption (np.ndarray | pd.Series): Unused input-output consumption total.
             vat (float): The value-added tax rate.
-            positive_saving_rates_only (bool, optional): When True, scale the rates again so the total still matches after the first adjustment. The stored rate is then clipped to [0, 1]. Defaults to True.
+            positive_saving_rates_only (bool, optional): Unused. Kept for the existing caller.
             independents (Optional[list[str]], optional): List of independent variables. Defaults to None.
         """
+        _ = (iot_hh_consumption, positive_saving_rates_only)
         if independents is None:
             independents = ["Income", "Debt"]
-        cons_weights = self.consumption_weights
-        income = self.household_data["Income"].values
-        sr = self.household_data["Saving Rate"].values
-        current_hh_consumption = default_desired_consumption(
-            income_=income,
-            consumption_weights_=cons_weights,
-            saving_rates_=sr,
-            tau_vat_=vat,
-        )
-
-        # Adjust saving rates
-        current_total = current_hh_consumption.sum()
-        if not np.isfinite(current_total) or current_total == 0:
-            logging.warning(
-                "WAS consumption normalization: current consumption total is non-finite or zero; skipping rescale."
-            )
-            factor = 1.0
+        saving_rate = self.household_data["Saving Rate"].fillna(0).to_numpy(dtype=float)
+        if "Investment Rate" in self.household_data.columns:
+            investment_rate = self.household_data["Investment Rate"].fillna(0).to_numpy(dtype=float)
         else:
-            factor = iot_hh_consumption.sum() / current_total
-        self.household_data["Saving Rate"] = 1 - (1 - self.household_data["Saving Rate"]) * factor
-        if positive_saving_rates_only:
-            sr = self.household_data["Saving Rate"].values
-            current_hh_consumption = default_desired_consumption(
-                income_=income,
-                consumption_weights_=cons_weights,
-                saving_rates_=sr,
-                tau_vat_=vat,
-            )
-            diff = iot_hh_consumption.sum() - current_hh_consumption.sum()
-            inc_sr = (1.0 / (1 + vat) * np.outer(cons_weights, sr * income).T).sum()
-            if not np.isfinite(inc_sr) or inc_sr == 0:
-                logging.warning(
-                    "WAS consumption normalization: income-weighted savings sum is non-finite or zero; "
-                    "skipping rescale (n=%d).",
-                    len(income),
-                )
-                factor = 1.0
-            else:
-                factor = 1.0 - diff / inc_sr
-            sr = np.nan_to_num(sr, nan=0.0, posinf=0.0, neginf=0.0)
-            if (not np.isfinite(factor)) or (factor <= 0):
-                logging.warning(
-                    "WAS consumption normalization (guard step2): factor is non-finite/non-positive (%.6g); "
-                    "keeping current Saving Rate unchanged before step2 scaling.",
-                    float(factor),
-                )
-                sr_after = sr
-            else:
-                sr_after = factor * sr
-            self.household_data["Saving Rate"] = sr_after
-
-        self.household_data["Saving Rate"] = self.household_data["Saving Rate"].clip(lower=0, upper=1)
-        safe_income = self.household_data["Income"].fillna(0)
-        safe_sr = self.household_data["Saving Rate"].fillna(0)
-        self.household_data["Consumption"] = 1 / (1 + vat) * (1 - safe_sr) * safe_income
+            investment_rate = np.zeros(len(self.household_data))
+        propensity = np.maximum(1.0 - saving_rate - investment_rate, 0.0)
+        self.household_data["Consumption"] = propensity * self.household_data["Income"].fillna(0).to_numpy(
+            dtype=float
+        ) / (1.0 + vat)
 
         # Overwrite the model
         fit_linear(
@@ -1628,17 +1584,21 @@ def default_desired_consumption(
     consumption_weights_: np.ndarray,
     saving_rates_: np.ndarray,
     tau_vat_: float,
+    investment_rates_: np.ndarray | None = None,
 ) -> np.ndarray:
-    """
-    Calculate default desired consumption from WAS data.
+    """Consumption by industry from the residual of the saving and investment rates."""
+    if investment_rates_ is None:
+        investment_rates_ = np.zeros_like(saving_rates_)
+    propensity = np.maximum(1.0 - saving_rates_ - investment_rates_, 0.0)
+    return 1.0 / (1 + tau_vat_) * np.outer(consumption_weights_, propensity * income_).T
 
-    Args:
-        income_ (np.ndarray): Income array.
-        consumption_weights_ (np.ndarray): Consumption weights.
-        saving_rates_ (np.ndarray): Saving rates.
-        tau_vat_ (float): VAT rate.
 
-    Returns:
-        np.ndarray: Desired consumption.
+def clip_saving_rate(saving_rate: np.ndarray, investment_rate: np.ndarray) -> np.ndarray:
+    """Clip the saving rate to ``[-1, 1 - investment rate]``.
+
+    When the investment rate exceeds 2, the upper bound is below -1 and the
+    saving rate is set to ``1 - investment rate``, which leaves a zero residual.
     """
-    return 1.0 / (1 + tau_vat_) * np.outer(consumption_weights_, (1 - saving_rates_) * income_).T
+    upper = 1.0 - np.asarray(investment_rate, dtype=float)
+    lower = np.minimum(-1.0, upper)
+    return np.clip(np.asarray(saving_rate, dtype=float), lower, upper)

@@ -58,6 +58,32 @@ class TestDefaultHouseholdConsumption:
 
         assert np.allclose(result, expected_consumption_per_industry, rtol=0.1)
 
+    def test_consumption_is_residual_of_saving_and_investment(self):
+        """Consumption propensity is clip(1 - saving rate - investment rate, 0, 1)."""
+        consumption_obj = DefaultHouseholdConsumption(
+            consumption_smoothing_fraction=0.0,
+            consumption_smoothing_window=1,
+            minimum_consumption_fraction=0.0,
+        )
+        n_households = 2
+        result = consumption_obj.compute_target_consumption(
+            expected_inflation=0.0,
+            current_cpi=1.0,
+            initial_cpi=1.0,
+            historic_consumption_sum=np.zeros((2, n_households)),
+            saving_rates=np.array([0.2, 0.6]),
+            income=np.full(n_households, 100.0),
+            household_benefits=np.zeros(n_households),
+            consumption_weights=np.array([1.0]),
+            consumption_weights_by_income=np.zeros((1, n_households)),
+            exogenous_total_consumption=np.zeros(1),
+            current_time=0,
+            take_consumption_weights_by_income_quantile=False,
+            tau_vat=0.2,
+            investment_rates=np.array([0.1, 0.5]),
+        )
+        assert np.allclose(result.ravel(), [0.7 * 100.0 / 1.2, 0.0])
+
     def test_minimum_consumption_threshold(self):
         """Test that minimum consumption threshold is respected."""
         consumption_obj = DefaultHouseholdConsumption(

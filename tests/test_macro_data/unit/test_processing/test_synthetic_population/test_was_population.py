@@ -209,7 +209,7 @@ def test_saving_rates_fallback_to_5pct_when_two_year_savings_missing(
 def test_saving_rates_computed_when_two_year_savings_present(
     caplog: pytest.LogCaptureFixture,
 ):
-    """Rate = (savings/2)·scale / (income·yearly_factor), clipped to [0, 1].
+    """Rate = (savings/2)·scale / (income·yearly_factor), then clipped to [-1, 1 - investment rate].
 
     The minimal population has ``scale=1`` and ``yearly_factor=4``, so each rate is the
     unscaled annual-saving / quarterly-income ratio divided by 4.
@@ -253,8 +253,8 @@ def test_saving_rates_invariant_to_scale_when_income_is_scaled(
     population.set_household_saving_rates()
 
     sr = population.household_data["Saving Rate"].values
-    expected = np.clip((two_year / 2) / survey_annual_income, 0, 1)
-    assert sr == pytest.approx(expected)
+    raw = (two_year / 2) / survey_annual_income
+    assert sr == pytest.approx(np.clip(raw, -1, 1))
     assert not _unavailable_warnings(caplog, "Two-Year Savings")
 
 
@@ -278,46 +278,49 @@ def test_deposits_fallback_when_savings_column_missing(
     assert len(warn_msgs) == 1, f"Expected a single fallback WARNING; got: {warn_msgs}"
 
 
-def test_consumption_normalization_guards_against_zero_income(
-    caplog: pytest.LogCaptureFixture,
-    monkeypatch: pytest.MonkeyPatch,
-):
-    """All-zero income triggers both the step1 current-total guard and the step2 income-weighted guard.
+def test_saving_rate_clipped_to_investment_bounds():
+    """Saving rate is clipped to [-1, 1 - investment rate] after the raw ratio."""
+    income = np.array([100.0, 100.0, 100.0, 100.0])
+    raw = np.array([-3.0, 0.2, 2.0, 0.0])
+    investment = np.array([0.2, 0.0, 0.4, 2.5])
+    households = pd.DataFrame(
+        {
+            "HID": [1, 2, 3, 4],
+            "Income": income,
+            "Two-Year Savings": raw * income * 4 * 2,
+            "Investment Rate": investment,
+        }
+    )
+    population = _make_minimal_population(households)
 
-    The downstream ``fit_linear`` regression is not under test here (zero-variance
-    inputs would make sklearn raise ``ValueError`` regardless of our guards), so
-    we stub it with a no-op. The test's purpose is to verify the guard-branch
-    WARNINGs fire on degenerate inputs.
-    """
+    population.set_household_saving_rates()
+
+    assert population.household_data["Saving Rate"].tolist() == pytest.approx([-1.0, 0.2, 0.6, -1.5])
+
+
+def test_consumption_is_residual_of_saving_and_investment(monkeypatch: pytest.MonkeyPatch):
+    """Consumption propensity is max(1 - saving rate - investment rate, 0) and may exceed 1."""
     monkeypatch.setattr(
         "macro_data.processing.synthetic_population.was_synthetic_population.fit_linear",
         lambda **_: None,
     )
     households = pd.DataFrame(
         {
-            "HID": [1, 2, 3],
-            "Income": [0.0, 0.0, 0.0],
-            "Saving Rate": [0.1, 0.2, 0.3],
-            "Debt": [0.0, 0.0, 0.0],
+            "HID": [1, 2, 3, 4],
+            "Income": [100.0, 100.0, 0.0, 100.0],
+            "Saving Rate": [0.2, 0.7, 0.3, -0.5],
+            "Investment Rate": [0.1, 0.5, 0.0, 0.1],
+            "Debt": [0.0, 0.0, 0.0, 0.0],
         }
     )
     population = _make_minimal_population(households)
-    caplog.set_level(logging.WARNING)
 
-    iot_hh_consumption = np.array([1e6, 1e6, 1e6])
-    population.normalise_household_consumption(
-        iot_hh_consumption=iot_hh_consumption,
-        vat=0.2,
+    population.normalise_household_consumption(iot_hh_consumption=np.array([1.0]), vat=0.2)
+
+    assert population.household_data["Saving Rate"].tolist() == [0.2, 0.7, 0.3, -0.5]
+    assert population.household_data["Consumption"].tolist() == pytest.approx(
+        [100 * 0.7 / 1.2, 0.0, 0.0, 100 * 1.4 / 1.2]
     )
-
-    assert np.isfinite(population.household_data["Saving Rate"].values).all()
-    warn_msgs = [r.getMessage() for r in caplog.records if r.levelno == logging.WARNING]
-    assert any(
-        "current consumption total is non-finite or zero" in m for m in warn_msgs
-    ), f"Expected step1 current-total guard WARNING. Got: {warn_msgs}"
-    assert any(
-        "income-weighted savings sum" in m for m in warn_msgs
-    ), f"Expected step2 income-weighted guard WARNING. Got: {warn_msgs}"
 
 
 def test_wealth_distribution_fallback_when_inputs_nonfinite(
