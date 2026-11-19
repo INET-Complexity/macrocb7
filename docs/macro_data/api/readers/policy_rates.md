@@ -4,7 +4,7 @@ Expected files:
 
 - `bis_cb_policy_rates.csv` - Bank for International Settlements (BIS), Central bank policy rates
 
-API: https://data.bis.org/static/bulk/WS_CBPOL_csv_col.zip
+API: https://stats.bis.org/api/v2/data/dataflow/BIS/WS_CBPOL/1.0
 
 Especial cases:
 - `policy_rate_sgp.csv` - if country code is SGP (Singapore). MAS SORA daily series.
