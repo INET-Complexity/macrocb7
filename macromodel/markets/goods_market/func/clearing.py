@@ -9,11 +9,15 @@ multiple clearing mechanisms:
    - Supply chain persistence
    - Excess demand handling
 
-2. Pro-rata Clearing:
+2. Fast ZI Clearing:
+   - Same buyer and seller draws as the default clearer
+   - Compiled matching, with industries cleared in parallel
+
+3. Pro-rata Clearing:
    - Proportional allocation based on demands
    - Aggregate supply/demand balancing
 
-3. Water Bucket Clearing:
+4. Water Bucket Clearing:
    - Network flow based allocation
    - Trade proportion preservation
    - Priority-based routing
@@ -42,6 +46,7 @@ from macromodel.markets.goods_market.func.lib_default import (
     handle_transaction,
     update_supply_chain,
 )
+from macromodel.markets.goods_market.func.lib_default_fast import clear_fast_zi_goods_market
 from macromodel.markets.goods_market.func.lib_pro_rata import (
     collect_buyer_info,
     collect_seller_info,
@@ -490,6 +495,48 @@ class DefaultGoodsMarketClearer(GoodsMarketClearer):
                 )
 
         # Clean up
+        if self.remedy_rounding_errors:
+            clean_rounding_errors(goods_market_participants=goods_market_participants)
+
+
+
+class FastZIGoodsMarketClearer(GoodsMarketClearer):
+    """Compiled zero-intelligence goods-market clearing.
+
+    Buyers are drawn at random, priority-1 buyers first. Sellers are drawn with
+    probability proportional to initial production and price. Each trade is the
+    minimum of the buyer's demand and the seller's stock. Industries are packed
+    into arrays and cleared in parallel.
+    """
+
+    def clear(
+        self,
+        goods_market_participants: dict[str, list[Agent]],
+        n_industries: int,
+        default_origin_trade_proportions: np.ndarray,
+        default_destin_trade_proportions: np.ndarray,
+        buyer_priorities: dict[str, np.ndarray],
+        previous_supply_chain: dict[int, dict[Agent, dict[int, list[Tuple[Agent, int]]]]],
+        current_supply_chain: dict[int, dict[Agent, dict[int, list[Tuple[Agent, int]]]]],
+        row_index: int = -1,
+    ) -> None:
+        """Match buyers and sellers in a compiled loop, with industries in parallel.
+
+        Seller selection does not read the supply chain, so this pass does not
+        record one. Unmet demand is left on buyers as remaining excess goods.
+        """
+        clear_fast_zi_goods_market(
+            goods_market_participants=goods_market_participants,
+            n_industries=n_industries,
+            price_temperature=self.price_temperature,
+            distribution_type=self.seller_selection_distribution_type,
+        )
+        for participants in goods_market_participants.values():
+            for transactor in participants:
+                if transactor.transactor_buyer_states.get("Value Type") != ValueType.NONE:
+                    transactor.transactor_buyer_states["Remaining Excess Goods"] = (
+                        transactor.transactor_buyer_states["Remaining Goods"].copy()
+                    )
         if self.remedy_rounding_errors:
             clean_rounding_errors(goods_market_participants=goods_market_participants)
 
