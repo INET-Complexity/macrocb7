@@ -224,6 +224,7 @@ class CentralGovernment(Agent):
         current_estimated_ppi_inflation: float,
         current_unemployment_rate: float,
         current_estimated_growth: float,
+        current_estimated_cpi_inflation: float = 0.0,
     ) -> None:
         """Update social benefit levels based on economic conditions.
 
@@ -239,6 +240,7 @@ class CentralGovernment(Agent):
             current_estimated_ppi_inflation (float): Current inflation estimate
             current_unemployment_rate (float): Current unemployment rate
             current_estimated_growth (float): Estimated economic growth
+            current_estimated_cpi_inflation (float): Current CPI inflation estimate
         """
         all_ppi_inflation = np.concatenate(
             (
@@ -257,6 +259,7 @@ class CentralGovernment(Agent):
                     current_estimated_growth=current_estimated_growth,
                     current_unemployment_rate=current_unemployment_rate,
                     model=self.states["unemployment_benefits_model"],
+                    current_estimated_cpi_inflation=current_estimated_cpi_inflation,
                 )
             ]
         )
@@ -270,6 +273,7 @@ class CentralGovernment(Agent):
                     current_estimated_growth=current_estimated_growth,
                     current_unemployment_rate=current_unemployment_rate,
                     model=self.states["other_benefits_model"],
+                    current_estimated_cpi_inflation=current_estimated_cpi_inflation,
                 )
             ]
         )

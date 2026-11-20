@@ -4,9 +4,12 @@ from pydantic import BaseModel
 
 
 class SocialBenefits(BaseModel):
-    name: Literal["ConstantSocialBenefitsSetter", "DefaultSocialBenefitsSetter", "GrowthSocialBenefitsSetter"] = (
-        "GrowthSocialBenefitsSetter"
-    )
+    name: Literal[
+        "ConstantSocialBenefitsSetter",
+        "CPISocialBenefitsSetter",
+        "DefaultSocialBenefitsSetter",
+        "GrowthSocialBenefitsSetter",
+    ] = "CPISocialBenefitsSetter"
     path_name: str = "social_benefits"
     parameters: dict = {}
 

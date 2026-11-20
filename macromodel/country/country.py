@@ -563,6 +563,7 @@ class Country:
             current_estimated_ppi_inflation=self.economy.ts.current("estimated_ppi_inflation")[0],
             current_unemployment_rate=self.economy.ts.current("unemployment_rate")[0],
             current_estimated_growth=self.economy.ts.current("estimated_growth")[0],
+            current_estimated_cpi_inflation=self.economy.ts.current("estimated_cpi_inflation")[0],
         )
 
         # Individuals update their income from unemployment benefits

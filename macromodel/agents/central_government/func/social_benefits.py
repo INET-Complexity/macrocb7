@@ -43,6 +43,7 @@ class SocialBenefitsSetter(ABC):
         current_estimated_growth: float,
         current_unemployment_rate: float,
         model: Optional[Any],
+        current_estimated_cpi_inflation: float = 0.0,
     ) -> float:
         """Calculate unemployment benefit levels.
 
@@ -59,6 +60,7 @@ class SocialBenefitsSetter(ABC):
             current_estimated_growth (float): Expected economic growth rate
             current_unemployment_rate (float): Current unemployment rate
             model (Optional[Any]): Statistical model for benefit prediction
+            current_estimated_cpi_inflation (float): Expected CPI inflation this period
 
         Returns:
             float: New unemployment benefit level
@@ -73,6 +75,7 @@ class SocialBenefitsSetter(ABC):
         current_estimated_growth: float,
         current_unemployment_rate: float,
         model: Optional[Any],
+        current_estimated_cpi_inflation: float = 0.0,
     ) -> float:
         """Calculate regular household transfer levels.
 
@@ -89,6 +92,7 @@ class SocialBenefitsSetter(ABC):
             current_estimated_growth (float): Expected economic growth rate
             current_unemployment_rate (float): Current unemployment rate
             model (Optional[Any]): Statistical model for transfer prediction
+            current_estimated_cpi_inflation (float): Expected CPI inflation this period
 
         Returns:
             float: New regular transfer amount
@@ -117,6 +121,7 @@ class ConstantSocialBenefitsSetter(SocialBenefitsSetter):
         current_estimated_growth: float,
         current_unemployment_rate: float,
         model: Optional[Any],
+        current_estimated_cpi_inflation: float = 0.0,
     ) -> float:
         """Keep unemployment benefits constant.
 
@@ -137,6 +142,7 @@ class ConstantSocialBenefitsSetter(SocialBenefitsSetter):
         current_estimated_growth: float,
         current_unemployment_rate: float,
         model: Optional[Any],
+        current_estimated_cpi_inflation: float = 0.0,
     ) -> float:
         """Keep regular transfers constant.
 
@@ -173,6 +179,7 @@ class GrowthSocialBenefitsSetter(SocialBenefitsSetter):
         current_estimated_growth: float,
         current_unemployment_rate: float,
         model: Optional[Any],
+        current_estimated_cpi_inflation: float = 0.0,
     ) -> float:
         """Calculate growth-adjusted unemployment benefits.
 
@@ -193,6 +200,7 @@ class GrowthSocialBenefitsSetter(SocialBenefitsSetter):
         current_estimated_growth: float,
         current_unemployment_rate: float,
         model: Optional[Any],
+        current_estimated_cpi_inflation: float = 0.0,
     ) -> float:
         """Calculate growth-adjusted regular transfers.
 
@@ -206,6 +214,53 @@ class GrowthSocialBenefitsSetter(SocialBenefitsSetter):
             float: Growth-adjusted transfer amount
         """
         return (1 + current_estimated_growth) * prev_regular_transfer_to_households
+
+
+class CPISocialBenefitsSetter(SocialBenefitsSetter):
+    """Implementation of CPI-indexed social benefits.
+
+    This class uprates unemployment benefits and regular transfers by expected
+    CPI inflation, holding their real value constant. Benefits fall in nominal
+    terms during deflation, so they cannot become an expanding real anchor.
+    """
+
+    def compute_unemployment_benefits(
+        self,
+        prev_unemployment_benefits: float,
+        historic_ppi_inflation: np.ndarray,
+        current_estimated_growth: float,
+        current_unemployment_rate: float,
+        model: Optional[Any],
+        current_estimated_cpi_inflation: float = 0.0,
+    ) -> float:
+        """Uprate unemployment benefits by expected CPI inflation.
+
+        Args:
+            [same as parent class]
+
+        Returns:
+            float: CPI-indexed unemployment benefit level
+        """
+        return (1 + current_estimated_cpi_inflation) * prev_unemployment_benefits
+
+    def compute_regular_transfer_to_households(
+        self,
+        prev_regular_transfer_to_households: float,
+        historic_ppi_inflation: np.ndarray,
+        current_estimated_growth: float,
+        current_unemployment_rate: float,
+        model: Optional[Any],
+        current_estimated_cpi_inflation: float = 0.0,
+    ) -> float:
+        """Uprate regular transfers by expected CPI inflation.
+
+        Args:
+            [same as parent class]
+
+        Returns:
+            float: CPI-indexed transfer amount
+        """
+        return (1 + current_estimated_cpi_inflation) * prev_regular_transfer_to_households
 
 
 class DefaultSocialBenefitsSetter(SocialBenefitsSetter):
@@ -230,6 +285,7 @@ class DefaultSocialBenefitsSetter(SocialBenefitsSetter):
         current_estimated_growth: float,
         current_unemployment_rate: float,
         model: Optional[Any],
+        current_estimated_cpi_inflation: float = 0.0,
     ) -> float:
         """Calculate model-based unemployment benefits.
 
@@ -254,6 +310,7 @@ class DefaultSocialBenefitsSetter(SocialBenefitsSetter):
         current_estimated_growth: float,
         current_unemployment_rate: float,
         model: Optional[Any],
+        current_estimated_cpi_inflation: float = 0.0,
     ) -> float:
         """Calculate model-based regular transfers.
 
