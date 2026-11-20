@@ -4,6 +4,7 @@ import numpy as np
 import pandas as pd
 
 from macromodel.configurations import HousingMarketConfiguration
+from macromodel.timeseries import TimeSeries
 from macromodel.markets.housing_market.func.clearing import (
     AutomaticHousingMarketClearer,
     DefaultHousingMarketClearer,
@@ -45,6 +46,58 @@ def _market_counter_ts():
         total_number_of_bought_houses=[],
         total_number_of_newly_rented_houses=[],
     )
+
+
+def test_linear_regression_matches_polyfit_on_finite_data():
+    x = np.array([1.0, 2.0, 4.0])
+    y = np.array([3.0, 5.0, 9.0])
+    np.testing.assert_allclose(HousingMarket._perform_linear_regression(x, y), np.polyfit(x, y, deg=1))
+
+
+def test_linear_regression_drops_nonfinite_pairs():
+    x = np.array([1.0, np.nan, 2.0, np.inf])
+    y = np.array([2.0, 5.0, 4.0, 9.0])
+    finite = np.array([1.0, 2.0])
+    np.testing.assert_allclose(
+        HousingMarket._perform_linear_regression(x, y),
+        np.polyfit(finite, 2.0 * finite, deg=1),
+    )
+
+
+def test_linear_regression_returns_fallback_when_the_fit_is_unidentified():
+    previous = np.array([1.25, 0.5])
+    for x, y in (
+        (np.array([]), np.array([])),
+        (np.array([0.0, 0.0]), np.array([10.0, 12.0])),
+        (np.array([np.nan, np.inf]), np.array([10.0, 12.0])),
+        (np.array([1e-320, 1e-320]), np.array([1.0, 2.0])),
+    ):
+        coef = HousingMarket._perform_linear_regression(x, y, fallback=previous)
+        np.testing.assert_allclose(coef, previous)
+        assert coef is not previous
+
+
+def test_price_regression_keeps_previous_coefficients_when_values_are_degenerate():
+    """Regression: a sale batch LAPACK cannot factor must not abort the run."""
+    previous = np.array([1.0, 0.0])
+    market = object.__new__(HousingMarket)
+    market.ts = TimeSeries(
+        observed_fraction_value_price=previous.copy(),
+        price_value_histogram=np.array([]),
+    )
+    market.states = {
+        "current_sales": pd.DataFrame(
+            {
+                "sales_types": ["Sell", "Sell"],
+                "property_value": [0.0, 0.0],
+                "price_or_rent": [10.0, 12.0],
+            }
+        )
+    }
+
+    coef = market.compute_observed_fraction_value_price()
+
+    np.testing.assert_allclose(coef, previous)
 
 
 def test_from_data_preserves_household_and_property_ids(test_config):

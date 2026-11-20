@@ -410,30 +410,51 @@ class HousingMarket:
         return feasible_sales.reset_index(drop=True)
 
     @staticmethod
-    def _perform_linear_regression(x: np.ndarray, y: np.ndarray) -> np.ndarray:
-        """Perform linear regression with error handling.
+    def _perform_linear_regression(
+        x: np.ndarray,
+        y: np.ndarray,
+        fallback: np.ndarray | None = None,
+    ) -> np.ndarray:
+        """Fit y = slope * x + intercept.
 
-        This utility method fits a linear relationship between two arrays,
-        handling edge cases and numerical issues. Used primarily for
-        price-value and rent-value relationship calculations.
+        Non-finite observations are dropped. The fit is unidentified when no
+        finite pair remains, or when every x is zero (or so small that the
+        Vandermonde column scale underflows). In those cases np.polyfit asks
+        LAPACK to scale by zero and raises LinAlgError ("SVD did not converge").
 
         Args:
             x: Independent variable array
             y: Dependent variable array
+            fallback: Coefficients to return when the fit is unidentified.
+                Defaults to [0, 0].
 
         Returns:
             np.ndarray: Regression coefficients [slope, intercept]
-                Returns [0, 0] if input arrays are empty
-
-        Note:
-            Suppresses warnings during fitting to handle potential
-            numerical instabilities.
         """
-        if len(x) == 0 or len(y) == 0:
-            return np.zeros(2)
+        unresolved = np.zeros(2) if fallback is None else np.asarray(fallback, dtype=float).copy()
+        x = np.asarray(x, dtype=float).ravel()
+        y = np.asarray(y, dtype=float).ravel()
+        n = min(x.size, y.size)
+        if n == 0:
+            return unresolved
+        valid = np.isfinite(x[:n]) & np.isfinite(y[:n])
+        x = x[:n][valid]
+        y = y[:n][valid]
+        # np.polyfit scales the Vandermonde columns by their Euclidean norm.
+        # A zero norm (every x is 0, or x**2 underflows) is the illegal
+        # DLASCLS parameter that aborts the least-squares solve.
+        x_scale = float(np.sqrt(np.dot(x, x))) if x.size else 0.0
+        if x.size == 0 or not np.isfinite(x_scale) or x_scale == 0.0:
+            return unresolved
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
-            return np.array(np.polyfit(x, y, deg=1))
+            try:
+                coef = np.asarray(np.polyfit(x, y, deg=1), dtype=float)
+            except np.linalg.LinAlgError:
+                return unresolved
+        if coef.shape != (2,) or not np.all(np.isfinite(coef)):
+            return unresolved
+        return coef
 
     def compute_observed_fraction_value_price(self) -> np.ndarray:
         """Calculate the relationship between property values and sale prices.
@@ -445,7 +466,8 @@ class HousingMarket:
         Returns:
             np.ndarray: Regression coefficients [slope, intercept] representing
                 the relationship between property values and sale prices.
-                Returns current ratio if no sales occurred.
+                Returns the current coefficients if no sales occurred, or if
+                this period's sales do not identify a line.
 
         Note:
             The ratio helps track market efficiency and price discovery,
@@ -460,8 +482,9 @@ class HousingMarket:
         if len(current_sells) == 0:
             return self.ts.current("observed_fraction_value_price")
         return self._perform_linear_regression(
-            current_sells["property_value"].values,
-            current_sells["price_or_rent"].values,
+            property_value,
+            sale_price,
+            fallback=self.ts.current("observed_fraction_value_price"),
         )
 
     def compute_observed_fraction_rent_value(self) -> np.ndarray:
@@ -474,24 +497,25 @@ class HousingMarket:
         Returns:
             np.ndarray: Regression coefficients [slope, intercept] representing
                 the relationship between property values and rental rates.
-                Returns current ratio if no rentals occurred.
+                Returns the current coefficients if no rentals occurred, or if
+                this period's rentals do not identify a line.
 
         Note:
             The ratio helps track rental market efficiency and yield rates,
             providing insights into investment returns and market balance.
         """
         current_rentals = self.states["current_sales"].loc[self.states["current_sales"]["sales_types"] == "Rental"]
-        self.ts.rent_value_histogram.append(
-            get_histogram(
-                current_rentals["price_or_rent"].values / current_rentals["property_value"].values,
-                None,
-            )
-        )
+        rent = current_rentals["price_or_rent"].to_numpy(dtype=float)
+        property_value = current_rentals["property_value"].to_numpy(dtype=float)
+        value_is_positive = np.isfinite(property_value) & (property_value != 0.0) & np.isfinite(rent)
+        rent_to_value = np.divide(rent, property_value, out=np.ones_like(rent), where=value_is_positive)
+        self.ts.rent_value_histogram.append(get_histogram(rent_to_value[value_is_positive], None))
         if len(current_rentals) == 0:
             return self.ts.current("observed_fraction_rent_value")
         return self._perform_linear_regression(
-            current_rentals["price_or_rent"].values,
-            current_rentals["property_value"].values,
+            rent,
+            property_value,
+            fallback=self.ts.current("observed_fraction_rent_value"),
         )
 
     def process_housing_market_clearing(
