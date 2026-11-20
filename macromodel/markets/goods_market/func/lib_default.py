@@ -299,7 +299,8 @@ def get_random_buyer(
             for c in gmps
         ]
     )
-    chosen_country = np.random.choice(gmps, p=n_buyers_by_country / np.sum(n_buyers_by_country))
+    # Draw an index: np.random.choice on the keys would cast them to fixed-width strings
+    chosen_country = gmps[np.random.choice(len(gmps), p=n_buyers_by_country / np.sum(n_buyers_by_country))]
 
     # Then choose the type of buyer
     n_buyers_by_agent = np.array(
