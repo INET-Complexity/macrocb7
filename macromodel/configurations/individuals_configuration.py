@@ -32,7 +32,7 @@ class LabourInputsFunction(BaseModel):
     name: Literal["ScaledIndividualsProductivitySetter", "ConstantIndividualsLabourInputsSetter"] = (
         "ScaledIndividualsProductivitySetter"
     )
-    parameters: dict[str, Any] = {"decrease_unemployed": 0.0, "increase_employed": 0.0}
+    parameters: dict[str, Any] = {"decrease_unemployed": 0.003, "increase_employed": 0.003}
 
 
 class ReservationWagesFunction(BaseModel):
@@ -42,7 +42,7 @@ class ReservationWagesFunction(BaseModel):
 
     path_name: str = "reservation_wages"
     name: Literal["DefaultReservationWageSetter"] = "DefaultReservationWageSetter"
-    parameters: dict[str, Any] = {"unemployed_reservation_wage_timespan": 0}
+    parameters: dict[str, Any] = {"unemployed_reservation_wage_timespan": 4}
 
 
 class IndividualsFunctions(BaseModel):
