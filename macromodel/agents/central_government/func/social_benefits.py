@@ -176,8 +176,7 @@ class GrowthSocialBenefitsSetter(SocialBenefitsSetter):
     ) -> float:
         """Calculate growth-adjusted unemployment benefits.
 
-        Increases benefits when growth is negative and maintains
-        them when growth is positive, providing counter-cyclical support.
+        Increases benefits when growth is positive and decreases them when growth is negative.
 
         Args:
             [same as parent class]
@@ -185,7 +184,7 @@ class GrowthSocialBenefitsSetter(SocialBenefitsSetter):
         Returns:
             float: Growth-adjusted unemployment benefit level
         """
-        return max(1.0, 1 / (1 + current_estimated_growth)) * prev_unemployment_benefits
+        return max(1.0, 1 + current_estimated_growth) * prev_unemployment_benefits
 
     def compute_regular_transfer_to_households(
         self,
