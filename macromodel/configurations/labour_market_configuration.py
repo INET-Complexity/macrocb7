@@ -39,21 +39,21 @@ class Clearing(BaseModel):
     """
 
     name: Literal["NoLabourMarketClearer", "DefaultLabourMarketClearer", "PolednaLabourMarketClearer"] = (
-        "PolednaLabourMarketClearer"
+        "DefaultLabourMarketClearer"
     )
     parameters: dict[str, Any] = {
         "compare_with_normalised_inputs": True,
         "round_target_employment": True,
         "allow_switching_industries": True,
         "consider_reservation_wages": True,
-        "firing_cost_fraction": 0.0,
-        "firing_speed": 0.25,
-        "hiring_cost_fraction": 0.0,
+        "firing_cost_fraction": 0.1,
+        "firing_speed": 0.5,
+        "hiring_cost_fraction": 0.2,
         "hiring_speed": 0.25,
-        "individuals_quitting": False,
-        "individuals_quitting_temperature": 0.25,
-        "optimised_hiring": True,
-        "random_firing_probability": 0.0,
+        "individuals_quitting": True,
+        "individuals_quitting_temperature": 0.01,
+        "optimised_hiring": False,
+        "random_firing_probability": 0.01,
         "sorted_firing": True,
     }
     path_name: str = "clearing"
