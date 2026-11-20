@@ -389,7 +389,7 @@ _MILLIONS = PlotSpec(unit="£ million", scale=1e-6)
 
 _PLOT_SPEC_OVERRIDES = {
     "Unemployment Rate": _FRACTION,
-    "GDP Growth": _FRACTION,
+    "GDP Growth_real": _FRACTION,
     "Central Bank Policy Rate": _FRACTION,
     "Retrofitted Housing Proportion": _FRACTION,
     "Household Insolvency Rate": _FRACTION,

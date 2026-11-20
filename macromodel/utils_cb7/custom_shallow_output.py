@@ -79,11 +79,6 @@ def _r_gdp_nominal(c):
     return np.asarray(c.economy.gdp_output(), dtype=float)
 
 
-def _r_gdp_growth(c):
-    """Return quarter-on-quarter growth in output-approach GDP."""
-    return np.asarray(c.economy.ts.get_aggregate("gdp_output_growth"), dtype=float)
-
-
 def _r_gov_debt(c):
     return c.central_government.ts.get_aggregate("debt")
 
@@ -269,6 +264,18 @@ def _r_gdp_real(c):
     )
 
 
+def _r_gdp_growth_real(c):
+    """Quarter-on-quarter growth in real output-approach GDP."""
+    real = np.asarray(_r_gdp_real(c), dtype=float).reshape(-1)
+    growth = np.full(real.shape, np.nan)
+    if real.size < 2:
+        return growth
+    prev = real[:-1]
+    ratio = np.divide(real[1:], prev, out=np.ones_like(prev), where=prev != 0.0)
+    growth[1:] = ratio - 1.0
+    return growth
+
+
 def _r_gov_debt_real(c):
     return _deflate(_r_gov_debt(c), _cpi(c))
 
@@ -351,7 +358,7 @@ REPORTING_VARIABLES = {
     # GDP
     "GDP_nominal": _r_gdp_nominal,
     "GDP_real": _r_gdp_real,
-    "GDP Growth": _r_gdp_growth,
+    "GDP Growth_real": _r_gdp_growth_real,
     # Price / deflator indices (unsuffixed)
     "CPI Level": _cpi,
     "Sector Price Index Electricity": lambda c: _fuel_price_index(c, _ELECTRICITY_CODES),
@@ -463,8 +470,8 @@ def custom_shallow_output(
 
     Creates a dataframe of specified model outputs and saves to csv.
 
-    Money stocks/flows use ``_nominal`` / ``_real`` suffixes. Rates and price
-    indices are unsuffixed.
+    Money stocks/flows and GDP growth use ``_nominal`` / ``_real`` suffixes.
+    Other rates and price indices are unsuffixed.
     """
     country = simulation.countries[country_code]
 
