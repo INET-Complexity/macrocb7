@@ -759,19 +759,18 @@ def clean_rounding_errors(goods_market_participants: dict[str, list[Agent]], dec
     """
     for country_name in goods_market_participants.keys():
         for transactor in goods_market_participants[country_name]:
-            transactor.transactor_seller_states["Remaining Goods"] = np.round(
-                transactor.transactor_seller_states["Remaining Goods"], decimals
-            )
-            transactor.transactor_buyer_states["Remaining Goods"] = np.round(
-                transactor.transactor_buyer_states["Remaining Goods"], decimals
-            )
-            if "Remaining Excess Goods" in transactor.transactor_seller_states.keys():
-                transactor.transactor_seller_states["Remaining Excess Goods"] = np.round(
-                    transactor.transactor_seller_states["Remaining Excess Goods"],
-                    decimals,
-                )
-            if "Remaining Excess Goods" in transactor.transactor_buyer_states.keys():
-                transactor.transactor_buyer_states["Remaining Excess Goods"] = np.round(
-                    transactor.transactor_buyer_states["Remaining Excess Goods"],
-                    decimals,
-                )
+            _round_market_array(transactor.transactor_seller_states, "Remaining Goods", decimals)
+            _round_market_array(transactor.transactor_buyer_states, "Remaining Goods", decimals)
+            _round_market_array(transactor.transactor_seller_states, "Remaining Excess Goods", decimals)
+            _round_market_array(transactor.transactor_buyer_states, "Remaining Excess Goods", decimals)
+
+
+def _round_market_array(state: dict, key: str, decimals: int) -> None:
+    """Round one market array, keeping the same object when it is already numeric."""
+    if key not in state:
+        return
+    values = state[key]
+    if isinstance(values, np.ndarray) and values.dtype.kind == "f":
+        np.round(values, decimals, out=values)
+        return
+    state[key] = np.round(np.asarray(values), decimals)

@@ -46,7 +46,9 @@ from macromodel.markets.goods_market.func.lib_default import (
     handle_transaction,
     update_supply_chain,
 )
-from macromodel.markets.goods_market.func.lib_default_fast import clear_fast_zi_goods_market
+from macromodel.markets.goods_market.func.lib_default_fast import (
+    clear_fast_zi_goods_market,
+)
 from macromodel.markets.goods_market.func.lib_pro_rata import (
     collect_buyer_info,
     collect_seller_info,
@@ -499,6 +501,18 @@ class DefaultGoodsMarketClearer(GoodsMarketClearer):
             clean_rounding_errors(goods_market_participants=goods_market_participants)
 
 
+def _record_unmet_demand(transactor: Agent) -> None:
+    """Copy unmet demand onto the buyer, reusing the excess array when it fits."""
+    buyers = transactor.transactor_buyer_states
+    if buyers.get("Value Type") == ValueType.NONE:
+        return
+    remaining = buyers["Remaining Goods"]
+    excess = buyers.get("Remaining Excess Goods")
+    if isinstance(excess, np.ndarray) and excess.shape == remaining.shape and excess.dtype == remaining.dtype:
+        np.copyto(excess, remaining)
+        return
+    buyers["Remaining Excess Goods"] = np.array(remaining, copy=True)
+
 
 class FastZIGoodsMarketClearer(GoodsMarketClearer):
     """Compiled zero-intelligence goods-market clearing.
@@ -533,10 +547,7 @@ class FastZIGoodsMarketClearer(GoodsMarketClearer):
         )
         for participants in goods_market_participants.values():
             for transactor in participants:
-                if transactor.transactor_buyer_states.get("Value Type") != ValueType.NONE:
-                    transactor.transactor_buyer_states["Remaining Excess Goods"] = (
-                        transactor.transactor_buyer_states["Remaining Goods"].copy()
-                    )
+                _record_unmet_demand(transactor)
         if self.remedy_rounding_errors:
             clean_rounding_errors(goods_market_participants=goods_market_participants)
 
