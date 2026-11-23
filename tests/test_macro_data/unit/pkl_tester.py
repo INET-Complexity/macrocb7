@@ -63,7 +63,7 @@ from macro_data.configuration.countries import Country
 plt.switch_backend("Agg")  # figures are only saved to file; the Tk backend is flaky under pytest on Windows
 
 PROCESSED_DIR = Path(__file__).resolve().parents[3] / "inet-macro-dev" / "data" / "processed_data"
-DATA_PATH = PROCESSED_DIR / "data_GBR_2019_onsio.pkl"
+DATA_PATH = PROCESSED_DIR / "data_GBR_2019_sav.pkl"
 COMPARISONS = {
     "cross_country": [DATA_PATH, PROCESSED_DIR / "data_GBR_2019.pkl"],
     "common_currency": [DATA_PATH, PROCESSED_DIR / "data_GBR_FRA_2017.pkl"],  # UK microdata vs French proxy
@@ -364,34 +364,9 @@ def plot_tenure_by_decile(population) -> plt.Figure:
     return fig
 
 
-def plot_ratios_by_decile(population) -> plt.Figure:
-    """Median consumption-to-income and debt-to-income ratios, for each household income decile."""
-    hh = population.household_data.query("Income > 0")
-    ratios = pd.DataFrame(
-        {"Consumption / Income": hh["Consumption"] / hh["Income"], "Debt / Income": hh["Debt"] / hh["Income"]}
-    )
-    fig, ax = plt.subplots(figsize=(9, 5))
-    ratios.groupby(deciles(hh["Income"]), observed=True).median().plot(marker="o", ax=ax)
-    ax.set(xlabel="Income decile", ylabel="Median ratio")
-    return fig
-
-
 def debt_by_decile(hh: pd.DataFrame) -> pd.DataFrame:
     """Mean outstanding debt by type, for each household income decile."""
     return hh[DEBTS].groupby(deciles(hh["Income"]), observed=True).mean()
-
-
-def rates_by_decile(hh: pd.DataFrame) -> pd.DataFrame:
-    """Median saving and investment rates, and aggregate debt installments / income, for each income decile."""
-    hh = hh.query("Income > 0")
-    groups = hh.groupby(deciles(hh["Income"]), observed=True)
-    return pd.DataFrame(
-        {
-            "Saving rate (median)": groups["Saving Rate"].median(),
-            "Investment rate (median)": groups["Investment Rate"].median(),
-            "Debt installments / income (aggregate)": groups["Debt Installments"].sum() / groups["Income"].sum(),
-        }
-    )
 
 
 def landlords_by_decile(hh: pd.DataFrame) -> pd.DataFrame:
@@ -443,9 +418,51 @@ def plot_debt_by_decile(population) -> plt.Figure:
     return plot_decile_bars({"": debt_by_decile(population.household_data)}, "Income decile", "Mean debt (LCU)")
 
 
-def plot_rates_by_decile(population) -> plt.Figure:
-    """Saving, investment and debt-service rates, for each household income decile."""
-    return plot_decile_lines({"": rates_by_decile(population.household_data)}, "Income decile")
+def _plot_rate_histogram(
+    households: pd.DataFrame, rates: pd.Series, xlabel: str, window: tuple[float, float]
+) -> plt.Figure:
+    """Histogram of ``rates`` for the bottom and top half of households by income.
+
+    Households with no income are left out. Bars cover ``window``; the title counts
+    households in each half whose rate falls outside it.
+    """
+    earners = households.loc[households["Income"] > 0, ["Income"]].copy()
+    earners["Rate"] = rates.reindex(earners.index)
+    earners = earners.replace([np.inf, -np.inf], np.nan).dropna()
+    earners["Earners"] = np.where(earners["Income"].rank(method="first") <= len(earners) / 2, "Bottom 50%", "Top 50%")
+    low, high = window
+    outside = earners.loc[(earners["Rate"] < low) | (earners["Rate"] > high), "Earners"].value_counts()
+    bottom_outside = int(outside.get("Bottom 50%", 0))
+    top_outside = int(outside.get("Top 50%", 0))
+    fig, ax = plt.subplots(figsize=(9, 5))
+    sns.histplot(
+        earners,
+        x="Rate",
+        hue="Earners",
+        hue_order=["Bottom 50%", "Top 50%"],
+        bins=40,
+        binrange=window,
+        element="step",
+        ax=ax,
+    )
+    ax.set(
+        xlabel=xlabel,
+        ylabel="Households",
+        title=f"Outside [{low:g}, {high:g}]: bottom 50% {bottom_outside}, top 50% {top_outside}",
+    )
+    return fig
+
+
+def plot_saving_rate_histogram(population) -> plt.Figure:
+    """Saving rates for the bottom and top half of households by income."""
+    hh = population.household_data
+    return _plot_rate_histogram(hh, hh["Saving Rate"], "Saving rate", (-1, 2))
+
+
+def plot_consumption_rate_histogram(population) -> plt.Figure:
+    """Consumption / income for the bottom and top half of households by income."""
+    hh = population.household_data
+    return _plot_rate_histogram(hh, hh["Consumption"] / hh["Income"], "Consumption / income", (-1, 2))
 
 
 def plot_housing_costs(population) -> plt.Figure:
@@ -470,9 +487,9 @@ POPULATION_PLOTS: dict[str, Callable] = {
     "Household income sources by income decile": plot_income_sources_by_decile,
     "Household balance sheet by net wealth decile": plot_balance_sheet_by_decile,
     "Housing tenure by income decile": plot_tenure_by_decile,
-    "Consumption and debt ratios by income decile": plot_ratios_by_decile,
     "Household debt by income decile": plot_debt_by_decile,
-    "Saving, investment and debt service by income decile": plot_rates_by_decile,
+    "Saving rate histogram": plot_saving_rate_histogram,
+    "Consumption rate histogram": plot_consumption_rate_histogram,
     "Housing costs by tenure": plot_housing_costs,
     "Other property ownership by net wealth decile": plot_landlords_by_decile,
 }
@@ -763,14 +780,9 @@ def compare_debt_composition(countries: dict) -> plt.Figure:
 
 
 def per_population(countries: dict, summarise: Callable, rescale: bool = False) -> dict[str, pd.DataFrame]:
-    """Apply ``summarise`` (e.g. ``rates_by_decile``) to each population's household data."""
+    """Apply ``summarise`` (e.g. ``landlords_by_decile``) to each population's household data."""
     hh = stack(countries, "household_data", rescale=rescale)
     return {label: summarise(group) for label, group in hh.groupby("Population", sort=False)}
-
-
-def compare_rates_by_decile(countries: dict) -> plt.Figure:
-    """Saving, investment and debt-service rates per income decile, one line per population."""
-    return plot_decile_lines(per_population(countries, rates_by_decile), "Income decile")
 
 
 def compare_housing_costs(countries: dict) -> plt.Figure:
@@ -794,7 +806,6 @@ COMPARISON_PLOTS: dict[str, Callable] = {
     "Debt composition": compare_debt_composition,
     "Housing tenure": compare_tenure,
     "Housing costs by tenure": compare_housing_costs,
-    "Saving, investment and debt service by income decile": compare_rates_by_decile,
     "Other property ownership by net wealth decile": compare_landlords_by_decile,
     "Industry structure": compare_industry_structure,
     "Industry wages and finance": compare_industry_costs,

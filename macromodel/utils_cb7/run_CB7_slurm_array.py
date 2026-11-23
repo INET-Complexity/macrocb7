@@ -249,9 +249,10 @@ EXPERIMENTS = [
 ]
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
-RESULTS_FOLDER = PROJECT_ROOT / "inet-macro-dev" / "output" / "WAS_CB7_onsio_kexp025"  # Update this path as needed
+RESULTS_FOLDER = PROJECT_ROOT / "inet-macro-dev" / "output" / "WAS_CB7_saving"  # Update this path as needed
 DATA_PATH = PROJECT_ROOT / "inet-macro-dev" / "data"
-PKL_NAME = "data_GBR_2019_onsio.pkl"
+PKL_NAME = "data_GBR_2019_sav.pkl"
+RUNS = 20  # Number of runs for each experiment
 
 
 def run_experiment(
@@ -259,6 +260,7 @@ def run_experiment(
     results_folder: Path = RESULTS_FOLDER,
     data_path: Path = DATA_PATH,
     pkl_name: str = PKL_NAME,
+    runs: int = RUNS,
 ) -> None:
     if not 0 <= experiment_index < len(EXPERIMENTS):
         raise ValueError(
@@ -271,7 +273,7 @@ def run_experiment(
 
     print(f"Running experiment {experiment_index}: {experiment_name}", flush=True)
     parallel_run(
-        runs=200,
+        runs=runs,
         t_max=128,
         results_path=results_folder,
         data_path=data_path,
@@ -304,12 +306,19 @@ def main() -> None:
         default=PKL_NAME,
         help=f"Input pickle filename (default: {PKL_NAME}).",
     )
+    parser.add_argument(
+        "--runs",
+        type=int,
+        default=RUNS,
+        help=f"Number of runs for the experiment (default: {RUNS}).",
+    )
     args = parser.parse_args()
     run_experiment(
         args.experiment_index,
         results_folder=args.results_folder,
         data_path=args.data_path,
         pkl_name=args.pkl_name,
+        runs=args.runs,
     )
 
 

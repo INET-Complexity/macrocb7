@@ -1,0 +1,220 @@
+"""Axis text and scaling for the results charts."""
+
+from __future__ import annotations
+
+import datetime as dt
+import io
+
+import matplotlib.pyplot as plt
+import numpy as np
+import pandas as pd
+
+from macromodel.utils_cb7 import results_processing_plot as plots
+
+
+def test_display_names_drop_units_and_mark_real_nominal():
+    assert plots.display_name("GDP_nominal") == "GDP, nominal"
+    assert plots.display_name("Household Consumption Electricity_real") == "Household Consumption Electricity, real"
+    assert plots.display_name("Deficit Risk Premium (pp)") == "Deficit Risk Premium"
+    assert plots.display_name("C27_to_D351_sales_LCU") == "C27 to D351 sales"
+    assert plots.display_name("inflation") == "Price index"
+    assert plots.display_name("CPI YoY % change") == "CPI year-on-year change"
+
+
+def test_units_match_how_the_series_are_stored():
+    assert plots.axis_unit("GDP_nominal", relative=False) == "£ billion"
+    assert plots.axis_unit("GDP_nominal", relative=True) == "%"
+    assert plots.plotted_scale("GDP_nominal", relative=False) == 1e-9
+    assert plots.plotted_scale("GDP_nominal", relative=True) == 1.0
+
+    assert plots.axis_unit("Unemployment Rate", relative=False) == "Percent"
+    assert plots.axis_unit("Unemployment Rate", relative=True) == "pp"
+    assert plots.plotted_scale("Unemployment Rate", relative=True) == 100.0
+
+    assert plots.axis_unit("CPI Level", relative=False) == "Index"
+    assert plots.axis_unit("CPI Level", relative=True) == "Index points"
+    assert plots.axis_unit("CPI YoY % change", relative=False) == "Percent"
+    assert plots.axis_unit("CPI YoY % change", relative=True) == "pp"
+    assert plots.plotted_scale("CPI YoY % change", relative=False) == 1.0
+    assert plots.plot_spec("CPI YoY % change").relative_function is plots.absolute_difference
+    assert plots.axis_unit("Government Debt / GDP", relative=True) == "pp"
+    assert plots.plotted_scale("Government Debt / GDP", relative=False) == 1.0
+    assert plots.axis_unit("Central Bank Policy Rate", relative=False) == "Percent"
+    assert plots.axis_unit("prices", relative=False) == "£"
+    assert plots.axis_unit("real_amount_bought_as_capital_goods", relative=False) == "£ million"
+
+
+def test_carbon_budget_ticks_are_short():
+    assert plots.cb_names(dt.datetime(2020, 1, 1)) == "Spin-up"
+    assert plots.cb_names(dt.datetime(2030, 6, 1)) == "CB5"
+    assert plots.cb_names(dt.datetime(2035, 6, 1)) == "CB6"
+    assert plots.cb_names(dt.datetime(2040, 6, 1)) == "CB7"
+    assert plots.cb_names(dt.datetime(2043, 1, 1)) == "CB8"
+    assert plots.cb_names(dt.datetime(2047, 10, 1)) == "CB8"
+    assert plots.cb_names(dt.datetime(2048, 1, 1)) == "After CB8"
+
+
+def _capture(monkeypatch):
+    captured = {}
+
+    def grab(fig, results_path, name):
+        fig.savefig(io.BytesIO(), format="png")
+        ax = fig.axes[0]
+        captured["ylabel"] = ax.get_ylabel()
+        captured["xlabel"] = ax.get_xlabel()
+        captured["title"] = ax.get_title()
+        captured["ylim"] = ax.get_ylim()
+        captured["texts"] = [text.get_text() for text in ax.texts]
+        captured["colours"] = [text.get_color() for text in ax.texts]
+        captured["xticks"] = [tick.get_text() for tick in ax.get_xticklabels()]
+        captured["xlim"] = ax.get_xlim()
+        legend = ax.get_legend()
+        captured["legend"] = [] if legend is None else [text.get_text() for text in legend.get_texts()]
+        captured["line_colours"] = [line.get_color() for line in ax.lines if line.get_linestyle() in ("-", "solid")]
+        plt.close(fig)
+
+    monkeypatch.setattr(plots, "save_plot", grab)
+    return captured
+
+
+def _global_frame(var_name, values):
+    index = pd.MultiIndex.from_product(
+        [[0, 1], pd.to_datetime(["2016-03-31", "2020-03-31", "2026-03-31", "2034-03-31"])],
+        names=["Seed", "Time"],
+    )
+    frame = pd.DataFrame(np.tile(values, 2), index=index, columns=pd.Index([var_name]))
+    frame.columns = pd.MultiIndex.from_product([["Global"], [var_name]])
+    return frame
+
+
+def test_line_axis_uses_the_unit_and_scales_billions(tmp_path, monkeypatch):
+    captured = _capture(monkeypatch)
+    plots.plot_line(
+        tmp_path,
+        _global_frame("GDP_nominal", [1.8e12, 1.9e12, 2.0e12, 2.1e12]),
+        "Baseline",
+        "GDP_nominal",
+        relative=False,
+        confidence_intervals=[5, 25, 75, 95],
+    )
+    assert captured["ylabel"] == "£ billion"
+    assert captured["xlabel"] == ""
+    assert captured["title"] == "GDP, nominal\nBaseline"
+    assert captured["ylim"][1] < 1e6
+
+
+def test_line_charts_drop_2050_q2_to_q4(tmp_path, monkeypatch):
+    captured = _capture(monkeypatch)
+    times = pd.to_datetime(["2049-10-01", "2050-01-01", "2050-04-01", "2050-07-01", "2050-10-01"])
+    index = pd.MultiIndex.from_product([[0], times], names=["Seed", "Time"])
+    frame = pd.DataFrame(
+        [1.0, 2.0, 30.0, 40.0, 50.0],
+        index=index,
+        columns=pd.MultiIndex.from_product([["Global"], ["Unemployment Rate"]]),
+    )
+    plots.plot_line(tmp_path, frame, "Baseline", "Unemployment Rate")
+    assert captured["xlim"][1] == plots.mdates.date2num(dt.datetime(2050, 4, 1))
+    assert captured["ylim"][1] < 250
+
+
+def _quarterly_frame(var_name, values, level="Global"):
+    times = pd.to_datetime(["2016-01-01", "2020-01-01", "2050-01-01", "2050-04-01"])
+    index = pd.MultiIndex.from_product([[0, 1], times], names=["Seed", "Time"])
+    return pd.DataFrame(
+        np.tile(values, 2),
+        index=index,
+        columns=pd.MultiIndex.from_product([[level], [var_name]]),
+    )
+
+
+def test_overlay_line_draws_baseline_and_scenario_in_their_colours(tmp_path, monkeypatch):
+    captured = _capture(monkeypatch)
+    plots.plot_overlay_line(
+        tmp_path,
+        _quarterly_frame("GDP_nominal", [1.5e12, 1.6e12, 1.7e12, 9e12]),
+        _quarterly_frame("GDP_nominal", [1.5e12, 1.8e12, 2.0e12, 9e12]),
+        "Firm energy shock",
+        "GDP_nominal",
+    )
+    assert captured["ylabel"] == "£ billion"
+    assert "relative" not in captured["title"].lower()
+    assert captured["title"].startswith("GDP, nominal\nFirm energy shock and baseline")
+    assert captured["legend"] == ["Baseline", "Firm energy shock"]
+    assert captured["ylim"][1] < 5000
+    baseline = plots.scenario_colour("Baseline")
+    shock = plots.scenario_colour("Firm energy shock")
+    assert shock != baseline
+    drawn = [tuple(colour[:3]) for colour in captured["line_colours"]]
+    assert baseline in drawn
+    assert shock in drawn
+
+
+def test_relative_rate_axis_is_percentage_points(tmp_path, monkeypatch):
+    captured = _capture(monkeypatch)
+    plots.plot_line(
+        tmp_path,
+        _global_frame("Unemployment Rate", [0.01, 0.02, 0.015, 0.03]),
+        "CB7: No Subsidies",
+        "Unemployment Rate",
+        relative=True,
+    )
+    assert captured["ylabel"] == "pp"
+    assert "relative to baseline" in captured["title"]
+    assert "CCC shock" in captured["texts"]
+    assert captured["ylim"][1] < 10
+
+
+def test_comparison_bars_use_short_periods_and_no_value_labels(tmp_path, monkeypatch):
+    captured = _capture(monkeypatch)
+    index = pd.MultiIndex.from_product([[0, 1], ["CB5", "CB6", "CB7", "CB8"]], names=["Seed", "Carbon Budget Period"])
+    columns = pd.MultiIndex.from_product([["Global"], ["GDP_nominal"]])
+    frame = pd.DataFrame(np.linspace(-2, 4, len(index)), index=index, columns=columns)
+    plots.plot_comparison_bar(tmp_path, {"firms_energy": frame, "hh_energy": frame * 0.5}, "GDP_nominal")
+    assert captured["ylabel"] == "%"
+    assert captured["xlabel"] == "Carbon budget"
+    assert captured["title"].startswith("GDP, nominal, relative to baseline")
+    assert captured["xticks"][0] == "CB5\n2028 Q1–2032 Q4"
+    assert captured["xticks"][-1] == "CB8\n2043 Q1–2047 Q4"
+    assert captured["texts"] == []
+
+
+def test_industry_bars_label_the_end_of_the_bar(tmp_path, monkeypatch):
+    captured = _capture(monkeypatch)
+    index = pd.MultiIndex.from_product([[0, 1], ["CB7"]], names=["Seed", "Carbon Budget Period"])
+    columns = pd.MultiIndex.from_product([["A01", "C19"], ["profits"]])
+    frame = pd.DataFrame([[4e9, -2e9], [6e9, -1e9]], index=index, columns=columns)
+    plots.plot_cb7_industry_bar(tmp_path, frame, "Firm energy shock", "profits", relative=False, n_industries=2)
+    assert captured["ylabel"] == "£ billion"
+    assert "Price" not in captured["title"]
+    assert any(text.startswith("£") for text in captured["texts"])
+    assert "white" not in captured["colours"]
+
+
+def test_industry_level_gap_is_the_difference_in_level_units():
+    times = pd.to_datetime(["2020-01-01", "2021-01-01"])
+    index = pd.MultiIndex.from_product([[0], times], names=["Seed", "Time"])
+    columns = pd.MultiIndex.from_tuples([("Global", "GDP_nominal"), ("A01", "profits"), ("C19", "prices")])
+    baseline = pd.DataFrame([[1e9, 4e9, 1.0], [1e9, 4e9, 1.0]], index=index, columns=columns)
+    shock = pd.DataFrame([[3e9, 6e9, 1.5], [3e9, 5e9, 1.2]], index=index, columns=columns)
+    gaps = plots.industry_level_gaps({"Baseline": baseline, "firms_energy": shock})
+    gap = gaps["firms_energy"]
+    assert ("Global", "GDP_nominal") not in gap.columns
+    assert np.allclose(gap[("A01", "profits")], [2e9, 1e9])
+    assert np.allclose(gap[("C19", "prices")], [0.5, 0.2])
+    assert plots.level_gap_unit("profits") == "£ billion"
+    assert plots.level_gap_unit("prices") == "£"
+    assert plots.level_gap_unit("inflation") == "Index points"
+
+
+def test_industry_gap_bar_uses_level_units_not_percent(tmp_path, monkeypatch):
+    captured = _capture(monkeypatch)
+    index = pd.MultiIndex.from_product([[0, 1], ["CB7"]], names=["Seed", "Carbon Budget Period"])
+    columns = pd.MultiIndex.from_product([["A01"], ["profits"]])
+    frame = pd.DataFrame([[2e9], [2e9]], index=index, columns=columns)
+    plots.plot_cb7_industry_bar(
+        tmp_path, frame, "Firm energy shock", "profits", relative=False, level_gap=True, n_industries=1
+    )
+    assert captured["ylabel"] == "£ billion"
+    assert captured["title"].startswith("Profits, difference from baseline")
+    assert "relative to baseline" not in captured["title"]
+    assert captured["ylim"][1] < 10
