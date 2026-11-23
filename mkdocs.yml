@@ -41,6 +41,7 @@ nav:
     - Overview: macro_data/api/readers/index.md
     - Default Readers: macro_data/api/readers/default_readers.md
     - ICIO Reader: macro_data/api/readers/icio_reader.md
+    - WIOD Reader: macro_data/api/readers/wiod_reader.md
     - Eurostat: macro_data/api/readers/eurostat.md
     - World Bank: macro_data/api/readers/world_bank.md
     - OECD: macro_data/api/readers/oecd.md
