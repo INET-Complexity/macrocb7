@@ -643,7 +643,7 @@ class OECDEconData:
         if country in force_tau_income:
             return force_tau_income[country]
         else:
-            return 0.09  # OECD average
+            return 0.23  # Approx UK figure
 
     def read_short_term_interest_rates(self, country: Country | Region, year: int) -> float:
         """
