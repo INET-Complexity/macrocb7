@@ -27,6 +27,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 import seaborn as sns
+from matplotlib.lines import Line2D
 
 from macromodel.utils_cb7.custom_shallow_output import REPORTING_VARIABLES
 
@@ -41,7 +42,7 @@ def _init_plot_worker(frames: dict) -> None:
     """Configure Agg backend and share precomputed frames once per process."""
     global _WORKER_FRAMES
     matplotlib.use("Agg")
-    sns.set_style("whitegrid")
+    _editorial_type()
     _WORKER_FRAMES = frames
 
 
@@ -381,7 +382,7 @@ class PlotSpec:
 
 # Fractions stored as 0–1. The level is percent; the gap versus baseline is pp.
 _FRACTION = PlotSpec(unit="Percent", scale=100.0, relative_function=absolute_difference, relative_unit="pp")
-# Already a percent (debt/GDP) or already percentage points (risk premium).
+# Already a percent. The baseline gap stays in percentage points.
 _PERCENT = PlotSpec(unit="Percent", scale=1.0, relative_function=absolute_difference, relative_unit="pp")
 _PP = PlotSpec(unit="pp", scale=1.0, relative_function=absolute_difference, relative_unit="pp")
 _INDEX = PlotSpec(unit="Index", scale=1.0, relative_function=absolute_difference, relative_unit="Index points")
@@ -397,10 +398,11 @@ _PLOT_SPEC_OVERRIDES = {
     "Bank new loans fraction firms": _FRACTION,
     "Bank new loans fraction households consumption": _FRACTION,
     "Bank new loans fraction mortgages": _FRACTION,
-    "Government Debt / GDP": _PERCENT,
+    # Stored as a percent. Baseline charts show the percent change in that ratio.
+    "Government Debt / GDP": PlotSpec(unit="Percent", scale=1.0, relative_unit="%"),
     "Deficit Risk Premium (pp)": _PP,
     "CPI Level": _INDEX,
-    # Already a percent, same as debt/GDP. The baseline gap is percentage points.
+    # Already a percent. The baseline gap is percentage points.
     "CPI YoY % change": _PERCENT,
     "Sector Price Index Electricity": _INDEX,
     "Sector Price Index Gas": _INDEX,
@@ -833,8 +835,43 @@ def agg_by_cb_periods(df):
     return df
 
 
+# Georgia is a screen serif in the same spirit as a news-chart headline.
+CHART_SERIF = ["Georgia", "Palatino Linotype", "Cambria", "Times New Roman", "DejaVu Serif"]
+TITLE_SIZE = 22
+AXIS_LABEL_SIZE = 14
+TICK_SIZE = 12
+LEGEND_SIZE = 12
+INK = "#222222"
+GRID = "#ebebeb"
+SPINE = "#333333"
+
+
+def _editorial_type() -> None:
+    """Serif type and a plain white page, shared by the plot workers."""
+    plt.rcParams.update(
+        {
+            "font.family": "serif",
+            "font.serif": CHART_SERIF,
+            "axes.unicode_minus": False,
+            "text.color": INK,
+            "axes.labelcolor": INK,
+            "xtick.color": INK,
+            "ytick.color": INK,
+            "axes.labelsize": AXIS_LABEL_SIZE,
+            "xtick.labelsize": TICK_SIZE,
+            "ytick.labelsize": TICK_SIZE,
+            "figure.facecolor": "white",
+            "axes.facecolor": "white",
+            "axes.grid": False,
+        }
+    )
+
+
 def _new_axes():
-    fig, ax = plt.subplots(figsize=(11, 6), layout="constrained")
+    """A wide chart with room around the axes for a left-aligned title."""
+    _editorial_type()
+    fig, ax = plt.subplots(figsize=(12, 7.2), layout="constrained")
+    fig.get_layout_engine().set(h_pad=0.45, w_pad=0.4)
     return fig, ax
 
 
@@ -887,21 +924,69 @@ def _mark_shock(ax, scenario_name: str) -> None:
     )
 
 
-def _legend_outside(ax) -> None:
+def _legend_below(fig, ax) -> None:
+    """Centre the legend under the axes.
+
+    An outside figure legend lets the constrained layout keep it clear of the tick labels.
+    Blank title swatches from a seaborn hue or style legend are left out.
+    """
     if ax.get_legend() is None:
         return
-    ax.legend(bbox_to_anchor=(1.02, 1), loc="upper left", borderaxespad=0, frameon=False)
+    handles, labels = ax.get_legend_handles_labels()
+    ax.get_legend().remove()
+    entries = [
+        (handle, label)
+        for handle, label in zip(handles, labels)
+        if not (isinstance(handle, Line2D) and handle.get_linewidth() == 0)
+    ]
+    if not entries:
+        return
+    handles, labels = zip(*entries)
+    fig.legend(
+        handles,
+        labels,
+        loc="outside lower center",
+        ncol=min(3, len(labels)),
+        frameon=False,
+        prop={"family": "serif", "size": LEGEND_SIZE},
+    )
 
 
 def _finish(fig, ax, results_path: Path, name: str) -> None:
+    """Light spines, a horizontal grid, and a large left-aligned serif title."""
     sns.despine(ax=ax)
     for side in ("left", "bottom"):
-        ax.spines[side].set_linewidth(1.8)
-    ax.tick_params(width=1.6, length=6)
-    ax.xaxis.label.set_fontweight("bold")
-    ax.yaxis.label.set_fontweight("bold")
+        ax.spines[side].set_linewidth(0.8)
+        ax.spines[side].set_color(SPINE)
+    ax.tick_params(width=0.6, length=4, pad=6, colors=INK, labelsize=TICK_SIZE)
+    for axis_label in (ax.xaxis.label, ax.yaxis.label):
+        axis_label.set_fontfamily("serif")
+        axis_label.set_fontsize(AXIS_LABEL_SIZE)
+        axis_label.set_fontweight("bold")
+        axis_label.set_color(INK)
+    ax.xaxis.labelpad = 12
+    ax.yaxis.labelpad = 14
     for label in (*ax.get_xticklabels(), *ax.get_yticklabels()):
-        label.set_fontweight("bold")
+        label.set_fontfamily("serif")
+        label.set_fontsize(TICK_SIZE)
+        label.set_fontweight("normal")
+        label.set_color(INK)
+    ax.yaxis.grid(True, color=GRID, linewidth=0.8)
+    ax.xaxis.grid(False)
+    ax.set_axisbelow(True)
+
+    title = ax.get_title(loc="left") or ax.get_title()
+    ax.set_title("")
+    ax.set_title(
+        title,
+        loc="left",
+        pad=20,
+        fontsize=TITLE_SIZE,
+        fontfamily="serif",
+        fontweight="regular",
+        color=INK,
+        linespacing=1.35,
+    )
     save_plot(fig, results_path, name)
 
 
@@ -1108,7 +1193,7 @@ def plot_price_lines(
             )
     _raise_median(ax)
     _mark_shock(ax, scenario_name)
-    _legend_outside(ax)
+    _legend_below(fig, ax)
     if level_gap:
         ax.axhline(0.0, color="0.4", linewidth=0.9, zorder=1)
 
@@ -1178,7 +1263,7 @@ def plot_overlay_line(
             _fill_inner_band(ax, combined.loc[combined["Scenario"] == name], inner, colour)
     _raise_median(ax)
     _mark_shock(ax, scenario_name)
-    _legend_outside(ax)
+    _legend_below(fig, ax)
 
     if industry_code is None:
         series_name = display_name(var_name)
@@ -1242,7 +1327,7 @@ def plot_overlay_price_lines(
     )
     _raise_median(ax)
     _mark_shock(ax, scenario_name)
-    _legend_outside(ax)
+    _legend_below(fig, ax)
     ax.set(
         xlim=SERIES_XLIM,
         ylabel=axis_unit("prices", relative=False),
@@ -1292,7 +1377,7 @@ def plot_comparison_bar(
         ax.get_xticks(),
         [f"{period}\n{CB_PERIOD_RANGES[period]}" for period in period_order],
     )
-    _legend_outside(ax)
+    _legend_below(fig, ax)
     ax.set(
         xlabel="Carbon budget",
         ylabel=axis_unit(var_name, relative=True),

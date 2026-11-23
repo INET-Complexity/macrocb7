@@ -37,8 +37,11 @@ def test_units_match_how_the_series_are_stored():
     assert plots.axis_unit("CPI YoY % change", relative=True) == "pp"
     assert plots.plotted_scale("CPI YoY % change", relative=False) == 1.0
     assert plots.plot_spec("CPI YoY % change").relative_function is plots.absolute_difference
-    assert plots.axis_unit("Government Debt / GDP", relative=True) == "pp"
+    assert plots.axis_unit("Government Debt / GDP", relative=False) == "Percent"
+    assert plots.axis_unit("Government Debt / GDP", relative=True) == "%"
     assert plots.plotted_scale("Government Debt / GDP", relative=False) == 1.0
+    assert plots.plotted_scale("Government Debt / GDP", relative=True) == 1.0
+    assert plots.plot_spec("Government Debt / GDP").relative_function is plots.rate_difference
     assert plots.axis_unit("Central Bank Policy Rate", relative=False) == "Percent"
     assert plots.axis_unit("prices", relative=False) == "£"
     assert plots.axis_unit("real_amount_bought_as_capital_goods", relative=False) == "£ million"
@@ -62,19 +65,52 @@ def _capture(monkeypatch):
         ax = fig.axes[0]
         captured["ylabel"] = ax.get_ylabel()
         captured["xlabel"] = ax.get_xlabel()
-        captured["title"] = ax.get_title()
+        captured["title"] = ax.get_title(loc="left") or ax.get_title()
+        title_artist = ax._left_title if ax.get_title(loc="left") else ax.title
+        captured["title_align"] = title_artist.get_horizontalalignment()
+        captured["title_size"] = title_artist.get_fontsize()
+        family = title_artist.get_fontfamily()
+        captured["title_family"] = family if isinstance(family, str) else " ".join(family)
+        tick_sizes = [tick.get_fontsize() for tick in ax.get_yticklabels() if tick.get_text()]
+        captured["tick_size"] = tick_sizes[0] if tick_sizes else None
+        renderer = fig.canvas.get_renderer()
+        axes_box = ax.get_window_extent(renderer)
+        captured["left_margin"] = float(axes_box.x0 - fig.bbox.x0)
+        captured["top_margin"] = float(fig.bbox.y1 - axes_box.y1)
         captured["ylim"] = ax.get_ylim()
         captured["texts"] = [text.get_text() for text in ax.texts]
         captured["colours"] = [text.get_color() for text in ax.texts]
         captured["xticks"] = [tick.get_text() for tick in ax.get_xticklabels()]
+        captured["xlabel_weight"] = ax.xaxis.label.get_fontweight()
+        captured["ylabel_weight"] = ax.yaxis.label.get_fontweight()
+        captured["xtick_weights"] = [tick.get_fontweight() for tick in ax.get_xticklabels() if tick.get_text()]
+        captured["ytick_weights"] = [tick.get_fontweight() for tick in ax.get_yticklabels() if tick.get_text()]
         captured["xlim"] = ax.get_xlim()
-        legend = ax.get_legend()
+        legend = fig.legends[0] if fig.legends else ax.get_legend()
         captured["legend"] = [] if legend is None else [text.get_text() for text in legend.get_texts()]
+        captured["legend_below"] = _legend_sits_below(fig, legend)
         captured["line_colours"] = [line.get_color() for line in ax.lines if line.get_linestyle() in ("-", "solid")]
         plt.close(fig)
 
     monkeypatch.setattr(plots, "save_plot", grab)
     return captured
+
+
+def _legend_sits_below(fig, legend) -> bool:
+    """True when the legend is under the axes and within their width.
+
+    The y-axis title shifts the axes right of the figure centre, so the legend
+    is allowed to sit a little left of the axes centre.
+    """
+    if legend is None:
+        return False
+    renderer = fig.canvas.get_renderer()
+    legend_box = legend.get_window_extent(renderer)
+    axes_box = fig.axes[0].get_window_extent(renderer)
+    centre = (float(legend_box.x0) + float(legend_box.x1)) / 2
+    below = float(legend_box.y1) <= float(axes_box.y0) + 2
+    within_axes = float(axes_box.x0) < centre < float(axes_box.x1)
+    return below and within_axes
 
 
 def _global_frame(var_name, values):
@@ -98,8 +134,18 @@ def test_line_axis_uses_the_unit_and_scales_billions(tmp_path, monkeypatch):
         confidence_intervals=[5, 25, 75, 95],
     )
     assert captured["ylabel"] == "£ billion"
+    assert captured["ylabel_weight"] == "bold"
     assert captured["xlabel"] == ""
+    assert set(captured["xtick_weights"]) == {"normal"}
+    assert set(captured["ytick_weights"]) == {"normal"}
     assert captured["title"] == "GDP, nominal\nBaseline"
+    assert captured["title_align"] == "left"
+    assert captured["title_size"] >= 20
+    assert captured["tick_size"] < captured["title_size"]
+    assert "serif" in captured["title_family"].lower()
+    assert captured["left_margin"] > 40
+    assert captured["top_margin"] > 40
+    assert captured["legend"] == []
     assert captured["ylim"][1] < 1e6
 
 
@@ -140,6 +186,7 @@ def test_overlay_line_draws_baseline_and_scenario_in_their_colours(tmp_path, mon
     assert "relative" not in captured["title"].lower()
     assert captured["title"].startswith("GDP, nominal\nFirm energy shock and baseline")
     assert captured["legend"] == ["Baseline", "Firm energy shock"]
+    assert captured["legend_below"]
     assert captured["ylim"][1] < 5000
     baseline = plots.scenario_colour("Baseline")
     shock = plots.scenario_colour("Firm energy shock")
@@ -172,7 +219,13 @@ def test_comparison_bars_use_short_periods_and_no_value_labels(tmp_path, monkeyp
     plots.plot_comparison_bar(tmp_path, {"firms_energy": frame, "hh_energy": frame * 0.5}, "GDP_nominal")
     assert captured["ylabel"] == "%"
     assert captured["xlabel"] == "Carbon budget"
+    assert captured["xlabel_weight"] == "bold"
+    assert captured["ylabel_weight"] == "bold"
+    assert set(captured["xtick_weights"]) == {"normal"}
+    assert set(captured["ytick_weights"]) == {"normal"}
     assert captured["title"].startswith("GDP, nominal, relative to baseline")
+    assert captured["legend"] == ["Firm energy shock", "Household energy shock"]
+    assert captured["legend_below"]
     assert captured["xticks"][0] == "CB5\n2028 Q1–2032 Q4"
     assert captured["xticks"][-1] == "CB8\n2043 Q1–2047 Q4"
     assert captured["texts"] == []
