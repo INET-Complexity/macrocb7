@@ -59,10 +59,18 @@ def get_histogram(values: np.ndarray, scale: Optional[int], bins: int = 40, norm
             values = (values - np.min(values)) / diff
         else:
             values = values - np.min(values)
-    if scale is None:
-        hist, bin_edges = np.histogram(values, bins=bins)
-    else:
-        hist, bin_edges = np.histogram(values / scale, bins=bins)
+    if scale is not None:
+        values = values / scale
+    # Identical values, or values so large that they differ by less than one
+    # float at that magnitude, cannot support `bins` distinct edges.
+    lower = float(np.min(values))
+    upper = float(np.max(values))
+    min_span = bins * float(np.spacing(max(abs(lower), abs(upper), 1.0))) * 2.0
+    if not np.isfinite(upper - lower) or upper - lower < min_span:
+        mid = 0.5 * (lower + upper)
+        lower = mid - 0.5 * min_span
+        upper = mid + 0.5 * min_span
+    hist, bin_edges = np.histogram(values, bins=bins, range=(lower, upper))
     hist = hist.astype(float)
     hist /= hist.sum()
     return np.array([np.concatenate((hist, [np.nan])), bin_edges])

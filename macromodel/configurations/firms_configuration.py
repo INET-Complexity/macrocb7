@@ -75,19 +75,22 @@ class ExcessDemand(BaseModel):
     name: Literal["ConstrainedExcessDemandSetter",] = "ConstrainedExcessDemandSetter"
     path_name: str = "excess_demand"
     parameters: dict[str, Any] = {
-        "consider_intermediate_inputs": 0.0,
-        "consider_capital_inputs": 1.0,
-        "consider_labour_inputs": 0.0,
+        "consider_intermediate_inputs": 0.2,
+        "consider_capital_inputs": 0.2,
+        "consider_labour_inputs": 0.2,
     }
 
 
 class LabourProductivity(BaseModel):
     """
     The function used to calculate the labour productivity of firms.
-    Options: WorkEffortLabourProductivitySetter
+    Options: WorkEffortLabourProductivitySetter, ExogenousLabourProductivitySetter
     """
 
-    name: Literal["WorkEffortLabourProductivitySetter"] = "WorkEffortLabourProductivitySetter"
+    name: Literal[
+        "WorkEffortLabourProductivitySetter",
+        "ExogenousLabourProductivitySetter",
+    ] = "WorkEffortLabourProductivitySetter"
     path_name: str = "labour_productivity"
     parameters: dict[str, Any] = {
         "max_increase_in_work_effort": 1.5,
@@ -153,8 +156,8 @@ class DesiredLabour(BaseModel):
     name: Literal["DefaultDesiredLabourSetter"] = "DefaultDesiredLabourSetter"
     path_name: str = "desired_labour"
     parameters: dict[str, Any] = {
-        "consider_intermediate_inputs": False,
-        "consider_capital_inputs": 1.0,
+        "consider_intermediate_inputs": 0.2,
+        "consider_capital_inputs": 0.2,
     }
 
 
@@ -189,10 +192,10 @@ class Prices(BaseModel):
     name: Literal["DefaultPriceSetter", "ExogenousPriceSetter"] = "DefaultPriceSetter"
     path_name: str = "prices"
     parameters: dict[str, Any] = {
-        "price_setting_noise_std": 0.05,
-        "price_setting_speed_gf": 1.0,
-        "price_setting_speed_dp": 0.0,
-        "price_setting_speed_cp": 0.0,
+        "price_setting_noise_std": 0.01,
+        "price_setting_speed_gf": 0.1,
+        "price_setting_speed_dp": 0.1,
+        "price_setting_speed_cp": 0.2,
     }
 
 
@@ -212,12 +215,16 @@ class Production(BaseModel):
 class TargetCapitalInputs(BaseModel):
     """
     The function used to setting firms desired capital inputs.
-    Options: UnconstrainedTargetCapitalInputsSetter, FinancialTargetCapitalInputsSetter
+    Options: FinancialTargetCapitalInputsSetter, CapacityExpansionTargetCapitalInputsSetter,
+    BundleWeightedTargetCapitalInputsSetter. CapacityExpansionTargetCapitalInputsSetter also
+    takes ``capacity_adjustment_speed`` (default 0.25).
     """
 
-    name: Literal["FinancialTargetCapitalInputsSetter", "BundleWeightedTargetCapitalInputsSetter"] = (
-        "FinancialTargetCapitalInputsSetter"
-    )
+    name: Literal[
+        "FinancialTargetCapitalInputsSetter",
+        "CapacityExpansionTargetCapitalInputsSetter",
+        "BundleWeightedTargetCapitalInputsSetter",
+    ] = "CapacityExpansionTargetCapitalInputsSetter"
     path_name: str = "target_capital_inputs"
     parameters: dict[str, Any] = {"target_capital_inputs_fraction": 0.0, "credit_gap_fraction": 0.0}
 
@@ -264,22 +271,27 @@ class WageSetter(BaseModel):
 class TargetProduction(BaseModel):
     """
     The function for setting the firms target production.
-    Options: DefaultTargetProductionSetter
+    Options: DefaultTargetProductionSetter, GrowthSeekingTargetProductionSetter
     """
 
-    name: Literal["DefaultTargetProductionSetter"] = "DefaultTargetProductionSetter"
+    name: Literal["DefaultTargetProductionSetter", "GrowthSeekingTargetProductionSetter"] = (
+        "DefaultTargetProductionSetter"
+    )
     path_name: str = "target_production"
     parameters: dict[str, Any] = {
         "existing_inventory_fraction": 0.0,
         "maximum_debt_to_equity_ratio": 2.0,
         "target_inventory_to_production_fraction": 0.0,
         "financial_constrains_fraction": 0.0,
-        "intermediate_inputs_target_considers_labour_inputs": 0.0,
-        "intermediate_inputs_target_considers_intermediate_inputs": 0.0,
-        "intermediate_inputs_target_considers_capital_inputs": 1.0,
-        "capital_inputs_target_considers_labour_inputs": 0.0,
-        "capital_inputs_target_considers_intermediate_inputs": 0.0,
-        "capital_inputs_target_considers_capital_inputs": 1.0,
+        "intermediate_inputs_target_considers_labour_inputs": 0.2,
+        "intermediate_inputs_target_considers_intermediate_inputs": 0.2,
+        "intermediate_inputs_target_considers_capital_inputs": 0.2,
+        "capital_inputs_target_considers_labour_inputs": 0.2,
+        "capital_inputs_target_considers_intermediate_inputs": 0.2,
+        "capital_inputs_target_considers_capital_inputs": 0.2,
+        # Only used by GrowthSeekingTargetProductionSetter
+        "growth_rate": 0.05,
+        "demand_tolerance": 0.05,
     }
 
 

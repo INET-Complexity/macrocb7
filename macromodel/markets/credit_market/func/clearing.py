@@ -36,8 +36,17 @@ from numba import njit
 
 from macromodel.agents.banks.banks import Banks
 from macromodel.agents.firms import Firms
+from macromodel.agents.firms.func.liquidation import recently_restructured
 from macromodel.agents.households.households import Households
 from macromodel.markets.credit_market.types_of_loans import LoanTypes
+
+
+def _recently_restructured(firms: Firms) -> np.ndarray:
+    """Firms that were restructured in the past two years and cannot borrow."""
+    n_firms = int(firms.ts.current("n_firms"))
+    if "is_insolvent" not in firms.ts.dicts:
+        return np.zeros(n_firms, dtype=bool)
+    return recently_restructured(firms.ts.historic("is_insolvent"), n_firms)
 
 
 class CreditMarketClearer(ABC):
@@ -114,7 +123,7 @@ class CreditMarketClearer(ABC):
         current_npl_firm_loans: float,
         current_npl_hh_cons_loans: float,
         current_npl_mortgages: float,
-    ) -> pd.DataFrame:
+    ) -> Tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
         """Execute market clearing algorithm.
 
         Abstract method that must be implemented by concrete clearers to match
@@ -129,16 +138,35 @@ class CreditMarketClearer(ABC):
             current_npl_mortgages (float): Current NPL rate for mortgages
 
         Returns:
-            pd.DataFrame: Details of newly originated loans with columns:
-                - loan_type: Type of loan (short-term, long-term, etc.)
-                - loan_value_initial: Original principal amount
-                - loan_value: Current principal amount
-                - loan_maturity: Term of the loan
-                - loan_interest_rate: Interest rate
-                - loan_bank_id: ID of lending bank
-                - loan_recipient_id: ID of borrower
+            Tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]: New short-term firm,
+                long-term firm, consumption and mortgage loans, each of shape
+                [3, n_banks, n_borrowers] (principal, interest payment, principal installment).
         """
         pass
+
+    @staticmethod
+    def to_loan_array(loans: pd.DataFrame, n_banks: int, n_borrowers: int) -> np.ndarray:
+        """Convert a long-format loan DataFrame into the array format used by CreditMarket.
+
+        Loans from the same bank to the same borrower are summed.
+
+        Args:
+            loans (pd.DataFrame): Loans with columns loan_value, loan_interest_rate,
+                loan_maturity, loan_bank_id and loan_recipient_id
+            n_banks (int): Number of banks
+            n_borrowers (int): Number of potential borrowers
+
+        Returns:
+            np.ndarray: Array of shape [3, n_banks, n_borrowers] holding principal,
+                interest payment and principal installment
+        """
+        new_loans = np.zeros((3, n_banks, n_borrowers))
+        ids = (loans["loan_bank_id"].to_numpy(dtype=int), loans["loan_recipient_id"].to_numpy(dtype=int))
+        value = loans["loan_value"].to_numpy(dtype=float)
+        np.add.at(new_loans[0], ids, value)
+        np.add.at(new_loans[1], ids, loans["loan_interest_rate"].to_numpy(dtype=float) * value)
+        np.add.at(new_loans[2], ids, value / loans["loan_maturity"].to_numpy(dtype=float))
+        return new_loans
 
 
 class NoCreditMarketClearer(CreditMarketClearer):
@@ -156,33 +184,24 @@ class NoCreditMarketClearer(CreditMarketClearer):
         current_npl_firm_loans: float,
         current_npl_hh_cons_loans: float,
         current_npl_mortgages: float,
-    ) -> pd.DataFrame:
+    ) -> Tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
         """No-op implementation of market clearing.
 
-        Returns an empty DataFrame with the expected loan columns.
-
         Args:
-            banks (Banks): Unused
-            firms (Firms): Unused
-            households (Households): Unused
+            banks (Banks): Banking sector agent, used only for array shapes
+            firms (Firms): Corporate sector agents, used only for array shapes
+            households (Households): Household sector agents, used only for array shapes
             current_npl_firm_loans (float): Unused
             current_npl_hh_cons_loans (float): Unused
             current_npl_mortgages (float): Unused
 
         Returns:
-            pd.DataFrame: Empty DataFrame with loan columns
+            Tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]: All-zero new loan arrays
         """
-        return pd.DataFrame(
-            columns=[
-                "loan_type",
-                "loan_value_initial",
-                "loan_value",
-                "loan_maturity",
-                "loan_interest_rate",
-                "loan_bank_id",
-                "loan_recipient_id",
-            ]
-        )
+        n_banks = banks.ts.current("n_banks")
+        firm_loans = np.zeros((3, n_banks, firms.ts.current("n_firms")))
+        household_loans = np.zeros((3, n_banks, households.ts.current("n_households")))
+        return firm_loans, firm_loans.copy(), household_loans, household_loans.copy()
 
 
 class DefaultCreditMarketClearer(CreditMarketClearer):
@@ -211,7 +230,7 @@ class DefaultCreditMarketClearer(CreditMarketClearer):
         current_npl_firm_loans: float,
         current_npl_hh_cons_loans: float,
         current_npl_mortgages: float,
-    ) -> pd.DataFrame:
+    ) -> Tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
         """Execute the default market clearing algorithm.
 
         Processes each loan type sequentially, matching borrowers with lenders
@@ -226,14 +245,15 @@ class DefaultCreditMarketClearer(CreditMarketClearer):
             current_npl_mortgages (float): Current NPL rate for mortgages
 
         Returns:
-            pd.DataFrame: Details of newly originated loans
+            Tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]: New short-term firm,
+                long-term firm, consumption and mortgage loan arrays
 
         Note:
             The clearing process:
             1. Updates bank lending preferences based on NPL rates
             2. Clears firm loans (short-term then long-term)
             3. Clears household loans (consumer then mortgage)
-            4. Combines and returns all new loans
+            4. Converts each set of new loans to the CreditMarket array format
         """
         empty = pd.DataFrame(
             data={
@@ -260,19 +280,25 @@ class DefaultCreditMarketClearer(CreditMarketClearer):
                 - banks.ts.current("total_outstanding_loans")
                 - new_credit_by_bank,
             )
-            max_supply_based_on_preferences_firms = banks.ts.initial("new_loans_fraction_firms") * np.exp(
-                -self.credit_supply_temperature * current_npl_firm_loans
+            max_supply_based_on_preferences_firms = (
+                max_car
+                * banks.ts.initial("new_loans_fraction_firms")
+                * np.exp(-self.credit_supply_temperature * current_npl_firm_loans)
             )
-            max_supply_based_on_preferences_hh_cons = banks.ts.initial("new_loans_fraction_hh_cons") * np.exp(
-                -self.credit_supply_temperature * current_npl_hh_cons_loans
+            max_supply_based_on_preferences_hh_cons = (
+                max_car
+                * banks.ts.initial("new_loans_fraction_hh_cons")
+                * np.exp(-self.credit_supply_temperature * current_npl_hh_cons_loans)
             )
-            max_supply_based_on_preferences_mortgages = banks.ts.initial("new_loans_fraction_mortgages") * np.exp(
-                -self.credit_supply_temperature * current_npl_mortgages
+            max_supply_based_on_preferences_mortgages = (
+                max_car
+                * banks.ts.initial("new_loans_fraction_mortgages")
+                * np.exp(-self.credit_supply_temperature * current_npl_mortgages)
             )
             current_sum = (
-                max_supply_based_on_preferences_firms * max_car
-                + max_supply_based_on_preferences_hh_cons * max_car
-                + max_supply_based_on_preferences_mortgages * max_car
+                max_supply_based_on_preferences_firms
+                + max_supply_based_on_preferences_hh_cons
+                + max_supply_based_on_preferences_mortgages
             )
             scale = np.divide(
                 max_car,
@@ -330,20 +356,15 @@ class DefaultCreditMarketClearer(CreditMarketClearer):
             new_household_consumption_loans = empty.copy()
             new_mortgages = empty.copy()
 
-        # Collect them all
-        new_loans = pd.concat(
-            (
-                new_short_term_firm_loans,
-                new_long_term_firm_loans,
-                new_household_consumption_loans,
-                new_mortgages,
-            ),
-            axis=0,
-        ).reset_index(drop=True)
-        new_loans["loan_bank_id"] = new_loans["loan_bank_id"].astype(int)
-        new_loans["loan_recipient_id"] = new_loans["loan_recipient_id"].astype(int)
-
-        return new_loans
+        n_banks = banks.ts.current("n_banks")
+        n_firms = firms.ts.current("n_firms")
+        n_households = households.ts.current("n_households")
+        return (
+            self.to_loan_array(new_short_term_firm_loans, n_banks, n_firms),
+            self.to_loan_array(new_long_term_firm_loans, n_banks, n_firms),
+            self.to_loan_array(new_household_consumption_loans, n_banks, n_households),
+            self.to_loan_array(new_mortgages, n_banks, n_households),
+        )
 
     def clear_firm_loans(
         self,
@@ -405,7 +426,7 @@ class DefaultCreditMarketClearer(CreditMarketClearer):
             firm_target_credit = firms.ts.current("target_short_term_credit")
         else:
             firm_target_credit = firms.ts.current("target_long_term_credit")
-        firms_with_needs = np.where(firm_target_credit > 0)[0]
+        firms_with_needs = np.where((firm_target_credit > 0) & ~_recently_restructured(firms))[0]
         firms_with_needs_shuffled = np.random.choice(firms_with_needs, len(firms_with_needs), replace=False)
         for firm_id in firms_with_needs_shuffled:
             # Take a subset of all banks
@@ -779,7 +800,7 @@ class PolednaCreditMarketClearer(CreditMarketClearer):
         current_npl_firm_loans: float,
         current_npl_hh_cons_loans: float,
         current_npl_mortgages: float,
-    ) -> pd.DataFrame:
+    ) -> Tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
         """Execute the Poledna market clearing algorithm.
 
         Focuses only on short-term firm lending with simplified constraints.
@@ -787,26 +808,31 @@ class PolednaCreditMarketClearer(CreditMarketClearer):
         Args:
             banks (Banks): Banking sector agent
             firms (Firms): Corporate sector agents
-            households (Households): Unused
+            households (Households): Household sector agents, used only for array shapes
             current_npl_firm_loans (float): Unused
             current_npl_hh_cons_loans (float): Unused
             current_npl_mortgages (float): Unused
 
         Returns:
-            pd.DataFrame: Details of newly originated firm loans
+            Tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]: New short-term firm loans,
+                followed by all-zero long-term firm, consumption and mortgage loan arrays
         """
-        new_credit_by_bank = np.zeros(banks.ts.current("n_banks"))
-        new_credit_by_firm = np.zeros(firms.ts.current("n_firms"))
-        new_loans = self.clear_firm_loans(
+        n_banks = banks.ts.current("n_banks")
+        n_firms = firms.ts.current("n_firms")
+        new_st_loans = self.clear_firm_loans(
             banks=banks,
             firms=firms,
             loan_type=LoanTypes.FIRM_SHORT_TERM_LOAN,
-            new_credit_by_bank=new_credit_by_bank,
-            new_credit_by_firm=new_credit_by_firm,
-        ).reset_index(drop=True)
-        new_loans["loan_bank_id"] = new_loans["loan_bank_id"].astype(int)
-        new_loans["loan_recipient_id"] = new_loans["loan_recipient_id"].astype(int)
-        return new_loans
+            new_credit_by_bank=np.zeros(n_banks),
+            new_credit_by_firm=np.zeros(n_firms),
+        )
+        household_loans = np.zeros((3, n_banks, households.ts.current("n_households")))
+        return (
+            self.to_loan_array(new_st_loans, n_banks, n_firms),
+            np.zeros((3, n_banks, n_firms)),
+            household_loans,
+            household_loans.copy(),
+        )
 
     def clear_firm_loans(
         self,
@@ -855,7 +881,7 @@ class PolednaCreditMarketClearer(CreditMarketClearer):
             firm_target_credit = firms.ts.current("target_short_term_credit")
         else:
             firm_target_credit = firms.ts.current("target_long_term_credit")
-        firms_with_needs = np.where(firm_target_credit > 0)[0]
+        firms_with_needs = np.where((firm_target_credit > 0) & ~_recently_restructured(firms))[0]
         firms_with_needs_shuffled = np.random.choice(
             firms_with_needs,
             len(firms_with_needs),
@@ -1180,6 +1206,8 @@ class WaterBucketCreditMarketClearer(CreditMarketClearer):
 
         # Select agents wanting credit and priorities
         agents_with_demand = np.where(target_credit > 0)[0]
+        if loan_type == LoanTypes.FIRM_SHORT_TERM_LOAN or loan_type == LoanTypes.FIRM_LONG_TERM_LOAN:
+            agents_with_demand = agents_with_demand[~_recently_restructured(firms)[agents_with_demand]]
         debtor_priorities = self.get_debtor_priorities(n_agents=agents_with_demand.shape[0])
 
         # Determine capacities

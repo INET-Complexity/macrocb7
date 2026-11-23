@@ -1,6 +1,6 @@
-from typing import Literal
+from typing import Literal, Optional
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 
 class CentralBankPolicy(BaseModel):
@@ -13,16 +13,17 @@ class CentralBankPolicy(BaseModel):
 
     The configuration supports:
     - Constant policy rates: Fixed interest rates
+    - Inflation-only policy rates: Rate adjustment based solely on inflation
     - Poledna policy rates: Dynamic rate adjustment based on economic conditions
 
     Attributes:
         path_name (str): Module path for policy rate functions
-        name (Literal): Selected policy mechanism ("ConstantPolicyRate" or "PolednaPolicyRate")
+        name (Literal): Selected policy mechanism ("ConstantPolicyRate", "InflationOnlyPolicyRate", "PolednaPolicyRate")
         parameters (dict): Configuration parameters for policy implementation
     """
 
     path_name: str = "policy_rate"
-    name: Literal["ConstantPolicyRate", "PolednaPolicyRate"] = "PolednaPolicyRate"
+    name: Literal["ConstantPolicyRate", "PolednaPolicyRate", "InflationOnlyPolicyRate"] = "InflationOnlyPolicyRate"
     parameters: dict = {}
 
 
@@ -40,6 +41,27 @@ class CentralBankFunctions(BaseModel):
     """
 
     policy_rate: CentralBankPolicy = CentralBankPolicy()
+
+
+class CentralBankRuleParameters(BaseModel):
+    """Calibrated Taylor-rule parameters overriding the estimates in the synthetic data.
+
+    Rates are annual; smoothing is per quarter. Set a field to ``None`` to use the
+    data estimate instead. Defaults are standard calibrations: an inflation response
+    above 1 (Taylor principle), quarterly smoothing of 0.8, and a UK natural real rate
+    of 0.75% a year.
+
+    Attributes:
+        rho (Optional[float]): Interest rate smoothing per quarter
+        r_star (Optional[float]): Natural real interest rate (annual)
+        xi_pi (Optional[float]): Response to inflation gap
+        xi_gamma (Optional[float]): Response to growth (PolednaPolicyRate only)
+    """
+
+    rho: Optional[float] = Field(0.8, ge=0.0, lt=1.0)
+    r_star: Optional[float] = 0.0075
+    xi_pi: Optional[float] = Field(1.5, ge=0.0)
+    xi_gamma: Optional[float] = None
 
 
 class CentralBankConfiguration(BaseModel):
@@ -60,6 +82,9 @@ class CentralBankConfiguration(BaseModel):
     Attributes:
         functions (CentralBankFunctions): Collection of function configurations
             that define central bank behavior
+        rule_parameters (CentralBankRuleParameters): Calibrated policy-rule
+            parameters overriding the data estimates
     """
 
     functions: CentralBankFunctions = CentralBankFunctions()
+    rule_parameters: CentralBankRuleParameters = CentralBankRuleParameters()

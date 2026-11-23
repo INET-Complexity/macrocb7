@@ -232,6 +232,18 @@ class LabourMarket:
             [np.sum(individuals.states["Activity Status"] == ActivityStatus.EMPLOYED)]
         )
 
+        # Desired hires, mirroring the hiring rule used in clearing
+        clearing = self.functions["clearing"]
+        prev_labour_inputs = firms.ts.current(
+            "normalised_labour_inputs" if clearing.compare_with_normalised_inputs else "labour_inputs"
+        )
+        desired_hires = np.floor(
+            clearing.hiring_speed
+            * (firms.ts.current("desired_labour_inputs") - prev_labour_inputs)
+            / firms.states["Labour Productivity by Industry"][firms.states["Industry"]]
+        )
+        self.ts.num_individuals_desired_hires.append([np.maximum(desired_hires, 0.0).sum()])
+
         # Clear the labour market
         (
             labour_costs,

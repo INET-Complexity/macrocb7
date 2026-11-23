@@ -488,8 +488,7 @@ class Country:
         # Changes in labour productivity
         self.firms.ts.wage_tightness_markup.append(self.firms.compute_wages_markup())
 
-        # Firms determine the wages they're willing to pay new employees
-        """
+        # Firms determine the wages they're willing to pay new employees (used by DefaultLabourMarketClearer)
         self.firms.states["offered_wage_function"] = self.firms.compute_offered_wage_function(
             corresponding_firm=self.individuals.states["Corresponding Firm ID"],
             current_individual_labour_inputs=self.individuals.ts.current("labour_inputs"),
@@ -501,7 +500,6 @@ class Country:
             employee_social_insurance_tax=self.central_government.states["Employee Social Insurance Tax"],
             employer_social_insurance_tax=self.central_government.states["Employer Social Insurance Tax"],
         )
-        """
 
         # Individuals set reservation wages
         self.individuals.ts.reservation_wages.append(
@@ -519,6 +517,8 @@ class Country:
         and wages through the labor market mechanism.
         """
         logging.info("Clearing labour market for %s", self.country_name)
+        # Cap labour demand of firms restructured last period, then match.
+        self.firms.apply_restructuring_labour_cut(self.individuals)
         labour_costs = self.labour_market.clear(
             firms=self.firms,
             households=self.households,
@@ -579,7 +579,7 @@ class Country:
         self.central_bank.ts.policy_rate.append(
             [
                 self.central_bank.compute_rate(
-                    inflation=self.economy.ts.current("ppi_inflation")[0],
+                    inflation=(1 + self.economy.ts.current("cpi_inflation")[0]) ** 4 - 1,
                     growth=self.economy.ts.current("total_growth")[0],
                 )
             ]
@@ -594,12 +594,14 @@ class Country:
         self.firms.ts.number_of_employees_histogram.append(
             get_histogram(self.firms.ts.current("number_of_employees"), None)
         )
-        self.firms.ts.output_by_employee_histogram.append(
-            get_histogram(
-                self.firms.ts.current("production") / self.firms.ts.current("number_of_employees"),
-                None,
-            )
+        n_employees = self.firms.ts.current("number_of_employees")
+        output_per_employee = np.divide(
+            self.firms.ts.current("production"),
+            n_employees,
+            out=np.zeros(n_employees.shape, dtype=float),
+            where=n_employees > 0,
         )
+        self.firms.ts.output_by_employee_histogram.append(get_histogram(output_per_employee, None))
 
         # Firm labour inputs
         labour_inputs_from_employees = self.firms.compute_labour_inputs(
@@ -628,9 +630,9 @@ class Country:
 
         # Update TFP before production (only if TFP growth is configured)
         if not self.assume_zero_growth:
-            self.firms.update_tfp()
+            self.firms.update_tfp(current_good_prices=self.economy.ts.current("good_prices"))
             # Update technical coefficient multipliers
-            self.firms.update_technical_coefficients()
+            self.firms.update_technical_coefficients(current_good_prices=self.economy.ts.current("good_prices"))
 
         # Firm production
         if self.assume_zero_growth:
@@ -799,7 +801,7 @@ class Country:
         )
         self.households.compute_target_credit(
             current_sales=self.housing_market.states["current_sales"].loc[
-                self.housing_market.states["current_sales"]["sales_types"] == "Rental"
+                self.housing_market.states["current_sales"]["sales_types"] == "Sell"
             ],
         )
         self.banks.set_interest_rates(central_bank_policy_rate=self.central_bank.ts.current("policy_rate")[0])
@@ -825,16 +827,17 @@ class Country:
         Updates property ownership, rents, and related financial positions
         after market clearing.
         """
+        # Apply transactions before updating observed ratios so they reflect post-clearing prices.
+        self.housing_market.process_housing_market_clearing(
+            household_states=self.households.states,
+            household_received_mortgages=self.households.ts.current("received_mortgages"),
+            household_financial_wealth=self.households.ts.current("wealth_financial_assets"),
+        )
         self.housing_market.ts.observed_fraction_value_price.append(
             self.housing_market.compute_observed_fraction_value_price()
         )
         self.housing_market.ts.observed_fraction_rent_value.append(
             self.housing_market.compute_observed_fraction_rent_value()
-        )
-        self.housing_market.process_housing_market_clearing(
-            household_states=self.households.states,
-            household_received_mortgages=self.households.ts.current("received_mortgages"),
-            household_financial_wealth=self.households.ts.current("wealth_financial_assets"),
         )
         self.households.process_housing_market_clearing(
             housing_data=self.housing_market.states["properties"],
@@ -945,7 +948,7 @@ class Country:
             historic_government_revenue=self.central_government.ts.historic("revenue"),
         )
 
-    def update_realised_metrics(self) -> None:
+    def update_realised_metrics(self, year: int, month: int) -> None:
         """Update realized economic outcomes after market clearing.
 
         This method coordinates the comprehensive updating of all economic metrics after markets
@@ -1080,7 +1083,7 @@ class Country:
         )
 
         # Execute and record productivity investment after capital purchases are known
-        self.firms.execute_productivity_investment()
+        self.firms.execute_productivity_investment(current_good_prices=self.economy.ts.current("good_prices"))
 
         self.firms.ts.demand.append(self.firms.compute_demand())
 
@@ -1136,7 +1139,7 @@ class Country:
         )
         self.firms.ts.capital_inputs_stock.append(self.firms.compute_capital_inputs_stock())
         self.firms.ts.capital_inputs_stock_value.append(
-            self.firms.compute_intermediate_inputs_stock_value(
+            self.firms.compute_capital_inputs_stock_value(
                 current_good_prices=self.economy.ts.current("good_prices"),
             )
         )
@@ -1171,7 +1174,10 @@ class Country:
         )
 
         # D3. FIRM INSOLVENCY
-        npl_firm_loans = self.firms.handle_insolvency(credit_market=self.credit_market)
+        npl_firm_loans = self.firms.handle_insolvency(
+            credit_market=self.credit_market,
+            current_good_prices=self.economy.ts.current("good_prices"),
+        )
         self.economy.ts.npl_firm_loans.append([npl_firm_loans])
 
         firm_insolvency_rate, num_insolvent_firms_by_sector = self.firms.compute_insolvency_rate()
@@ -1296,11 +1302,13 @@ class Country:
         self.banks.ts.market_share.append(self.banks.compute_market_share())
         self.banks.ts.market_share_histogram.append(get_histogram(self.banks.ts.current("market_share"), None))
 
-        self.banks.ts.equity.append(
-            self.banks.compute_equity(
-                profit_taxes=self.central_government.states["Profit Tax"],
-            )
+        bank_equity = self.banks.compute_equity(
+            profit_taxes=self.central_government.states["Profit Tax"],
         )
+        liquidation_losses = self.firms.states.get("liquidation_losses_by_bank")
+        if liquidation_losses is not None and liquidation_losses.shape == bank_equity.shape:
+            bank_equity = bank_equity - liquidation_losses
+        self.banks.ts.equity.append(bank_equity)
         self.banks.ts.equity_histogram.append(get_histogram(self.banks.ts.current("equity"), self.scale))
 
         self.banks.ts.liability.append(self.banks.compute_liability())
@@ -1344,6 +1352,12 @@ class Country:
                 )
             ]
         )
+        quarter = (month - 1) // 3 + 1
+        self.central_government.revalue_ilg(
+            rpi_inflation=self.economy.ts.current("cpi_inflation")[0],
+        )
+        self.central_government.make_coupon_payments(quarter=quarter)
+        self.central_government.make_redemptions(year=year, quarter=quarter)
         self.central_government.ts.deficit.append(
             self.central_government.compute_deficit(
                 current_ind_activity=self.individuals.states["Activity Status"],
@@ -1354,7 +1368,26 @@ class Country:
                 government_interest_rates=self.central_bank.ts.current("policy_rate")[0],
             )
         )
-        self.central_government.ts.debt.append(self.central_government.compute_debt())
+        issuance_mix = self.central_government.target_maturity_mix(
+            deficit=self.central_government.ts.current("deficit")[0],
+            year=year,
+            quarter=quarter,
+        )
+        self.central_government.forecast_gilt_prices(
+            maturities=issuance_mix,
+            policy_rate=self.central_bank.ts.current("policy_rate")[0],
+            year=year,
+            quarter=quarter,
+        )
+        self.central_government.issue_gilts(
+            issuance_mix=issuance_mix,
+            policy_rate=self.central_bank.ts.current("policy_rate")[0],
+            year=year,
+            quarter=quarter,
+            deficit=self.central_government.ts.current("deficit")[0],
+        )
+        if self.central_government.gilts_in_issue is None:
+            self.central_government.ts.debt.append(self.central_government.compute_debt())
 
         # Compute GDP
         self.economy.compute_gdp(
@@ -1482,6 +1515,7 @@ class Country:
             "Government Debt": self.central_government.total_debt(),
             "Government Revenue": self.central_government.total_revenue(),
             "Government Deficit": self.central_government.total_deficit(),
+            "Deficit Risk Premium (pp)": self.central_government.ts.get_aggregate("deficit_risk_premium_pct"),
         }
 
         if self.add_emissions:
@@ -1641,6 +1675,7 @@ class Country:
             # Bank time series
             "Bank equity": self.banks.ts.get_aggregate("equity"),
             "Bank total outstanding loans": self.banks.ts.get_aggregate("total_outstanding_loans"),
+            "Firm deposits": self.firms.ts.get_aggregate("total_deposits"),
             "Bank new loans fraction firms": self.banks.ts.get_aggregate("new_loans_fraction_firms"),
             "Bank new loans fraction households consumption": self.banks.ts.get_aggregate("new_loans_fraction_hh_cons"),
             "Bank new loans fraction mortgages": self.banks.ts.get_aggregate("new_loans_fraction_mortgages"),
@@ -1701,6 +1736,90 @@ class Country:
         data_dict["CM effective supply fraction mortgages"] = cm_ts.get_aggregate("effective_supply_fraction_mortgages")
         data_dict["CM total capital adequacy headroom"] = cm_ts.get_aggregate("total_max_capital_adequacy_headroom")
 
+        return pd.DataFrame(data_dict)
+
+    def housing_debug_output(self) -> pd.DataFrame:
+        """Create detailed DataFrame of housing-market stocks and flows for debugging."""
+        hm_ts = self.housing_market.ts
+        economy_ts = self.economy.ts
+        households_ts = self.households.ts
+
+        houses_rented = hm_ts.get_aggregate("total_number_of_houses_rented")
+        houses_owner_occupied = hm_ts.get_aggregate("total_number_of_houses_owner_occupied")
+        houses_unoccupied = hm_ts.get_aggregate("total_number_of_houses_unoccupied")
+        housing_stock = houses_rented + houses_owner_occupied + houses_unoccupied
+
+        data_dict = {
+            "HM houses bought": hm_ts.get_aggregate("total_number_of_bought_houses"),
+            "HM houses newly rented": hm_ts.get_aggregate("total_number_of_newly_rented_houses"),
+            "HM houses rented": houses_rented,
+            "HM houses owner-occupied": houses_owner_occupied,
+            "HM houses unoccupied": houses_unoccupied,
+            "HM housing vacancy rate": np.divide(
+                houses_unoccupied,
+                housing_stock,
+                out=np.full_like(houses_unoccupied, np.nan, dtype=float),
+                where=housing_stock != 0,
+            ),
+            "HM total property value": hm_ts.get_aggregate("property_values"),
+            "HPI Level": economy_ts.get_aggregate("hpi"),
+            "HPI inflation": economy_ts.get_aggregate("hpi_inflation"),
+            "HM total rent paid": economy_ts.get_aggregate("total_real_rent_paid"),
+            "HM total imputed rent": economy_ts.get_aggregate("total_imp_rent_paid"),
+            "HM total rental income": economy_ts.get_aggregate("total_real_rent_rec"),
+            "HM household main residence wealth": households_ts.get_aggregate("wealth_main_residence"),
+            "HM household other property wealth": households_ts.get_aggregate("wealth_other_properties"),
+            "HM target mortgages": households_ts.get_aggregate("target_mortgage"),
+            "HM received mortgages": households_ts.get_aggregate("received_mortgages"),
+        }
+        return pd.DataFrame(data_dict)
+
+    def production_debug_output(self) -> pd.DataFrame:
+        """Create detailed DataFrame of firm production targets, constraints and outcomes for debugging."""
+        firms_ts = self.firms.ts
+        data_dict = {
+            "Firm target production": firms_ts.get_aggregate("target_production"),
+            "Firm realised production": firms_ts.get_aggregate("production"),
+            "Firm estimated demand": firms_ts.get_aggregate("estimated_demand"),
+            "Firm realised demand": firms_ts.get_aggregate("demand"),
+            "Firm inventory": firms_ts.get_aggregate("inventory"),
+            "Firm desired labour inputs": firms_ts.get_aggregate("desired_labour_inputs"),
+            "Firm unconstrained target capital inputs": firms_ts.get_aggregate("unconstrained_target_capital_inputs"),
+            "Firm unconstrained target intermediate inputs": firms_ts.get_aggregate(
+                "unconstrained_target_intermediate_inputs"
+            ),
+            "Firm limiting labour inputs": firms_ts.get_aggregate("labour_inputs"),
+            "Firm limiting intermediate inputs": firms_ts.get_aggregate("limiting_intermediate_inputs"),
+            "Firm limiting capital inputs": firms_ts.get_aggregate("limiting_capital_inputs"),
+            "Firm target capital inputs": firms_ts.get_aggregate("target_capital_inputs_production"),
+            "Firm target intermediate inputs": firms_ts.get_aggregate("target_intermediate_inputs_production"),
+        }
+        return pd.DataFrame(data_dict)
+
+    def labour_debug_output(self) -> pd.DataFrame:
+        """Create detailed DataFrame of labour market hiring and separations for debugging."""
+        lm_ts = self.labour_market.ts
+        firms_ts = self.firms.ts
+        labour_inputs = firms_ts.get_aggregate("labour_inputs")
+        normalised_labour_inputs = firms_ts.get_aggregate("normalised_labour_inputs")
+        n_employees = firms_ts.get_aggregate("number_of_employees")
+        data_dict = {
+            "LM desired hires": lm_ts.get_aggregate("num_individuals_desired_hires"),
+            "LM realised hires": lm_ts.get_aggregate("num_individuals_newly_joining"),
+            "LM regular firings": lm_ts.get_aggregate("num_individuals_newly_fired"),
+            "LM total separations": lm_ts.get_aggregate("num_individuals_newly_leaving"),
+            "LM employed before clearing": lm_ts.get_aggregate("num_employed_individuals_before_clearing"),
+            "Firm number of employees": n_employees,
+            "Firm desired labour inputs": firms_ts.get_aggregate("desired_labour_inputs"),
+            "Firm realised labour inputs": labour_inputs,
+            # Labour inputs excluding the work-effort factor
+            "Firm normalised labour inputs": normalised_labour_inputs,
+            # Average work-effort factor weighted by normalised labour inputs (1.0 = no extra effort)
+            "Firm average work effort": labour_inputs / normalised_labour_inputs,
+            "Firm labour inputs per employee": labour_inputs / n_employees,
+            "Unemployment rate": self.economy.ts.get_aggregate("unemployment_rate"),
+            "Vacancy rate": self.economy.ts.get_aggregate("vacancy_rate"),
+        }
         return pd.DataFrame(data_dict)
 
     @property

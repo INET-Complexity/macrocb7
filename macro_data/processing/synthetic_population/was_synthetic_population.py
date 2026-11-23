@@ -18,6 +18,7 @@ from macro_data.processing.synthetic_population.was_household_tools import (
     set_household_types,
 )
 from macro_data.processing.synthetic_population.was_individual_tools import (
+    age_in_was_band,
     process_individual_data,
 )
 from macro_data.readers.default_readers import DataReaders
@@ -221,53 +222,10 @@ class SyntheticWASPopulation(SyntheticPopulation):
         unemployment_rate = exogenous_data.labour_stats.loc[f"{year}-Q{quarter}", "Unemployment Rate (Value)"].iloc[0]
         participation_rate = exogenous_data.labour_stats.loc[f"{year}-Q{quarter}", "Participation Rate (Value)"].iloc[0]
 
-        # Convert grouped age to continuous age if needed
+        # Convert grouped age to a year inside the WAS band. Missing bands stay missing
+        # and are filled later from the observed age distribution.
         if "Grouped age (17 categories)" in individuals_df.columns and "Age" not in individuals_df.columns:
-            # Map WAS 17-category age groups to continuous ages
-            # Categories typically represent 5-year age bands: 0-4, 5-9, 10-14, ..., 75-79, 80+
-            def convert_grouped_age_to_continuous(grouped_age):
-                """Convert WAS grouped age categories to continuous ages."""
-                if pd.isna(grouped_age):
-                    return np.nan
-
-                # WAS uses 17 age categories (typically 5-year bands up to 80+)
-                # Map category number to midpoint of age range
-                age_midpoints = {
-                    1: 2.5,  # 0-4
-                    2: 7.5,  # 5-9
-                    3: 12.5,  # 10-14
-                    4: 17.5,  # 15-19
-                    5: 22.5,  # 20-24
-                    6: 27.5,  # 25-29
-                    7: 32.5,  # 30-34
-                    8: 37.5,  # 35-39
-                    9: 42.5,  # 40-44
-                    10: 47.5,  # 45-49
-                    11: 52.5,  # 50-54
-                    12: 57.5,  # 55-59
-                    13: 62.5,  # 60-64
-                    14: 67.5,  # 65-69
-                    15: 72.5,  # 70-74
-                    16: 77.5,  # 75-79
-                    17: 85.0,  # 80+ (using 85 as midpoint estimate)
-                }
-
-                # If it's already a numeric value, use it directly
-                if isinstance(grouped_age, (int, float)):
-                    category = int(grouped_age)
-                    if category in age_midpoints:
-                        # Add some randomness within the 5-year band for realism
-                        base_age = age_midpoints[category]
-                        if category == 17:  # 80+ category, use wider range
-                            return base_age + np.random.uniform(-5, 10)
-                        else:
-                            return base_age + np.random.uniform(-2.5, 2.5)
-
-                return np.nan
-
-            individuals_df["Age"] = individuals_df["Grouped age (17 categories)"].apply(
-                convert_grouped_age_to_continuous
-            )
+            individuals_df["Age"] = individuals_df["Grouped age (17 categories)"].map(age_in_was_band)
 
         # Ensure Age column exists (rename if present with different name, or create if missing)
         if "Age" not in individuals_df.columns:
@@ -395,6 +353,7 @@ class SyntheticWASPopulation(SyntheticPopulation):
             unemployment_rate=unemployment_rate,
             participation_rate=participation_rate,
             n_firms_by_industry=industry_data["industry_vectors"]["Number of Firms"].values,
+            value_added=industry_data["industry_vectors"]["Value Added in LCU"],
         )
 
         # Ensure minimum workers in industries
@@ -630,12 +589,17 @@ class SyntheticWASPopulation(SyntheticPopulation):
         if "Tenure Status of the Main Residence" in households_df.columns:
             households_df["Tenure Status of the Main Residence"] = hfcs_tenure
 
-        # Sample households and individuals
+        # Each model household represents ``scale`` real households (as in the HFCS pipeline), so that
+        # survey stocks multiplied by ``scale`` sum to national totals.
+        n_households = int(readers.eurostat.number_of_households(uk_country, year) * population_ratio / scale)
         households_df, individuals_df = sample_households(
             was_households_data=households_df,
             was_individuals_data=individuals_df,
-            n_households=scale,
+            n_households=n_households,
         )
+        # The sample already includes a worker for every industry that had one in the
+        # survey. This only fills an industry that had nobody employed to draw.
+        individuals_df = ensure_minimum_workers_in_industries(individuals_df, len(industries))
 
         # Set initial values
         set_initial_values(households_df, scale)
@@ -785,16 +749,11 @@ class SyntheticWASPopulation(SyntheticPopulation):
         self.household_data["Number of Properties other than Household Main Residence"] = total.astype(int)
 
     def set_household_other_real_assets_wealth(self) -> None:
-        """Set other real assets wealth from WAS data."""
-        # Use mapped column name if available
-        other_houses_col = (
-            "Value of other Properties"
-            if "Value of other Properties" in self.household_data.columns
-            else "Total value of other houses"
-        )
-        if other_houses_col not in self.household_data.columns:
-            self.household_data[other_houses_col] = 0.0
+        """Set other real assets wealth (vehicles, goods, business) from WAS data.
 
+        Property values are excluded: they are already scaled in ``set_household_housing_data``
+        and are added in ``set_household_total_real_assets``, mirroring the HFCS pipeline.
+        """
         biz_col = "Approximate value of share of business after deducting outstanding debts"
         if biz_col in self.household_data.columns:
             biz_wealth = self.household_data[biz_col].fillna(0)
@@ -807,8 +766,7 @@ class SyntheticWASPopulation(SyntheticPopulation):
             biz_wealth = pd.Series(0.0, index=self.household_data.index)
 
         other_real_assets = (
-            self.household_data[other_houses_col].fillna(0)
-            + self.household_data.get(
+            self.household_data.get(
                 "Total value of all vehicles", pd.Series(0, index=self.household_data.index)
             ).fillna(0)
             + self.household_data.get(
@@ -827,11 +785,19 @@ class SyntheticWASPopulation(SyntheticPopulation):
             if "Value of the Main Residence" in self.household_data.columns
             else "Value of main residence"
         )
-        if main_residence_col not in self.household_data.columns:
-            self.household_data[main_residence_col] = 0.0
+        other_houses_col = (
+            "Value of other Properties"
+            if "Value of other Properties" in self.household_data.columns
+            else "Total value of other houses"
+        )
+        for col in [main_residence_col, other_houses_col]:
+            if col not in self.household_data.columns:
+                self.household_data[col] = 0.0
 
         self.household_data["Wealth in Real Assets"] = (
-            self.household_data[main_residence_col].fillna(0) + self.household_data["Wealth Other Real Assets"]
+            self.household_data[main_residence_col].fillna(0)
+            + self.household_data[other_houses_col].fillna(0)
+            + self.household_data["Wealth Other Real Assets"]
         )
 
     def set_household_deposits(self) -> None:
@@ -892,16 +858,19 @@ class SyntheticWASPopulation(SyntheticPopulation):
         )
 
     def set_household_mortgage_debt(self) -> None:
-        """Set mortgage debt from WAS data."""
-        # Ensure columns exist
-        for col in ["Total mortgage on main residence", "Total property debt excluding main residence"]:
-            if col not in self.household_data.columns:
-                self.household_data[col] = 0.0
+        """Set mortgage debt on the main residence and on other property (second homes, buy-to-let, land etc.).
 
-        mortgage_debt = self.household_data["Total mortgage on main residence"].fillna(0) + self.household_data[
-            "Total property debt excluding main residence"
-        ].fillna(0)
-        self.household_data["Outstanding Balance of HMR Mortgages"] = mortgage_debt
+        WAS "Total property debt excluding main residence" (``OthMort``) already includes "Total debt houses
+        not main residence" (``DVHseDebt``), so only the former is used, to avoid double counting.
+        """
+        columns = {
+            "Total mortgage on main residence": "Outstanding Balance of HMR Mortgages",
+            "Total property debt excluding main residence": "Outstanding Balance of Mortgages on other Properties",
+        }
+        for was_col, col in columns.items():
+            if was_col not in self.household_data.columns:
+                self.household_data[was_col] = 0.0
+            self.household_data[col] = self.household_data[was_col].fillna(0).astype(float) * self.scale
 
     def set_household_other_debt(self) -> None:
         """Set other debt from WAS data."""
@@ -921,9 +890,12 @@ class SyntheticWASPopulation(SyntheticPopulation):
 
     def set_household_debt(self) -> None:
         """Set total household debt from WAS data."""
-        self.household_data["Debt"] = self.household_data["Outstanding Balance of HMR Mortgages"].fillna(
-            0
-        ) + self.household_data["Outstanding Balance of other Non-Mortgage Loans"].fillna(0)
+        debts = [
+            "Outstanding Balance of HMR Mortgages",
+            "Outstanding Balance of Mortgages on other Properties",
+            "Outstanding Balance of other Non-Mortgage Loans",
+        ]
+        self.household_data["Debt"] = self.household_data[debts].fillna(0).sum(axis=1)
 
     def set_household_net_wealth(self) -> None:
         """Set net household wealth from WAS data."""
@@ -1456,6 +1428,65 @@ class SyntheticWASPopulation(SyntheticPopulation):
             return 0.0
 
 
+def _households_with_one_worker_per_industry(
+    households: pd.DataFrame,
+    individuals: pd.DataFrame,
+    household_id_col: str,
+    individual_id_col: str,
+) -> pd.DataFrame:
+    """One household for each industry that has an employed survey respondent.
+
+    A household that already contains workers in several industries is kept once and covers
+    all of those industries. Within an industry, the household is drawn with the WAS household
+    weight.
+    """
+    empty = households.iloc[0:0]
+    if "Activity Status" not in individuals.columns or "Employment Industry" not in individuals.columns:
+        return empty
+    employed = individuals.loc[individuals["Activity Status"].eq(1), [individual_id_col, "Employment Industry"]].copy()
+    employed["Employment Industry"] = pd.to_numeric(employed["Employment Industry"], errors="coerce")
+    employed = employed.dropna(subset=["Employment Industry", individual_id_col])
+    if employed.empty:
+        return empty
+    employed["Employment Industry"] = employed["Employment Industry"].astype(int)
+
+    weight_by_hid = None
+    if "Household weight" in households.columns:
+        weight_by_hid = (
+            households.drop_duplicates(household_id_col).set_index(household_id_col)["Household weight"].astype(float)
+        )
+    industries_by_hid = employed.groupby(individual_id_col)["Employment Industry"].agg(lambda codes: set(codes))
+
+    covered: set[int] = set()
+    chosen_hids = []
+    rng = np.random.default_rng(42)
+    for industry in sorted(employed["Employment Industry"].unique()):
+        if industry in covered:
+            continue
+        hids = (
+            employed.loc[employed["Employment Industry"].eq(industry), individual_id_col].drop_duplicates().to_numpy()
+        )
+        weights = None
+        if weight_by_hid is not None:
+            weights = weight_by_hid.reindex(hids).fillna(0).to_numpy(dtype=float)
+            if weights.sum() <= 0:
+                weights = None
+            else:
+                weights = weights / weights.sum()
+        hid = rng.choice(hids, p=weights)
+        chosen_hids.append(hid)
+        covered.update(industries_by_hid.get(hid, {industry}))
+
+    rows = []
+    for hid in chosen_hids:
+        match = households.loc[households[household_id_col].eq(hid)]
+        if not match.empty:
+            rows.append(match.iloc[0])
+    if not rows:
+        return empty
+    return pd.DataFrame(rows)
+
+
 def sample_households(
     was_households_data: pd.DataFrame,
     was_individuals_data: pd.DataFrame,
@@ -1464,6 +1495,13 @@ def sample_households(
 ) -> tuple[pd.DataFrame, pd.DataFrame]:
     """
     Sample households and individuals from WAS data.
+
+    The first draws are households that contain an employed person, chosen so that every
+    industry with a survey worker is represented at least once. The remaining draws follow
+    the HFCS rule: with replacement, with probability proportional to the WAS household
+    weight (uniform if the weight is absent). WAS over-samples wealthy households, so
+    unweighted sampling overstates mean wealth. Households drawn more than once get new
+    IDs and copies of their individuals.
 
     Args:
         was_households_data (pd.DataFrame): WAS household data.
@@ -1474,21 +1512,12 @@ def sample_households(
     Returns:
         tuple[pd.DataFrame, pd.DataFrame]: Sampled household and individual data.
     """
-    # Sample households
-    if len(was_households_data) > n_households:
-        sampled_households = was_households_data.sample(n=n_households, random_state=42)
-    else:
-        sampled_households = was_households_data.copy()
-
-    # Get corresponding individuals
     # Use HID if available, otherwise fall back to Household identifier
-    household_id_col = "HID" if "HID" in sampled_households.columns else "Household identifier"
-    if household_id_col not in sampled_households.columns:
-        # If neither exists, create HID from index
-        sampled_households["HID"] = sampled_households.index
+    household_id_col = "HID" if "HID" in was_households_data.columns else "Household identifier"
+    if household_id_col not in was_households_data.columns:
+        was_households_data = was_households_data.copy()
+        was_households_data["HID"] = was_households_data.index
         household_id_col = "HID"
-
-    household_ids = sampled_households[household_id_col].unique()
 
     # Ensure individuals have the same ID column
     individual_id_col = "HID" if "HID" in was_individuals_data.columns else "Household identifier"
@@ -1500,23 +1529,44 @@ def sample_households(
             was_individuals_data["HID"] = range(len(was_individuals_data))
         individual_id_col = "HID"
 
-    sampled_individuals = was_individuals_data[was_individuals_data[individual_id_col].isin(household_ids)].copy()
+    reserved = _households_with_one_worker_per_industry(
+        was_households_data, was_individuals_data, household_id_col, individual_id_col
+    )
+    n_rest = n_households - len(reserved)
+    if len(reserved) > n_households:
+        logging.warning(
+            "WAS sampling keeps %d households so every industry has a worker, above the requested %d.",
+            len(reserved),
+            n_households,
+        )
+    parts = []
+    if len(reserved):
+        parts.append(reserved)
+    if n_rest > 0:
+        parts.append(
+            was_households_data.sample(
+                n=n_rest,
+                replace=True,
+                weights=was_households_data.get("Household weight"),
+                random_state=42,
+            )
+        )
+    sampled_households = pd.concat(parts, ignore_index=True) if parts else was_households_data.iloc[0:0]
 
-    # Remap household IDs to contiguous [0..n_households-1] so downstream bincount shapes match.
-    sampled_households = sampled_households.reset_index(drop=True).copy()
-    old_household_ids = sampled_households[household_id_col].values
-    hid_map = {old_id: new_id for new_id, old_id in enumerate(old_household_ids)}
-
-    sampled_households["HID"] = np.arange(len(sampled_households), dtype=int)
+    # Give each draw a contiguous ID [0..n_households-1] (so downstream bincount shapes match) and attach
+    # a copy of the original household's individuals to it.
+    sampled_households = sampled_households.reset_index(drop=True)
+    draws = pd.DataFrame(
+        {individual_id_col: sampled_households[household_id_col].values, "New HID": sampled_households.index}
+    )
+    sampled_households["HID"] = sampled_households.index
     if "Household identifier" in sampled_households.columns:
         sampled_households["Household identifier"] = sampled_households["HID"]
 
-    sampled_individuals[individual_id_col] = sampled_individuals[individual_id_col].map(hid_map)
-    sampled_individuals = sampled_individuals[sampled_individuals[individual_id_col].notna()].copy()
-    sampled_individuals[individual_id_col] = sampled_individuals[individual_id_col].astype(int)
-    sampled_individuals["HID"] = sampled_individuals[individual_id_col]
-    sampled_individuals["Corresponding Household ID"] = sampled_individuals[individual_id_col]
-    sampled_individuals = sampled_individuals.reset_index(drop=True)
+    sampled_individuals = draws.merge(was_individuals_data, on=individual_id_col)
+    for col in {individual_id_col, "HID", "Corresponding Household ID"}:
+        sampled_individuals[col] = sampled_individuals["New HID"]
+    sampled_individuals = sampled_individuals.drop(columns="New HID")
 
     # Rebuild Corresponding Individuals ID with sampled individual positional indices.
     hh_to_inds = sampled_individuals.reset_index().groupby("HID")["index"].apply(list)
