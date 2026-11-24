@@ -208,6 +208,8 @@ def model_run_worker(seed):
             ("demand", "sum", "demand"),
             ("production", "sum", "production"),
             ("nominal_amount_sold_in_lcu", "sum", "nominal_amount_sold_in_lcu"),
+            ("total_wage", "sum", "wage_bill"),
+            ("number_of_employees", "sum", "employment"),
             ("is_insolvent", "mean", "firm_insolvency_rate"),
             ("is_insolvent", "sum", "n_bankruptcies"),
         ]

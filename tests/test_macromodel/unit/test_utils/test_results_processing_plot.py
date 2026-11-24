@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import datetime as dt
 import io
+from pathlib import Path
 
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
+from matplotlib.text import Annotation
 
 from macromodel.utils_cb7 import results_processing_plot as plots
 
@@ -54,6 +56,77 @@ def test_units_match_how_the_series_are_stored():
     assert plots.axis_unit("Central Bank Policy Rate", relative=False) == "Percent"
     assert plots.axis_unit("prices", relative=False) == "£"
     assert plots.axis_unit("real_amount_bought_as_capital_goods", relative=False) == "£ million"
+    assert plots.display_name("wage_bill") == "Wage bill"
+    assert plots.display_name("employment") == "Employment"
+    assert plots.axis_unit("wage_bill", relative=False) == "£ billion"
+    assert plots.plotted_scale("wage_bill", relative=False) == 1e-9
+    assert plots.axis_unit("employment", relative=False) == "Employees"
+    assert plots.axis_unit("employment", relative=True) == "%"
+    assert {"wage_bill", "employment"} <= plots.CUSTOM_OUTPUT_VARIABLES
+
+
+def test_relative_runs_by_scenario_converts_baselines_once(monkeypatch):
+    times = pd.to_datetime(["2020-01-01", "2021-01-01"])
+
+    def frame(values):
+        return pd.DataFrame(
+            values,
+            index=pd.Index(times, name="Time"),
+            columns=pd.MultiIndex.from_tuples([("Global", "GDP_nominal")]),
+        )
+
+    baseline_runs = {1: frame([10, 20]), 2: frame([20, 40])}
+    shock_a_runs = {1: frame([11, 22]), 2: frame([22, 44])}
+    shock_b_runs = {1: frame([9, 20]), 2: frame([18, 40])}
+    original_convert = plots._numeric_float_frame
+    conversion_counts = {}
+
+    def count_conversion(data):
+        conversion_counts[id(data)] = conversion_counts.get(id(data), 0) + 1
+        return original_convert(data)
+
+    monkeypatch.setattr(plots, "_numeric_float_frame", count_conversion)
+    monkeypatch.setattr(plots, "COL_RELATIVE_FUNCTION_MAPPING", {"GDP_nominal": plots.rate_difference})
+
+    relative = plots.relative_runs_by_scenario(
+        {"Baseline": baseline_runs, "shock_a": shock_a_runs, "shock_b": shock_b_runs}
+    )
+
+    assert all(conversion_counts[id(data)] == 1 for data in baseline_runs.values())
+    assert all(conversion_counts[id(data)] == 1 for data in shock_a_runs.values())
+    assert all(conversion_counts[id(data)] == 1 for data in shock_b_runs.values())
+    assert np.allclose(relative["shock_a"][("Global", "GDP_nominal")], 10.0)
+    assert np.allclose(relative["shock_b"][("Global", "GDP_nominal")], [-10.0, 0.0, -10.0, 0.0])
+
+
+def test_relative_runs_coalesces_missing_column_warnings(capsys):
+    times = pd.to_datetime(["2020-01-01", "2021-01-01"])
+
+    def frame(values):
+        return pd.DataFrame(
+            values,
+            index=pd.Index(times, name="Time"),
+            columns=pd.MultiIndex.from_tuples([("Global", "GDP_nominal")]),
+        )
+
+    baselines = {1: frame([10, 20]), 2: frame([20, 40])}
+    shocks = {1: frame([11, 22]), 2: frame([22, 44])}
+
+    plots.relative_runs(
+        shocks,
+        baselines,
+        "shock",
+        {
+            "GDP_nominal": plots.rate_difference,
+            "missing_variable": plots.rate_difference,
+        },
+    )
+
+    warnings = capsys.readouterr().err
+    assert warnings.count("Column missing_variable not found in baseline dataframe") == 1
+    assert warnings.count("Column missing_variable not found in shock dataframe") == 1
+    assert warnings.count("for 2 of 2 common runs.") == 2
+    assert "seed=" not in warnings
 
 
 def test_carbon_budget_ticks_are_short():
@@ -78,6 +151,10 @@ def _capture(monkeypatch):
         title_artist = ax._left_title if ax.get_title(loc="left") else ax.title
         captured["title_align"] = title_artist.get_horizontalalignment()
         captured["title_size"] = title_artist.get_fontsize()
+        renderer = fig.canvas.get_renderer()
+        title_box = title_artist.get_window_extent(renderer)
+        ylabel_box = ax.yaxis.label.get_window_extent(renderer)
+        captured["title_ylabel_left_delta"] = float(title_box.x0 - ylabel_box.x0)
         family = title_artist.get_fontfamily()
         captured["title_family"] = family if isinstance(family, str) else " ".join(family)
         subtitle = next((text for text in ax.texts if text.get_gid() == "subtitle"), None)
@@ -86,20 +163,20 @@ def _capture(monkeypatch):
         subtitle_family = "" if subtitle is None else subtitle.get_fontfamily()
         captured["subtitle_family"] = subtitle_family if isinstance(subtitle_family, str) else " ".join(subtitle_family)
         if subtitle is not None:
-            subtitle_box = subtitle.get_window_extent(renderer=fig.canvas.get_renderer())
-            ylabel_box = ax.yaxis.label.get_window_extent(renderer=fig.canvas.get_renderer())
-            axes_box = ax.get_window_extent(renderer=fig.canvas.get_renderer())
+            subtitle_box = subtitle.get_window_extent(renderer=renderer)
+            axes_box = ax.get_window_extent(renderer=renderer)
             captured["subtitle_ylabel_left_delta"] = float(subtitle_box.x0 - ylabel_box.x0)
             captured["subtitle_bottom_gap"] = float(subtitle_box.y0 - axes_box.y1) * 72 / fig.dpi
+            captured["title_subtitle_gap"] = float(title_box.y0 - subtitle_box.y1) * 72 / fig.dpi
         tick_sizes = [tick.get_fontsize() for tick in ax.get_yticklabels() if tick.get_text()]
         captured["tick_size"] = tick_sizes[0] if tick_sizes else None
-        renderer = fig.canvas.get_renderer()
         axes_box = ax.get_window_extent(renderer)
         captured["left_margin"] = float(axes_box.x0 - fig.bbox.x0)
         captured["top_margin"] = float(fig.bbox.y1 - axes_box.y1)
         captured["ylim"] = ax.get_ylim()
         captured["texts"] = [text.get_text() for text in ax.texts if text.get_gid() != "subtitle"]
         captured["colours"] = [text.get_color() for text in ax.texts]
+        captured["annotation_offsets"] = [text.get_position()[0] for text in ax.texts if isinstance(text, Annotation)]
         captured["xticks"] = [tick.get_text() for tick in ax.get_xticklabels()]
         captured["xlabel_weight"] = ax.xaxis.label.get_fontweight()
         captured["ylabel_weight"] = ax.yaxis.label.get_fontweight()
@@ -265,7 +342,9 @@ def test_line_axis_uses_the_unit_and_scales_billions(tmp_path, monkeypatch):
     assert abs(captured["subtitle_ylabel_left_delta"]) < 1
     assert captured["subtitle_bottom_gap"] >= plots.SUBTITLE_GAP - 0.5
     assert captured["title_align"] == "left"
+    assert abs(captured["title_ylabel_left_delta"]) < 1
     assert captured["title_size"] >= 20
+    assert captured["title_subtitle_gap"] >= plots.TITLE_SUBTITLE_GAP - 0.5
     assert captured["tick_size"] < captured["title_size"]
     assert "serif" in captured["title_family"].lower()
     assert captured["left_margin"] > 40
@@ -361,6 +440,21 @@ def test_comparison_bars_label_medians_and_use_short_periods(tmp_path, monkeypat
     assert len(captured["texts"]) == 8
     assert set(captured["texts"]) == {"-0.3%", "0.6%", "1.4%", "2.3%", "-0.1%", "0.3%", "0.7%", "1.1%"}
     assert captured["colours"].count("white") == 8
+    assert captured["annotation_offsets"] == [6] * 8
+
+
+def test_single_scenario_comparison_uses_scenario_title_without_legend(tmp_path, monkeypatch):
+    captured = _capture(monkeypatch)
+    index = pd.MultiIndex.from_product([[0, 1], ["CB5", "CB6", "CB7", "CB8"]], names=["Seed", "Carbon Budget Period"])
+    columns = pd.MultiIndex.from_product([["Global"], ["GDP_nominal"]])
+    frame = pd.DataFrame(np.linspace(-2, 4, len(index)), index=index, columns=columns)
+
+    plots.plot_comparison_bar(tmp_path, {"CB7_firms_unsub_hh_unsub": frame}, "GDP_nominal")
+
+    assert captured["subtitle"] == "CB7: No Subsidies"
+    assert captured["legend"] == []
+    assert len(captured["annotation_offsets"]) == 4
+    assert captured["annotation_offsets"] == [6] * 4
 
 
 def test_produce_plots_adds_no_subsidies_comparison_against_baseline(tmp_path, monkeypatch):
@@ -411,6 +505,7 @@ def test_industry_bars_label_the_end_of_the_bar(tmp_path, monkeypatch):
     assert "Price" not in captured["title"]
     assert any(text.startswith("£") for text in captured["texts"])
     assert "white" not in captured["colours"]
+    assert captured["annotation_offsets"] == [6, 6]
 
 
 def test_industry_level_gap_is_the_difference_in_level_units():

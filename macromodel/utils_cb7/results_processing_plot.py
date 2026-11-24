@@ -397,6 +397,8 @@ INDUSTRY_OUTPUT_VARIABLES = frozenset(
         "demand",
         "production",
         "nominal_amount_sold_in_lcu",
+        "wage_bill",
+        "employment",
         "inflation",
         "prices",
         "ind_hh_cons",
@@ -442,6 +444,7 @@ _PLOT_SPEC_OVERRIDES = {
     "Bank new loans fraction mortgages": _FRACTION,
     # Stored as a percent. Baseline charts show the percent change in that ratio.
     "Government Debt / GDP": PlotSpec(unit="Percent", scale=1.0, relative_unit="%"),
+    "employment": PlotSpec(unit="Employees", scale=1.0),
     "Deficit Risk Premium (pp)": _PP,
     # Coupon or policy-rate payments, stored in £ like the deficit.
     "Government Debt Interest_nominal": PlotSpec(),
@@ -477,6 +480,8 @@ READABLE_INDUSTRY_VARIABLES = {
     "demand": "Demand",
     "production": "Production",
     "nominal_amount_sold_in_lcu": "Sales",
+    "wage_bill": "Wage bill",
+    "employment": "Employment",
     "inflation": "Price index",
     "prices": "Average price",
     "ind_hh_cons": "Household consumption",
@@ -743,8 +748,18 @@ def absolute_runs_by_sceanrio(scenarios: dict[str, dict[int, pd.DataFrame]]):
     return absolute_scenarios
 
 
+def _numeric_float_frame(frame: pd.DataFrame) -> pd.DataFrame:
+    """Convert a result frame to numeric float values."""
+    return frame.apply(pd.to_numeric, errors="coerce").astype(float)
+
+
 def relative_runs(
-    shocks: dict[int, pd.DataFrame], baselines: dict[int, pd.DataFrame], shock_name: str, col_mapping: dict
+    shocks: dict[int, pd.DataFrame],
+    baselines: dict[int, pd.DataFrame],
+    shock_name: str,
+    col_mapping: dict,
+    *,
+    baselines_are_numeric: bool = False,
 ) -> pd.DataFrame | None:
     """
     For each run match shock df to corresponding baseline df by run_number.
@@ -781,43 +796,50 @@ def relative_runs(
     if not ordered_common_runs:
         raise ValueError(f"No common runs between Baseline & {shock_name}")
 
+    requested_columns = set(col_mapping)
+    columns_by_run = {}
+    missing_baseline: dict[str, list] = {}
+    missing_shock: dict[str, list] = {}
+    for run in ordered_common_runs:
+        baseline_columns = set(baselines[run].columns.get_level_values(level=1))
+        shock_columns = set(shocks[run].columns.get_level_values(level=1))
+        for col in requested_columns - baseline_columns:
+            missing_baseline.setdefault(col, []).append(run)
+        for col in requested_columns - shock_columns:
+            missing_shock.setdefault(col, []).append(run)
+        columns_by_run[run] = requested_columns & baseline_columns & shock_columns
+
+    for col, runs in sorted(missing_baseline.items()):
+        print(
+            f"Warning: {shock_name} relative_runs: Column {col} not found in baseline dataframe "
+            f"for {len(runs)} of {len(ordered_common_runs)} common runs.",
+            file=sys.stderr,
+        )
+    for col, runs in sorted(missing_shock.items()):
+        print(
+            f"Warning: {shock_name} relative_runs: Column {col} not found in {shock_name} dataframe "
+            f"for {len(runs)} of {len(ordered_common_runs)} common runs.",
+            file=sys.stderr,
+        )
+
     relative_shocks = {}
 
     # For each run number calculate df of shock relative to baseline
     for run in ordered_common_runs:
-        # extract dfs for run number
-        baseline = baselines[run].apply(pd.to_numeric, errors="coerce").astype(float)
-        shock = shocks[run].apply(pd.to_numeric, errors="coerce").astype(float)
+        baseline = baselines[run] if baselines_are_numeric else _numeric_float_frame(baselines[run])
+        shock = _numeric_float_frame(shocks[run])
 
         # Must have matching indices - Time 2014-2050
         if not baseline.index.equals(shock.index):
             raise ValueError("Mismatching Indices")
 
-        columns_to_plot = set(col_mapping.keys())
-        baseline_cols = set(baseline.columns.get_level_values(level=1))
-        shock_cols = set(shock.columns.get_level_values(level=1))
-
-        # Check if baseline and shock dfs contain all variables to plot
-        for col in sorted(columns_to_plot - baseline_cols):
-            print(
-                f"Warning: {shock_name} relative_runs, seed={run}: Column {col} not found in baseline dataframe.",
-                file=sys.stderr,
-            )
-        for col in sorted(columns_to_plot - shock_cols):
-            print(
-                f"Warning: {shock_name} relative_runs, seed={run}: Column {col} not found in {shock_name} dataframe.",
-                file=sys.stderr,
-            )
-
-        columns_to_plot &= baseline_cols & shock_cols
-        if not columns_to_plot:
+        run_columns = columns_by_run[run]
+        if not run_columns:
             raise ValueError(f"No common plottable variables between Baseline and {shock_name}, seed={run}.")
 
         # Convert variable names to (var_level, var_name) tuples for dataframe indexing.
         columns_to_plot = [
-            col_tuple
-            for col_tuple in baseline.columns
-            if col_tuple[1] in columns_to_plot and col_tuple in shock.columns
+            col_tuple for col_tuple in baseline.columns if col_tuple[1] in run_columns and col_tuple in shock.columns
         ]
 
         # create output df with matching indices
@@ -860,11 +882,19 @@ def relative_runs_by_scenario(scenarios):
             "No Basline Scenario found. In order to calculate relative change, please ensure there are results for Baseline scenario."
         )
 
-    return {
-        scenario: relative_runs(runs, scenarios["Baseline"], scenario, COL_RELATIVE_FUNCTION_MAPPING)
-        for scenario, runs in scenarios.items()
-        if scenario != "Baseline"
-    }
+    numeric_baselines = {run: _numeric_float_frame(frame) for run, frame in scenarios["Baseline"].items()}
+    relative_scenarios = {}
+    for scenario, runs in scenarios.items():
+        if scenario == "Baseline":
+            continue
+        relative_scenarios[scenario] = relative_runs(
+            runs,
+            numeric_baselines,
+            scenario,
+            COL_RELATIVE_FUNCTION_MAPPING,
+            baselines_are_numeric=True,
+        )
+    return relative_scenarios
 
 
 def agg_by_cb_periods(df):
@@ -890,6 +920,7 @@ CHART_SANS = ["Calibri", "Carlito", "Segoe UI", "Arial", "DejaVu Sans"]
 TITLE_SIZE = 22
 SUBTITLE_SIZE = 13
 SUBTITLE_GAP = 8
+TITLE_SUBTITLE_GAP = 8
 AXIS_LABEL_SIZE = 14
 TICK_SIZE = 12
 LEGEND_SIZE = 12
@@ -1031,7 +1062,7 @@ def _finish(fig, ax, results_path: Path, name: str) -> None:
     title = ax.get_title(loc="left") or ax.get_title()
     series, _, subtitle = title.partition("\n")
     ax.set_title("")
-    ax.set_title(
+    title_artist = ax.set_title(
         series,
         loc="left",
         pad=SUBTITLE_SIZE + 10 if subtitle else 20,
@@ -1055,17 +1086,26 @@ def _finish(fig, ax, results_path: Path, name: str) -> None:
             gid="subtitle",
             in_layout=False,
         )
-        fig.canvas.draw()
-        renderer = fig.canvas.get_renderer()
-        axes_box = ax.get_window_extent(renderer)
-        ylabel_box = ax.yaxis.label.get_window_extent(renderer)
-        subtitle_artist.set_position(
-            (
-                ylabel_box.x0 / fig.bbox.width,
-                (axes_box.y1 + SUBTITLE_GAP * fig.dpi / 72) / fig.bbox.height,
-            )
-        )
+    fig.draw_without_rendering()
+    renderer = fig.canvas.get_renderer()
+    axes_box = ax.get_window_extent(renderer)
+    ylabel_box = ax.yaxis.label.get_window_extent(renderer)
+    title_box = title_artist.get_window_extent(renderer)
+    x = ylabel_box.x0 / fig.bbox.width
+    title_artist.set_transform(fig.transFigure)
+    title_artist.set_in_layout(False)
+    title_artist.set_horizontalalignment("left")
+    title_artist.set_verticalalignment("bottom")
+    if subtitle:
+        subtitle_box = subtitle_artist.get_window_extent(renderer)
+        subtitle_y = axes_box.y1 + SUBTITLE_GAP * fig.dpi / 72
+        title_y = subtitle_y + subtitle_box.height + TITLE_SUBTITLE_GAP * fig.dpi / 72
+        subtitle_artist.set_position((x, subtitle_y / fig.bbox.height))
         subtitle_artist.set_transform(fig.transFigure)
+        title_artist.set_position((x, title_y / fig.bbox.height))
+    else:
+        title_artist.set_position((x, title_box.y0 / fig.bbox.height))
+    fig.set_layout_engine(None)
     save_plot(fig, results_path, name)
 
 
@@ -1114,10 +1154,10 @@ def _annotate_bar_ends(ax, containers, label_for) -> None:
             ax.annotate(
                 label_for(val),
                 (rect.get_x() + rect.get_width() / 2, rect.get_height()),
-                xytext=(0, 4 if above else -4),
+                xytext=(6, 4 if above else -4),
                 textcoords="offset points",
                 va="bottom" if above else "top",
-                ha="center",
+                ha="left",
                 fontsize=9,
                 color="0.15",
                 bbox={"boxstyle": "round,pad=0.15", "fc": "white", "ec": "none", "alpha": 0.9},
@@ -1548,10 +1588,10 @@ def plot_comparison_bar(
             ax.annotate(
                 _bar_label(var_name, value, relative=True),
                 (rect.get_x() + rect.get_width() / 2, 0),
-                xytext=(0, 5 if positive else -5),
+                xytext=(6, 5 if positive else -5),
                 textcoords="offset points",
                 va="bottom" if positive else "top",
-                ha="center",
+                ha="left",
                 fontsize=10,
                 color="white",
             )
@@ -1560,11 +1600,20 @@ def plot_comparison_bar(
         ax.get_xticks(),
         [f"{period}\n{CB_PERIOD_RANGES[period]}" for period in period_order],
     )
-    _legend_below(fig, ax)
+    single_scenario = len(scenario_names) == 1
+    if single_scenario:
+        if ax.get_legend() is not None:
+            ax.get_legend().remove()
+    else:
+        _legend_below(fig, ax)
     ax.set(
         xlabel="Carbon budget",
         ylabel=axis_unit(var_name, relative=True),
-        title=chart_title(display_name(var_name), "Scenarios by carbon budget", relative=True),
+        title=chart_title(
+            display_name(var_name),
+            readable_scenario_name(scenario_names[0]) if single_scenario else "Scenarios by carbon budget",
+            relative=True,
+        ),
     )
     _finish(fig, ax, results_path, var_name)
 
