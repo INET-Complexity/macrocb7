@@ -29,7 +29,10 @@ import pandas as pd
 import seaborn as sns
 from matplotlib.lines import Line2D
 
-from macromodel.utils_cb7.custom_shallow_output import GOVERNMENT_REVENUE_SOURCES, REPORTING_VARIABLES
+from macromodel.utils_cb7.custom_shallow_output import (
+    GOVERNMENT_REVENUE_SOURCES,
+    REPORTING_VARIABLES,
+)
 
 _WORKER_FRAMES: dict | None = None
 
@@ -886,6 +889,7 @@ CHART_SERIF = ["Georgia", "Palatino Linotype", "Cambria", "Times New Roman", "De
 CHART_SANS = ["Calibri", "Carlito", "Segoe UI", "Arial", "DejaVu Sans"]
 TITLE_SIZE = 22
 SUBTITLE_SIZE = 13
+SUBTITLE_GAP = 8
 AXIS_LABEL_SIZE = 14
 TICK_SIZE = 12
 LEGEND_SIZE = 12
@@ -1037,7 +1041,7 @@ def _finish(fig, ax, results_path: Path, name: str) -> None:
         color=INK,
     )
     if subtitle:
-        ax.text(
+        subtitle_artist = ax.text(
             0,
             1,
             subtitle,
@@ -1049,7 +1053,19 @@ def _finish(fig, ax, results_path: Path, name: str) -> None:
             color=INK,
             clip_on=False,
             gid="subtitle",
+            in_layout=False,
         )
+        fig.canvas.draw()
+        renderer = fig.canvas.get_renderer()
+        axes_box = ax.get_window_extent(renderer)
+        ylabel_box = ax.yaxis.label.get_window_extent(renderer)
+        subtitle_artist.set_position(
+            (
+                ylabel_box.x0 / fig.bbox.width,
+                (axes_box.y1 + SUBTITLE_GAP * fig.dpi / 72) / fig.bbox.height,
+            )
+        )
+        subtitle_artist.set_transform(fig.transFigure)
     save_plot(fig, results_path, name)
 
 
@@ -1522,6 +1538,23 @@ def plot_comparison_bar(
         estimator=central_line,
         ax=ax,
     )
+    for container in ax.containers:
+        if not hasattr(container, "datavalues"):
+            continue
+        for rect, value in zip(container, container.datavalues):
+            if np.isnan(value):
+                continue
+            positive = value >= 0
+            ax.annotate(
+                _bar_label(var_name, value, relative=True),
+                (rect.get_x() + rect.get_width() / 2, 0),
+                xytext=(0, 5 if positive else -5),
+                textcoords="offset points",
+                va="bottom" if positive else "top",
+                ha="center",
+                fontsize=10,
+                color="white",
+            )
     ax.axhline(0.0, color="0.4", linewidth=0.9, zorder=1)
     ax.set_xticks(
         ax.get_xticks(),
@@ -1934,9 +1967,11 @@ def produce_plots(results_folder: str, max_workers: int | None = None):
     comparison_root = plot_root / "plots" / "scenario_comparison_bars"
     cb7_ff_export_phaseout_root = comparison_root / "CB7_ff_export_phaseout"
     cb7_no_ff_export_phaseout_root = comparison_root / "CB7_no_ff_export_phaseout"
+    cb7_no_subsidies_root = comparison_root / "CB7_firms_unsub_hh_unsub_vs_baseline"
     all_scenarios_root = comparison_root / "all_scenarios"
     os.makedirs(cb7_ff_export_phaseout_root, exist_ok=True)
     os.makedirs(cb7_no_ff_export_phaseout_root, exist_ok=True)
+    os.makedirs(cb7_no_subsidies_root, exist_ok=True)
     os.makedirs(all_scenarios_root, exist_ok=True)
 
     global_cols = [
@@ -1975,6 +2010,22 @@ def produce_plots(results_folder: str, max_workers: int | None = None):
                 "comparison_bar",
                 str(cb7_no_ff_export_phaseout_root),
                 "comparison_cb7_no_ff_export_phaseout",
+                var_name,
+                None,
+            )
+            for var_name in global_cols
+        )
+
+    no_subsidies_scenario = "CB7_firms_unsub_hh_unsub"
+    if no_subsidies_scenario in relative_scenarios_by_period:
+        frames["comparison_cb7_no_subsidies"] = {
+            no_subsidies_scenario: relative_scenarios_by_period[no_subsidies_scenario]
+        }
+        tasks.extend(
+            (
+                "comparison_bar",
+                str(cb7_no_subsidies_root),
+                "comparison_cb7_no_subsidies",
                 var_name,
                 None,
             )

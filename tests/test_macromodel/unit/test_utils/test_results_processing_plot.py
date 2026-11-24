@@ -85,6 +85,12 @@ def _capture(monkeypatch):
         captured["subtitle_size"] = None if subtitle is None else subtitle.get_fontsize()
         subtitle_family = "" if subtitle is None else subtitle.get_fontfamily()
         captured["subtitle_family"] = subtitle_family if isinstance(subtitle_family, str) else " ".join(subtitle_family)
+        if subtitle is not None:
+            subtitle_box = subtitle.get_window_extent(renderer=fig.canvas.get_renderer())
+            ylabel_box = ax.yaxis.label.get_window_extent(renderer=fig.canvas.get_renderer())
+            axes_box = ax.get_window_extent(renderer=fig.canvas.get_renderer())
+            captured["subtitle_ylabel_left_delta"] = float(subtitle_box.x0 - ylabel_box.x0)
+            captured["subtitle_bottom_gap"] = float(subtitle_box.y0 - axes_box.y1) * 72 / fig.dpi
         tick_sizes = [tick.get_fontsize() for tick in ax.get_yticklabels() if tick.get_text()]
         captured["tick_size"] = tick_sizes[0] if tick_sizes else None
         renderer = fig.canvas.get_renderer()
@@ -256,6 +262,8 @@ def test_line_axis_uses_the_unit_and_scales_billions(tmp_path, monkeypatch):
     assert captured["subtitle"] == "Baseline"
     assert captured["subtitle_size"] < captured["title_size"]
     assert "sans" in captured["subtitle_family"].lower()
+    assert abs(captured["subtitle_ylabel_left_delta"]) < 1
+    assert captured["subtitle_bottom_gap"] >= plots.SUBTITLE_GAP - 0.5
     assert captured["title_align"] == "left"
     assert captured["title_size"] >= 20
     assert captured["tick_size"] < captured["title_size"]
@@ -329,7 +337,7 @@ def test_relative_rate_axis_is_percentage_points(tmp_path, monkeypatch):
     assert captured["ylim"][1] < 10
 
 
-def test_comparison_bars_use_short_periods_and_no_value_labels(tmp_path, monkeypatch):
+def test_comparison_bars_label_medians_and_use_short_periods(tmp_path, monkeypatch):
     captured = _capture(monkeypatch)
     index = pd.MultiIndex.from_product([[0, 1], ["CB5", "CB6", "CB7", "CB8"]], names=["Seed", "Carbon Budget Period"])
     columns = pd.MultiIndex.from_product([["Global"], ["GDP_nominal"]])
@@ -342,11 +350,55 @@ def test_comparison_bars_use_short_periods_and_no_value_labels(tmp_path, monkeyp
     assert set(captured["xtick_weights"]) == {"normal"}
     assert set(captured["ytick_weights"]) == {"normal"}
     assert captured["title"].startswith("GDP, nominal, relative to baseline")
+    assert captured["subtitle_size"] < captured["title_size"]
+    assert "sans" in captured["subtitle_family"].lower()
+    assert abs(captured["subtitle_ylabel_left_delta"]) < 1
+    assert captured["subtitle_bottom_gap"] >= plots.SUBTITLE_GAP - 0.5
     assert captured["legend"] == ["Firm energy shock", "Household energy shock"]
     assert captured["legend_below"]
     assert captured["xticks"][0] == "CB5\n2028 Q1–2032 Q4"
     assert captured["xticks"][-1] == "CB8\n2043 Q1–2047 Q4"
-    assert captured["texts"] == []
+    assert len(captured["texts"]) == 8
+    assert set(captured["texts"]) == {"-0.3%", "0.6%", "1.4%", "2.3%", "-0.1%", "0.3%", "0.7%", "1.1%"}
+    assert captured["colours"].count("white") == 8
+
+
+def test_produce_plots_adds_no_subsidies_comparison_against_baseline(tmp_path, monkeypatch):
+    scenario = "CB7_firms_unsub_hh_unsub"
+    other_scenario = "CB7_firms_sub_hh_unsub"
+    index = pd.MultiIndex.from_product(
+        [[0, 1], ["CB5", "CB6", "CB7", "CB8"]],
+        names=["Seed", "Carbon Budget Period"],
+    )
+    frame = pd.DataFrame(
+        np.ones((len(index), 1)),
+        index=index,
+        columns=pd.MultiIndex.from_tuples([("Global", "GDP_nominal")]),
+    )
+    scenarios = {"Baseline": frame, scenario: frame, other_scenario: frame}
+    relative_scenarios = {scenario: frame, other_scenario: frame}
+    captured = {}
+    monkeypatch.setattr(plots, "read_all_experiments", lambda *_args, **_kwargs: scenarios)
+    monkeypatch.setattr(plots, "absolute_runs_by_sceanrio", lambda _scenarios: scenarios)
+    monkeypatch.setattr(plots, "relative_runs_by_scenario", lambda _scenarios: relative_scenarios)
+    monkeypatch.setattr(plots, "agg_by_cb_periods", lambda data: data)
+    monkeypatch.setattr(plots, "industry_level_gaps", lambda _scenarios: {})
+
+    def capture_tasks(tasks, frames, **_kwargs):
+        captured["tasks"] = tasks
+        captured["frames"] = frames
+
+    monkeypatch.setattr(plots, "_run_plot_tasks", capture_tasks)
+
+    plots.produce_plots(str(tmp_path), max_workers=1)
+
+    comparison_dir = "CB7_firms_unsub_hh_unsub_vs_baseline"
+    comparison_tasks = [
+        task for task in captured["tasks"] if task[0] == "comparison_bar" and Path(task[1]).name == comparison_dir
+    ]
+    assert len(comparison_tasks) == 1
+    assert comparison_tasks[0][3] == "GDP_nominal"
+    assert list(captured["frames"][comparison_tasks[0][2]]) == [scenario]
 
 
 def test_industry_bars_label_the_end_of_the_bar(tmp_path, monkeypatch):

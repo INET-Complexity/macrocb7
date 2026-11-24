@@ -31,9 +31,7 @@ def _cpi_yoy_change(c):
     if cpi.ndim != 1:
         raise ValueError(f"Expected one-dimensional CPI timeseries, got shape {cpi.shape}")
     if len(cpi) > periods_per_year:
-        result[periods_per_year:] = (
-            _safe_div(cpi[periods_per_year:], cpi[:-periods_per_year]) - 1.0
-        ) * 100.0
+        result[periods_per_year:] = (_safe_div(cpi[periods_per_year:], cpi[:-periods_per_year]) - 1.0) * 100.0
     return result
 
 
