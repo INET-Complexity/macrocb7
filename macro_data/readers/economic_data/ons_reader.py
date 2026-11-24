@@ -11,6 +11,7 @@ Key Features:
     - Fits Zeta distributions to firm size data
     - Maps between SIC07 and ISIC industry classifications
     - Calculates shape parameters for firm size distributions by sector
+    - Reads monthly public-sector current receipts and sums them to calendar quarters
 
 Example:
     ```python
@@ -48,6 +49,194 @@ from macro_data.readers.socioeconomic_data.structural_mappings import (
     select_latest_year,
 )
 
+RECEIPTS_WORKBOOK = "publicsectorcurrentreceiptsappendixdfinal.xlsx"
+SUPPLY_USE_WORKBOOK = "ons_input_output_supply_use_tables.xlsx"
+
+_MONTHS = {
+    "Jan": 1,
+    "Feb": 2,
+    "Mar": 3,
+    "Apr": 4,
+    "May": 5,
+    "Jun": 6,
+    "Jul": 7,
+    "Aug": 8,
+    "Sep": 9,
+    "Oct": 10,
+    "Nov": 11,
+    "Dec": 12,
+}
+
+
+def _norm_cell(value: object) -> str:
+    if pd.isna(value):
+        return ""
+    return " ".join(str(value).replace("\xa0", " ").split()).casefold()
+
+
+def _parse_receipt_month(label: object) -> pd.Timestamp:
+    text = " ".join(str(label).split())
+    year_text, month_text = text.split(" ")
+    if month_text not in _MONTHS:
+        raise ValueError(f"Unrecognised ONS receipt period {label!r}.")
+    return pd.Timestamp(year=int(year_text), month=_MONTHS[month_text], day=1)
+
+
+def read_public_sector_receipts(workbook: Path | str) -> pd.DataFrame:
+    """Read monthly public-sector current receipts.
+
+    Values are £ million, not seasonally adjusted, as published in the ONS
+    Public Sector Finances appendix. The index is the first day of each month
+    and the columns are Central Database Identifiers (CDIDs).
+
+    Args:
+        workbook: Path to ``publicsectorcurrentreceiptsappendixdfinal.xlsx``.
+
+    Returns:
+        pd.DataFrame: Monthly receipt flows.
+    """
+    workbook = Path(workbook)
+    if not workbook.is_file():
+        raise FileNotFoundError(f"ONS public-sector receipts workbook not found: {workbook}")
+
+    raw = pd.read_excel(workbook, sheet_name="Time Series", header=None)
+    header_rows = raw.index[raw.iloc[:, 0].map(_norm_cell) == "time period"]
+    if len(header_rows) != 1:
+        raise ValueError(f"Could not find the Time Series header in {workbook.name}.")
+    header_idx = int(header_rows[0])
+    codes = [str(code).strip() for code in raw.iloc[header_idx + 1, 1:].tolist()]
+    if len(codes) != len(set(codes)):
+        raise ValueError(f"Duplicate receipt identifiers in {workbook.name}.")
+
+    frame = raw.iloc[header_idx + 2 :, 1:].copy()
+    frame.columns = codes
+    periods = raw.iloc[header_idx + 2 :, 0]
+    keep = periods.notna() & periods.map(lambda value: _norm_cell(value) != "")
+    frame = frame.loc[keep]
+    frame.index = periods.loc[keep].map(_parse_receipt_month)
+    frame.index.name = "month"
+    if frame.index.has_duplicates:
+        raise ValueError(f"Duplicate months in {workbook.name}.")
+    return frame.apply(pd.to_numeric, errors="coerce").sort_index()
+
+
+def receipts_to_quarters(monthly: pd.DataFrame) -> pd.DataFrame:
+    """Sum monthly receipt flows to calendar quarters.
+
+    A quarter is kept only when all three months are present, so a trailing
+    partial quarter is not treated as a full quarter.
+
+    Args:
+        monthly: Monthly receipts from :func:`read_public_sector_receipts`.
+
+    Returns:
+        pd.DataFrame: Quarterly sums, indexed by calendar quarter (January–March is Q1).
+    """
+    if monthly.empty:
+        return monthly.copy()
+    quarters = monthly.index.to_period("Q-DEC")
+    summed = monthly.groupby(quarters).sum(min_count=1)
+    counts = monthly.groupby(quarters).size()
+    return summed.loc[counts == 3]
+
+
+def annual_receipts(quarterly: pd.DataFrame, year: int) -> pd.Series:
+    """Sum the four calendar quarters of ``year``.
+
+    Args:
+        quarterly: Quarterly receipts from :func:`receipts_to_quarters`.
+        year: Calendar year.
+
+    Returns:
+        pd.Series: Annual flows in £ million, indexed by CDID.
+
+    Raises:
+        ValueError: If any calendar quarter of ``year`` is missing.
+    """
+    year_rows = quarterly.loc[quarterly.index.year == year]
+    if len(year_rows) != 4:
+        found = [int(period.quarter) for period in year_rows.index]
+        raise ValueError(f"ONS public-sector receipts need four calendar quarters for {year}; found {found or 'none'}.")
+    return year_rows.sum()
+
+
+def _column_matching(header: pd.Series, label: str) -> int:
+    matches = [column for column, value in header.items() if _norm_cell(value) == label]
+    if len(matches) != 1:
+        raise ValueError(f"Expected one ONS column named {label!r}, found {len(matches)}.")
+    return int(matches[0])
+
+
+def _row_matching(labels: pd.Series, label: str) -> int:
+    matches = labels.index[labels.map(_norm_cell) == label]
+    if len(matches) != 1:
+        raise ValueError(f"Expected one ONS row named {label!r}, found {len(matches)}.")
+    return int(matches[0])
+
+
+def _cell(frame: pd.DataFrame, row: int, column: int, label: str) -> float:
+    value = pd.to_numeric(frame.at[row, column], errors="coerce")
+    if pd.isna(value):
+        raise ValueError(f"ONS supply-use total for {label} is missing.")
+    return float(value)
+
+
+def read_supply_use_bases(workbook: Path | str, year: int) -> dict[str, float]:
+    """Read the national-accounts totals used as tax bases.
+
+    Final demand and compensation are taken from the ONS supply-and-use workbook
+    for the same calendar year as the receipts. Figures are £ million.
+
+    Household consumption is total household final consumption at purchasers'
+    prices. Gross operating surplus includes mixed income. The capital-formation
+    total is whole-economy gross fixed capital formation.
+
+    Args:
+        workbook: Path to ``ons_input_output_supply_use_tables.xlsx``.
+        year: Supply-and-use year.
+
+    Returns:
+        dict[str, float]: Bases in £ million.
+    """
+    workbook = Path(workbook)
+    if not workbook.is_file():
+        raise FileNotFoundError(f"ONS supply-use workbook not found: {workbook}")
+
+    sheets = pd.ExcelFile(workbook)
+    final_name = f"Table 2 - Final Demand {year}"
+    industry_name = f"Table 2 - Int Con {year}"
+    missing = [name for name in (final_name, industry_name) if name not in sheets.sheet_names]
+    if missing:
+        raise ValueError(f"ONS supply-use tables have no {year} sheet: {', '.join(missing)}.")
+
+    final = pd.read_excel(sheets, sheet_name=final_name, header=None)
+    industry = pd.read_excel(sheets, sheet_name=industry_name, header=None)
+    final_header_row = _row_matching(final.iloc[:, 1], "product")
+    final_header = final.iloc[final_header_row]
+    total_row = _row_matching(final.iloc[:, 1], "total consumption at purchasers' prices")
+    household_col = _column_matching(final_header, "households")
+    gfcf_col = _column_matching(final_header, "gross fixed capital formation")
+    export_col = _column_matching(final_header, "total exports of goods and services")
+
+    income_header_row = None
+    for row_idx, row in industry.iterrows():
+        if any(_norm_cell(value) == "total intermediate demand" for value in row.tolist()):
+            income_header_row = int(row_idx)
+            break
+    if income_header_row is None:
+        raise ValueError(f"Could not find total intermediate demand in the {year} ONS use table.")
+    total_col = _column_matching(industry.iloc[income_header_row], "total intermediate demand")
+    compensation_row = _row_matching(industry.iloc[:, 1], "compensation of employees")
+    surplus_row = _row_matching(industry.iloc[:, 1], "gross operating surplus and mixed income")
+
+    return {
+        "household_consumption": _cell(final, total_row, household_col, "household consumption"),
+        "gross_fixed_capital_formation": _cell(final, total_row, gfcf_col, "gross fixed capital formation"),
+        "exports": _cell(final, total_row, export_col, "exports"),
+        "compensation_of_employees": _cell(industry, compensation_row, total_col, "compensation of employees"),
+        "gross_operating_surplus": _cell(industry, surplus_row, total_col, "gross operating surplus"),
+    }
+
 
 def _ons_codes_for_wiod(wiod_codes: list[str]) -> list[str]:
     """ONS industries whose published detail map falls in these WIOD codes."""
@@ -75,6 +264,7 @@ class ONSReader:
         """Initialize the ONSReader with data path."""
         # Load data files
         self.path = Path(path)
+        self._monthly_receipts: pd.DataFrame | None = None
         self.files_with_codes = self.get_files_with_codes()
         self.data = {
             key: pd.read_csv(
@@ -263,3 +453,21 @@ class ONSReader:
             for (code, variable), value in sorted(detail_values.items())
         ]
         return rows, {"CAP": supply_year, "COMP": supply_year, "K": capital_year, "VA": supply_year}
+
+    def has_public_sector_receipts(self) -> bool:
+        """Return whether the receipts and supply-use workbooks are both present."""
+        return (self.path / RECEIPTS_WORKBOOK).is_file() and (self.path / SUPPLY_USE_WORKBOOK).is_file()
+
+    def public_sector_receipts_monthly(self) -> pd.DataFrame:
+        """Return monthly public-sector current receipts in £ million."""
+        if self._monthly_receipts is None:
+            self._monthly_receipts = read_public_sector_receipts(self.path / RECEIPTS_WORKBOOK)
+        return self._monthly_receipts
+
+    def public_sector_receipts_quarterly(self) -> pd.DataFrame:
+        """Return calendar-quarter sums of public-sector current receipts in £ million."""
+        return receipts_to_quarters(self.public_sector_receipts_monthly())
+
+    def supply_use_bases(self, year: int) -> dict[str, float]:
+        """Return £ million tax bases from the supply-and-use tables for ``year``."""
+        return read_supply_use_bases(self.path / SUPPLY_USE_WORKBOOK, year)
