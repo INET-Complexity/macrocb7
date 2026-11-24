@@ -29,7 +29,7 @@ import pandas as pd
 import seaborn as sns
 from matplotlib.lines import Line2D
 
-from macromodel.utils_cb7.custom_shallow_output import REPORTING_VARIABLES
+from macromodel.utils_cb7.custom_shallow_output import GOVERNMENT_REVENUE_SOURCES, REPORTING_VARIABLES
 
 _WORKER_FRAMES: dict | None = None
 
@@ -130,6 +130,20 @@ def _execute_plot_task(task: tuple) -> None:
             scenarios_data=frames[frame_key],
             var_name=var_name,
             confidence_intervals=confidence_intervals,
+        )
+    elif kind == "spending_stack":
+        _, path, frame_key, scenario_name = task
+        plot_government_spending(
+            results_path=Path(path),
+            scenario_data=frames[frame_key],
+            scenario_name=scenario_name,
+        )
+    elif kind == "revenue_stack":
+        _, path, frame_key, scenario_name = task
+        plot_government_revenue(
+            results_path=Path(path),
+            scenario_data=frames[frame_key],
+            scenario_name=scenario_name,
         )
     else:
         raise ValueError(f"Unknown plot task kind: {kind!r}")
@@ -337,6 +351,31 @@ _ENERGY_PRICE_COLOURS = {
     "D352_3": "purple",
 }
 _ELECTRICITY_PROFIT_CODES = ("D", "D351")
+# Nominal flows that add up to government spending on the stacked bar.
+GOVERNMENT_SPENDING_COMPONENTS = (
+    ("Government Consumption", "Consumption"),
+    ("Government Social Transfers_nominal", "Social transfers"),
+    ("Government Debt Interest_nominal", "Debt interest"),
+    ("Government Gilt Redemptions_nominal", "Gilt redemptions"),
+)
+_SPENDING_COLOURS = {
+    "Consumption": "#1f4e79",
+    "Social transfers": "#5b8c5a",
+    "Debt interest": "#c47b2b",
+    "Gilt redemptions": "#8c4a4a",
+}
+GOVERNMENT_REVENUE_COMPONENTS = tuple((f"{stem}_nominal", label) for _series, stem, label in GOVERNMENT_REVENUE_SOURCES)
+_REVENUE_COLOURS = {
+    "Taxes on production": "#4c78a8",
+    "VAT": "#f58518",
+    "Capital formation taxes": "#54a24b",
+    "Corporate taxes": "#e45756",
+    "Export taxes": "#72b7b2",
+    "Income taxes": "#1f4e79",
+    "Employee social insurance": "#b279a2",
+    "Employer social insurance": "#ff9da6",
+    "Social housing rent": "#9d755d",
+}
 
 
 def _industries_with_variable(frame: pd.DataFrame, variable: str, codes: tuple[str, ...]) -> list[str]:
@@ -401,6 +440,13 @@ _PLOT_SPEC_OVERRIDES = {
     # Stored as a percent. Baseline charts show the percent change in that ratio.
     "Government Debt / GDP": PlotSpec(unit="Percent", scale=1.0, relative_unit="%"),
     "Deficit Risk Premium (pp)": _PP,
+    # Coupon or policy-rate payments, stored in £ like the deficit.
+    "Government Debt Interest_nominal": PlotSpec(),
+    "Government Debt Interest_real": PlotSpec(),
+    "Government Social Transfers_nominal": PlotSpec(),
+    "Government Social Transfers_real": PlotSpec(),
+    "Government Gilt Redemptions_nominal": PlotSpec(),
+    "Government Gilt Redemptions_real": PlotSpec(),
     "CPI Level": _INDEX,
     # Already a percent. The baseline gap is percentage points.
     "CPI YoY % change": _PERCENT,
@@ -837,7 +883,9 @@ def agg_by_cb_periods(df):
 
 # Georgia is a screen serif in the same spirit as a news-chart headline.
 CHART_SERIF = ["Georgia", "Palatino Linotype", "Cambria", "Times New Roman", "DejaVu Serif"]
+CHART_SANS = ["Calibri", "Carlito", "Segoe UI", "Arial", "DejaVu Sans"]
 TITLE_SIZE = 22
+SUBTITLE_SIZE = 13
 AXIS_LABEL_SIZE = 14
 TICK_SIZE = 12
 LEGEND_SIZE = 12
@@ -852,6 +900,7 @@ def _editorial_type() -> None:
         {
             "font.family": "serif",
             "font.serif": CHART_SERIF,
+            "font.sans-serif": CHART_SANS,
             "axes.unicode_minus": False,
             "text.color": INK,
             "axes.labelcolor": INK,
@@ -976,17 +1025,31 @@ def _finish(fig, ax, results_path: Path, name: str) -> None:
     ax.set_axisbelow(True)
 
     title = ax.get_title(loc="left") or ax.get_title()
+    series, _, subtitle = title.partition("\n")
     ax.set_title("")
     ax.set_title(
-        title,
+        series,
         loc="left",
-        pad=20,
+        pad=SUBTITLE_SIZE + 10 if subtitle else 20,
         fontsize=TITLE_SIZE,
         fontfamily="serif",
         fontweight="regular",
         color=INK,
-        linespacing=1.35,
     )
+    if subtitle:
+        ax.text(
+            0,
+            1,
+            subtitle,
+            transform=ax.transAxes,
+            ha="left",
+            va="bottom",
+            fontsize=SUBTITLE_SIZE,
+            fontfamily="sans-serif",
+            color=INK,
+            clip_on=False,
+            gid="subtitle",
+        )
     save_plot(fig, results_path, name)
 
 
@@ -1090,6 +1153,93 @@ def plot_line(
     )
     _format_time_axis(ax)
     _finish(fig, ax, results_path, var_name)
+
+
+def _present_components(frame: pd.DataFrame, components: tuple[tuple[str, str], ...]) -> list[tuple[str, str]]:
+    """Layers from ``components`` whose global series are in ``frame``."""
+    if not isinstance(frame.columns, pd.MultiIndex):
+        return []
+    present = {name for level, name in frame.columns if level == "Global"}
+    return [item for item in components if item[0] in present]
+
+
+def _government_spending_components(frame: pd.DataFrame) -> list[tuple[str, str]]:
+    """Return the government-spending layers that this frame actually contains."""
+    return _present_components(frame, GOVERNMENT_SPENDING_COMPONENTS)
+
+
+def _government_revenue_components(frame: pd.DataFrame) -> list[tuple[str, str]]:
+    """Return the government-revenue layers that this frame actually contains."""
+    return _present_components(frame, GOVERNMENT_REVENUE_COMPONENTS)
+
+
+def _plot_flow_stack(
+    results_path: Path,
+    scenario_data: pd.DataFrame,
+    scenario_name: str,
+    components: tuple[tuple[str, str], ...],
+    colours: dict[str, str],
+    title: str,
+    filename: str,
+) -> None:
+    """Stacked bar of median nominal flows, in £ billion."""
+    layers_available = _present_components(scenario_data, components)
+    if len(layers_available) < len(components):
+        return
+
+    layers = []
+    for var_name, label in layers_available:
+        median = scenario_data[("Global", var_name)].groupby("Time").median()
+        median = median.loc[median.index < SERIES_END] * plotted_scale(var_name, relative=False)
+        layers.append((label, median))
+
+    times = layers[0][1].index
+    fig, ax = _new_axes()
+    bottom = np.zeros(len(times))
+    for label, median in layers:
+        heights = median.reindex(times).to_numpy(dtype=float)
+        ax.bar(times, heights, width=70, bottom=bottom, label=label, color=colours[label])
+        bottom = bottom + np.nan_to_num(heights)
+    ax.legend()
+    _mark_shock(ax, scenario_name)
+    _legend_below(fig, ax)
+    ax.set(xlim=SERIES_XLIM, ylabel="£ billion", title=chart_title(title, scenario_name, relative=False))
+    _format_time_axis(ax)
+    _finish(fig, ax, results_path, filename)
+
+
+def plot_government_spending(
+    results_path: Path,
+    scenario_data: pd.DataFrame,
+    scenario_name: str,
+) -> None:
+    """Stacked bar of median government spending by source, in £ billion."""
+    _plot_flow_stack(
+        results_path,
+        scenario_data,
+        scenario_name,
+        GOVERNMENT_SPENDING_COMPONENTS,
+        _SPENDING_COLOURS,
+        "Government spending, nominal",
+        "Government Spending",
+    )
+
+
+def plot_government_revenue(
+    results_path: Path,
+    scenario_data: pd.DataFrame,
+    scenario_name: str,
+) -> None:
+    """Stacked bar of median government revenue by source, in £ billion."""
+    _plot_flow_stack(
+        results_path,
+        scenario_data,
+        scenario_name,
+        GOVERNMENT_REVENUE_COMPONENTS,
+        _REVENUE_COLOURS,
+        "Government revenue, nominal",
+        "Government Revenue",
+    )
 
 
 def plot_industry_line(
@@ -1508,6 +1658,18 @@ def all_line_plots(
             relative=relative,
             confidence_intervals=confidence_intervals,
         )
+    if not relative and len(_government_spending_components(df)) == len(GOVERNMENT_SPENDING_COMPONENTS):
+        plot_government_spending(
+            results_path=scenario_plots_folder,
+            scenario_data=df,
+            scenario_name=readable_scenario_name(scenario_name),
+        )
+    if not relative and len(_government_revenue_components(df)) == len(GOVERNMENT_REVENUE_COMPONENTS):
+        plot_government_revenue(
+            results_path=scenario_plots_folder,
+            scenario_data=df,
+            scenario_name=readable_scenario_name(scenario_name),
+        )
 
 
 def all_industry_bar_plots(
@@ -1585,6 +1747,26 @@ def produce_plots(results_folder: str, max_workers: int | None = None):
                     relative=False,
                 )
             )
+            if len(_government_spending_components(absolute_scenarios[scenario])) == len(
+                GOVERNMENT_SPENDING_COMPONENTS
+            ):
+                tasks.append(
+                    (
+                        "spending_stack",
+                        str(scenario_plots_folder / "absolute" / "global"),
+                        abs_key,
+                        readable_scenario_name(scenario),
+                    )
+                )
+            if len(_government_revenue_components(absolute_scenarios[scenario])) == len(GOVERNMENT_REVENUE_COMPONENTS):
+                tasks.append(
+                    (
+                        "revenue_stack",
+                        str(scenario_plots_folder / "absolute" / "global"),
+                        abs_key,
+                        readable_scenario_name(scenario),
+                    )
+                )
             tasks.append(
                 (
                     "price",
@@ -1806,6 +1988,73 @@ def produce_plots(results_folder: str, max_workers: int | None = None):
 
     _run_plot_tasks(tasks, frames, max_workers=workers)
     print("All plots: Done")
+
+
+_MC_RUN_PATTERN = re.compile(r"GBR_run_(\d+)\.csv$", re.IGNORECASE)
+
+
+def read_baseline_runs(results_folder: Path, base_year: int = 2019) -> pd.DataFrame:
+    """Load flat ``GBR_run_{n}.csv`` files as one baseline frame.
+
+    Each timestep becomes a quarter-end date from ``base_year`` Q1. Columns are
+    labelled ``Global`` so the absolute chart code can read them. There is no
+    shock scenario in these files.
+    """
+    runs: dict[int, pd.DataFrame] = {}
+    for path in sorted(results_folder.iterdir()):
+        if not path.is_file():
+            continue
+        match = _MC_RUN_PATTERN.match(path.name)
+        if not match:
+            continue
+        frame = pd.read_csv(path, index_col=0).apply(pd.to_numeric, errors="coerce")
+        keep = [column for column in frame.columns if column in COL_RELATIVE_FUNCTION_MAPPING]
+        frame = frame.loc[:, keep]
+        frame.index = pd.date_range(f"{base_year}-03-31", periods=len(frame), freq="QE")
+        frame.index.name = "Time"
+        frame.columns = pd.MultiIndex.from_product([["Global"], frame.columns])
+        runs[int(match.group(1))] = frame
+    if not runs:
+        raise ValueError(f"No GBR_run_*.csv files found in {results_folder}")
+
+    common = set.intersection(*(set(frame.columns) for frame in runs.values()))
+    if not common:
+        raise ValueError(f"No plottable variables found in {results_folder}")
+    ordered = [column for column in next(iter(runs.values())).columns if column in common]
+    return pd.concat(
+        [runs[run].loc[:, ordered] for run in sorted(runs)],
+        keys=sorted(runs),
+        names=["Seed", "Time"],
+    )
+
+
+def produce_baseline_plots(
+    results_folder: str | Path,
+    max_workers: int | None = None,
+    base_year: int = 2019,
+) -> None:
+    """Absolute charts for a Monte Carlo baseline, with no shock comparison.
+
+    ``produce_plots`` also draws relative changes, carbon-budget bars, and
+    scenario overlays. Those need a shock scenario, which these runs do not have.
+    """
+    sns.set_style("whitegrid")
+    results_folder = Path(results_folder)
+    if not results_folder.exists():
+        raise FileNotFoundError(f"Could not find results folder: {results_folder}")
+
+    combined = read_baseline_runs(results_folder, base_year=base_year)
+    plot_dir = results_folder / "plots" / "absolute" / "global"
+    plot_dir.mkdir(parents=True, exist_ok=True)
+    frame_key = ("absolute", "Baseline")
+    frames = {frame_key: combined}
+    tasks = line_plot_tasks(plot_dir, frame_key, {"Baseline": combined}, "Baseline", relative=False)
+    if len(_government_spending_components(combined)) == len(GOVERNMENT_SPENDING_COMPONENTS):
+        tasks.append(("spending_stack", str(plot_dir), frame_key, "Baseline"))
+    if len(_government_revenue_components(combined)) == len(GOVERNMENT_REVENUE_COMPONENTS):
+        tasks.append(("revenue_stack", str(plot_dir), frame_key, "Baseline"))
+    _run_plot_tasks(tasks, frames, max_workers=max_workers)
+    print(f"Saved baseline plots to {plot_dir}")
 
 
 if __name__ == "__main__":

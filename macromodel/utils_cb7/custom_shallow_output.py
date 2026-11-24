@@ -115,6 +115,18 @@ def _r_gov_deficit(c):
     return c.central_government.ts.get_aggregate("deficit")
 
 
+def _r_gov_debt_interest(c):
+    return c.central_government.ts.get_aggregate("debt_interest_payments")
+
+
+def _r_gov_social_transfers(c):
+    return c.central_government.ts.get_aggregate("total_social_transfers")
+
+
+def _r_gov_gilt_redemptions(c):
+    return c.central_government.ts.get_aggregate("total_gilts_redemptions")
+
+
 def _r_hh_income(c):
     return c.households.ts.get_aggregate("income")
 
@@ -295,6 +307,18 @@ def _r_gov_deficit_real(c):
     return _deflate(_r_gov_deficit(c), _cpi(c))
 
 
+def _r_gov_debt_interest_real(c):
+    return _deflate(_r_gov_debt_interest(c), _cpi(c))
+
+
+def _r_gov_social_transfers_real(c):
+    return _deflate(_r_gov_social_transfers(c), _cpi(c))
+
+
+def _r_gov_gilt_redemptions_real(c):
+    return _deflate(_r_gov_gilt_redemptions(c), _cpi(c))
+
+
 def _r_hh_income_real(c):
     return _deflate(_r_hh_income(c), _cpi(c))
 
@@ -383,6 +407,12 @@ REPORTING_VARIABLES = {
     "Government Revenue_real": _r_gov_revenue_real,
     "Government Deficit_nominal": _r_gov_deficit,
     "Government Deficit_real": _r_gov_deficit_real,
+    "Government Debt Interest_nominal": _r_gov_debt_interest,
+    "Government Debt Interest_real": _r_gov_debt_interest_real,
+    "Government Social Transfers_nominal": _r_gov_social_transfers,
+    "Government Social Transfers_real": _r_gov_social_transfers_real,
+    "Government Gilt Redemptions_nominal": _r_gov_gilt_redemptions,
+    "Government Gilt Redemptions_real": _r_gov_gilt_redemptions_real,
     "Taxes Paid on Production": lambda c: c.firms.total_taxes_paid_on_production(),
     "Government Consumption": lambda c: c.government_entities.total_consumption(),
     "Central Bank Policy Rate": lambda c: _r_aggregate(c, "central_bank", "policy_rate"),
@@ -455,6 +485,33 @@ REPORTING_VARIABLES = {
     "Vacancy rate": lambda c: _r_aggregate(c, "economy", "vacancy_rate"),
 }
 
+# Sources in ``CentralGovernment.compute_revenue``. Income tax already includes
+# the tax on rent and financial income, so that part is not repeated here.
+GOVERNMENT_REVENUE_SOURCES = (
+    ("taxes_production", "Government Taxes on Production", "Taxes on production"),
+    ("taxes_vat", "Government VAT", "VAT"),
+    ("taxes_cf", "Government Capital Formation Taxes", "Capital formation taxes"),
+    ("taxes_corporate_income", "Government Corporate Taxes", "Corporate taxes"),
+    ("taxes_exports", "Government Export Taxes", "Export taxes"),
+    ("taxes_income", "Government Income Taxes", "Income taxes"),
+    ("taxes_employee_si", "Government Employee Social Insurance", "Employee social insurance"),
+    ("taxes_employer_si", "Government Employer Social Insurance", "Employer social insurance"),
+    ("total_rent_received", "Government Social Housing Rent", "Social housing rent"),
+)
+
+
+def _government_series(series_name: str):
+    def read(country):
+        return country.central_government.ts.get_aggregate(series_name)
+
+    return read
+
+
+for _series_name, _stem, _label in GOVERNMENT_REVENUE_SOURCES:
+    _nominal = _government_series(_series_name)
+    REPORTING_VARIABLES[f"{_stem}_nominal"] = _nominal
+    REPORTING_VARIABLES[f"{_stem}_real"] = lambda country, _nominal=_nominal: _deflate(_nominal(country), _cpi(country))
+
 
 def custom_shallow_output(
     simulation: Simulation,
@@ -484,27 +541,32 @@ def custom_shallow_output(
     country = simulation.countries[country_code]
 
     if include_defaults:
-        shallow_df = simulation.get_country_shallow_output(country_code)
-        debt_df = simulation.get_country_debt_debug_output(country_code)
-        housing_df = simulation.get_country_housing_debug_output(country_code)
-        production_df = simulation.get_country_production_debug_output(country_code)
-        labour_df = simulation.get_country_labour_debug_output(country_code)
-        shallow_df = pd.concat([shallow_df, debt_df, production_df, labour_df, housing_df], axis=1)
+        shallow_df = pd.concat(
+            [
+                simulation.get_country_shallow_output(country_code),
+                simulation.get_country_debt_debug_output(country_code),
+                simulation.get_country_housing_debug_output(country_code),
+                simulation.get_country_production_debug_output(country_code),
+                simulation.get_country_labour_debug_output(country_code),
+            ],
+            axis=1,
+        )
     else:
         shallow_df = pd.DataFrame()
 
+    computed = {}
     for key, value in variables.items():
         try:
             if callable(value):
-                shallow_df[key] = value(country)
+                computed[key] = value(country)
             elif isinstance(value, tuple) and len(value) == 2:
                 agent_name, attribute_name = value
                 agent_obj = getattr(country, agent_name)
 
                 if hasattr(agent_obj, "ts"):
-                    shallow_df[key] = agent_obj.ts.get_aggregate(attribute_name)
+                    computed[key] = agent_obj.ts.get_aggregate(attribute_name)
                 else:
-                    shallow_df[key] = getattr(agent_obj, attribute_name)
+                    computed[key] = getattr(agent_obj, attribute_name)
             else:
                 raise ValueError(
                     f"Variable '{key}' has invalid format. "
@@ -518,4 +580,8 @@ def custom_shallow_output(
         except Exception as e:
             raise RuntimeError(f"Error processing variable '{key}': {e}") from e
 
-    return shallow_df
+    added = pd.DataFrame(computed)
+    if shallow_df.empty:
+        return added
+    added.index = shallow_df.index
+    return pd.concat([shallow_df, added], axis=1)

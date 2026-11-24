@@ -37,6 +37,15 @@ def test_units_match_how_the_series_are_stored():
     assert plots.axis_unit("CPI YoY % change", relative=True) == "pp"
     assert plots.plotted_scale("CPI YoY % change", relative=False) == 1.0
     assert plots.plot_spec("CPI YoY % change").relative_function is plots.absolute_difference
+    assert "Government Debt Interest_nominal" in plots.CUSTOM_OUTPUT_VARIABLES
+    assert "Government Debt Interest_real" in plots.CUSTOM_OUTPUT_VARIABLES
+    assert plots.axis_unit("Government Debt Interest_nominal", relative=False) == "£ billion"
+    assert plots.plotted_scale("Government Debt Interest_nominal", relative=False) == 1e-9
+    assert plots.axis_unit("Government Debt Interest_nominal", relative=True) == "%"
+    assert plots.display_name("Government Debt Interest_real") == "Government Debt Interest, real"
+    assert "Government VAT_nominal" in plots.CUSTOM_OUTPUT_VARIABLES
+    assert "Government Income Taxes_real" in plots.CUSTOM_OUTPUT_VARIABLES
+    assert plots.axis_unit("Government VAT_nominal", relative=False) == "£ billion"
     assert plots.axis_unit("Government Debt / GDP", relative=False) == "Percent"
     assert plots.axis_unit("Government Debt / GDP", relative=True) == "%"
     assert plots.plotted_scale("Government Debt / GDP", relative=False) == 1.0
@@ -71,6 +80,11 @@ def _capture(monkeypatch):
         captured["title_size"] = title_artist.get_fontsize()
         family = title_artist.get_fontfamily()
         captured["title_family"] = family if isinstance(family, str) else " ".join(family)
+        subtitle = next((text for text in ax.texts if text.get_gid() == "subtitle"), None)
+        captured["subtitle"] = "" if subtitle is None else subtitle.get_text()
+        captured["subtitle_size"] = None if subtitle is None else subtitle.get_fontsize()
+        subtitle_family = "" if subtitle is None else subtitle.get_fontfamily()
+        captured["subtitle_family"] = subtitle_family if isinstance(subtitle_family, str) else " ".join(subtitle_family)
         tick_sizes = [tick.get_fontsize() for tick in ax.get_yticklabels() if tick.get_text()]
         captured["tick_size"] = tick_sizes[0] if tick_sizes else None
         renderer = fig.canvas.get_renderer()
@@ -78,7 +92,7 @@ def _capture(monkeypatch):
         captured["left_margin"] = float(axes_box.x0 - fig.bbox.x0)
         captured["top_margin"] = float(fig.bbox.y1 - axes_box.y1)
         captured["ylim"] = ax.get_ylim()
-        captured["texts"] = [text.get_text() for text in ax.texts]
+        captured["texts"] = [text.get_text() for text in ax.texts if text.get_gid() != "subtitle"]
         captured["colours"] = [text.get_color() for text in ax.texts]
         captured["xticks"] = [tick.get_text() for tick in ax.get_xticklabels()]
         captured["xlabel_weight"] = ax.xaxis.label.get_fontweight()
@@ -90,6 +104,11 @@ def _capture(monkeypatch):
         captured["legend"] = [] if legend is None else [text.get_text() for text in legend.get_texts()]
         captured["legend_below"] = _legend_sits_below(fig, legend)
         captured["line_colours"] = [line.get_color() for line in ax.lines if line.get_linestyle() in ("-", "solid")]
+        captured["stacks"] = [
+            [float(value) for value in container.datavalues]
+            for container in ax.containers
+            if hasattr(container, "datavalues")
+        ]
         plt.close(fig)
 
     monkeypatch.setattr(plots, "save_plot", grab)
@@ -123,6 +142,101 @@ def _global_frame(var_name, values):
     return frame
 
 
+def test_government_spending_stacks_consumption_and_interest(tmp_path, monkeypatch):
+    captured = _capture(monkeypatch)
+    index = pd.MultiIndex.from_product(
+        [[0, 1], pd.to_datetime(["2016-03-31", "2020-03-31"])],
+        names=["Seed", "Time"],
+    )
+    columns = pd.MultiIndex.from_product(
+        [
+            ["Global"],
+            [
+                "Government Consumption",
+                "Government Social Transfers_nominal",
+                "Government Debt Interest_nominal",
+                "Government Gilt Redemptions_nominal",
+            ],
+        ]
+    )
+    values = np.tile(
+        np.column_stack([[100e9, 110e9], [30e9, 40e9], [10e9, 20e9], [5e9, 15e9]]),
+        (2, 1),
+    )
+    frame = pd.DataFrame(values, index=index, columns=columns)
+
+    plots.plot_government_spending(tmp_path, frame, "Baseline")
+
+    assert captured["ylabel"] == "£ billion"
+    assert captured["title"] == "Government spending, nominal"
+    assert captured["subtitle"] == "Baseline"
+    assert captured["legend"] == ["Consumption", "Social transfers", "Debt interest", "Gilt redemptions"]
+    assert captured["legend_below"]
+    assert np.allclose(captured["stacks"][0], [100.0, 110.0])
+    assert np.allclose(captured["stacks"][1], [30.0, 40.0])
+    assert np.allclose(captured["stacks"][2], [10.0, 20.0])
+    assert np.allclose(captured["stacks"][3], [5.0, 15.0])
+
+
+def test_government_revenue_stacks_its_sources(tmp_path, monkeypatch):
+    captured = _capture(monkeypatch)
+    components = plots.GOVERNMENT_REVENUE_COMPONENTS
+    index = pd.MultiIndex.from_product(
+        [[0, 1], pd.to_datetime(["2016-03-31", "2020-03-31"])],
+        names=["Seed", "Time"],
+    )
+    block = np.vstack([np.arange(1, len(components) + 1), np.arange(1, len(components) + 1) * 2]) * 1e9
+    frame = pd.DataFrame(
+        np.tile(block, (2, 1)),
+        index=index,
+        columns=pd.MultiIndex.from_product([["Global"], [name for name, _label in components]]),
+    )
+
+    plots.plot_government_revenue(tmp_path, frame, "Baseline")
+
+    assert captured["ylabel"] == "£ billion"
+    assert captured["title"] == "Government revenue, nominal"
+    assert captured["subtitle"] == "Baseline"
+    assert captured["legend"] == [label for _name, label in components]
+    assert captured["legend_below"]
+    assert np.allclose(captured["stacks"][0], [1.0, 2.0])
+    assert np.allclose(captured["stacks"][-1], [len(components), 2 * len(components)])
+
+
+def test_government_spending_is_skipped_without_both_components(tmp_path, monkeypatch):
+    called = {}
+
+    def grab(*_args, **_kwargs):
+        called["saved"] = True
+
+    monkeypatch.setattr(plots, "save_plot", grab)
+    plots.plot_government_spending(tmp_path, _global_frame("Government Consumption", [1e9, 1e9, 1e9, 1e9]), "Baseline")
+    assert called == {}
+
+
+def test_baseline_plots_are_absolute_lines_without_a_shock_scenario(tmp_path):
+    for seed, debt_interest in ((1, [1e9, 2e9]), (2, [3e9, 4e9])):
+        frame = pd.DataFrame(
+            {
+                "Government Consumption": [10e9, 12e9],
+                "Government Social Transfers_nominal": [4e9, 5e9],
+                "Government Debt Interest_nominal": debt_interest,
+                "Government Gilt Redemptions_nominal": [0.5e9, 0.5e9],
+                "Not a plotted column": [1.0, 1.0],
+            }
+        )
+        frame.to_csv(tmp_path / f"GBR_run_{seed}.csv")
+
+    plots.produce_baseline_plots(tmp_path, max_workers=2)
+
+    plot_dir = tmp_path / "plots" / "absolute" / "global"
+    assert (plot_dir / "Government Consumption.png").exists()
+    assert (plot_dir / "Government Debt Interest_nominal.png").exists()
+    assert (plot_dir / "Government Spending.png").exists()
+    assert not (tmp_path / "plots" / "relative").exists()
+    assert not (plot_dir / "Not a plotted column.png").exists()
+
+
 def test_line_axis_uses_the_unit_and_scales_billions(tmp_path, monkeypatch):
     captured = _capture(monkeypatch)
     plots.plot_line(
@@ -138,7 +252,10 @@ def test_line_axis_uses_the_unit_and_scales_billions(tmp_path, monkeypatch):
     assert captured["xlabel"] == ""
     assert set(captured["xtick_weights"]) == {"normal"}
     assert set(captured["ytick_weights"]) == {"normal"}
-    assert captured["title"] == "GDP, nominal\nBaseline"
+    assert captured["title"] == "GDP, nominal"
+    assert captured["subtitle"] == "Baseline"
+    assert captured["subtitle_size"] < captured["title_size"]
+    assert "sans" in captured["subtitle_family"].lower()
     assert captured["title_align"] == "left"
     assert captured["title_size"] >= 20
     assert captured["tick_size"] < captured["title_size"]
@@ -184,7 +301,8 @@ def test_overlay_line_draws_baseline_and_scenario_in_their_colours(tmp_path, mon
     )
     assert captured["ylabel"] == "£ billion"
     assert "relative" not in captured["title"].lower()
-    assert captured["title"].startswith("GDP, nominal\nFirm energy shock and baseline")
+    assert captured["title"].startswith("GDP, nominal")
+    assert captured["subtitle"].startswith("Firm energy shock and baseline")
     assert captured["legend"] == ["Baseline", "Firm energy shock"]
     assert captured["legend_below"]
     assert captured["ylim"][1] < 5000
