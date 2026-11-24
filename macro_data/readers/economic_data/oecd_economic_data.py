@@ -617,12 +617,17 @@ class OECDEconData:
         df.set_index("CORP_TAX", inplace=True)
         return df.loc["COMB_CIT_RATE", "Value"] / 100.0
 
-    def read_tau_income(self, country: Country | Region, year: int) -> float:
+    def read_tau_income(self, country: Country | str | Region, year: int) -> float:
         """
         Get personal income tax rate for a country and year.
 
+        The rate is the OECD average income tax for a single person with no children
+        (``ALL_IN_RATE_SING_NO_CH`` in ``TABLE_I6``), as a decimal. A missing year
+        uses the closest year in that series.
+
         Args:
-            country (Country): Country to get tax rate for
+            country (Country | str | Region): Country to get tax rate for. A region
+                uses its parent country.
             year (int): Year to get tax rate for
 
         Returns:
@@ -631,19 +636,19 @@ class OECDEconData:
         Note:
             Uses force_tau_income values for countries with missing or unreliable data
         """
-        # df = self.data["average_personal_income_tax_by_family_type"]
-        # df = df.loc[df["COU"] == country]
-        # df = df.loc[df["Year"] == year]
-        # df = df.loc[df["ALL_IN"] == "ALL_IN_RATE_SING_NO_CH"]
-        # return df["Value"].values[0] / 100.0
-
         if isinstance(country, Region):
             country = country.parent_country
+        if isinstance(country, str):
+            country = Country(country)
+        if country.value in force_tau_income:
+            return force_tau_income[country.value]
 
-        if country in force_tau_income:
-            return force_tau_income[country]
-        else:
-            return 0.23  # Approx UK figure
+        df = self.data["average_personal_income_tax_by_family_type"]
+        df = df.loc[(df["COU"] == country) & (df["ALL_IN"] == "ALL_IN_RATE_SING_NO_CH")]
+        year_rows = df.loc[df["YEA"] == year]
+        if len(year_rows) == 0:
+            year_rows = self.find_closest_year(df, year)
+        return float(year_rows["Value"].iloc[0]) / 100.0
 
     def read_short_term_interest_rates(self, country: Country | Region, year: int) -> float:
         """
