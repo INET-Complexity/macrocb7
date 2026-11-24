@@ -448,8 +448,11 @@ class CentralGovernment(Agent):
         - Unemployment benefits
         - Social transfers
         - Government spending
-        - Interest payments: policy rate on debt for non-GBR countries; gilt
-          coupons and redemptions for GBR (recorded before ``compute_deficit``).
+        - Debt service: policy rate on debt for non-GBR countries; gilt coupons
+          and redemptions for GBR (recorded before ``compute_deficit``).
+          ``debt_interest_payments`` stores the interest part only: the policy
+          rate times debt, or gilt coupons. Redemptions stay in the deficit
+          and are excluded from that series.
 
         And:
         - Total revenue
@@ -469,19 +472,21 @@ class CentralGovernment(Agent):
         )
         total_household_social_transfers = np.sum(current_household_social_transfers)
         all_benefits = total_unemployment_benefits + total_household_social_transfers
+        self.ts.total_social_transfers.append([all_benefits])
         if self.gilts_in_issue is None:
             interest_payments = government_interest_rates * self._current_debt()
+            debt_service = interest_payments
         else:
-            interest_payments = (
-                self.ts.current("total_gilts_redemptions")[0] + self.ts.current("total_gilts_coupons_paid")[0]
-            )
+            interest_payments = self.ts.current("total_gilts_coupons_paid")[0]
+            debt_service = interest_payments + self.ts.current("total_gilts_redemptions")[0]
+        self.ts.debt_interest_payments.append([interest_payments])
 
         return np.array(
             [
                 all_benefits
                 + np.sum(current_government_nominal_amount_spent)
                 - self.ts.current("revenue")[0]
-                + interest_payments
+                + debt_service
             ]
         )
 

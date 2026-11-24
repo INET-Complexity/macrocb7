@@ -28,6 +28,8 @@ class TestCentralGovernment:
             "total_other_benefits",
             "total_gilts_coupons_paid",
             "total_gilts_redemptions",
+            "debt_interest_payments",
+            "total_social_transfers",
             "deficit_risk_premium_pct",
         ]:
             assert ts_key in test_central_government.ts.get_keys()
@@ -81,6 +83,58 @@ class TestCentralGovernment:
         deficit_after = test_central_government.compute_deficit(**deficit_kwargs)[0]
 
         assert deficit_after - deficit_before == pytest.approx(340.0)
+
+    def test__debt_interest_payments_are_coupons_when_gilts_are_tracked(
+        self, test_central_government, sample_gilts_in_issue
+    ):
+        test_central_government.gilts_in_issue = sample_gilts_in_issue.copy()
+        test_central_government.make_coupon_payments(quarter=1)
+        test_central_government.make_redemptions(year=2019, quarter=1)
+
+        test_central_government.compute_deficit(
+            current_ind_activity=np.array([]),
+            current_household_social_transfers=np.array([]),
+            current_government_nominal_amount_spent=np.array([]),
+            government_interest_rates=0.05,
+        )
+
+        assert test_central_government.ts.current("debt_interest_payments")[0] == pytest.approx(40.0)
+
+    def test__debt_interest_payments_are_policy_rate_on_debt_without_gilts(self, test_central_government):
+        test_central_government.gilts_in_issue = None
+        test_central_government.ts.dicts["debt"] = [np.array([1000.0])]
+
+        test_central_government.compute_deficit(
+            current_ind_activity=np.array([]),
+            current_household_social_transfers=np.array([]),
+            current_government_nominal_amount_spent=np.array([]),
+            government_interest_rates=0.02,
+        )
+
+        assert test_central_government.ts.current("debt_interest_payments")[0] == pytest.approx(20.0)
+
+    def test__social_transfers_are_benefits_paid(self, test_central_government):
+        test_central_government.gilts_in_issue = None
+        test_central_government.ts.dicts["debt"] = [np.array([1000.0])]
+        test_central_government.ts.dicts["unemployment_benefits_by_individual"] = [np.array([10.0])]
+
+        test_central_government.compute_deficit(
+            current_ind_activity=np.array([ActivityStatus.EMPLOYED, ActivityStatus.UNEMPLOYED]),
+            current_household_social_transfers=np.array([5.0, 7.0]),
+            current_government_nominal_amount_spent=np.array([]),
+            government_interest_rates=0.02,
+        )
+
+        assert test_central_government.ts.current("total_social_transfers")[0] == pytest.approx(22.0)
+
+    def test__opening_flows_can_be_aggregated(self, test_central_government):
+        transfers = test_central_government.ts.get_aggregate("total_social_transfers")
+        interest = test_central_government.ts.get_aggregate("debt_interest_payments")
+
+        assert transfers.shape == (1,)
+        assert np.isfinite(transfers[0])
+        assert interest.shape == (1,)
+        assert np.isfinite(interest[0])
 
     def test__target_maturity_mix_returns_empty_without_gilts(self, test_central_government):
         assert test_central_government.target_maturity_mix(deficit=100.0, year=2019, quarter=1) == {}

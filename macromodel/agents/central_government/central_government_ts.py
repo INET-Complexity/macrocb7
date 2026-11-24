@@ -20,6 +20,12 @@ import pandas as pd
 from macromodel.timeseries import TimeSeries
 
 
+def _opening_flow(data: pd.DataFrame, column: str, fallback: float) -> float:
+    if column in data.columns:
+        return float(data[column].iloc[0])
+    return fallback
+
+
 def create_central_government_timeseries(
     data: pd.DataFrame,
     number_of_unemployed_individuals: int,
@@ -64,8 +70,16 @@ def create_central_government_timeseries(
         revenue=[data["Revenue"].values[0]],
         deficit=np.array([np.nan]),
         #
-        total_gilts_coupons_paid=[0.0],
-        total_gilts_redemptions=[0.0],
+        total_gilts_coupons_paid=[_opening_flow(data, "Coupon Payments", 0.0)],
+        total_gilts_redemptions=[_opening_flow(data, "Gilt Redemptions", 0.0)],
+        debt_interest_payments=[_opening_flow(data, "Coupon Payments", 0.0)],
+        total_social_transfers=[
+            _opening_flow(
+                data,
+                "Social Transfers",
+                float(data["Total Unemployment Benefits"].iloc[0]) + float(data["Other Social Benefits"].iloc[0]),
+            )
+        ],
         deficit_risk_premium_pct=[0.0],
         #
         bank_equity_injection=[data["Bank Equity Injection"].values[0]],

@@ -95,6 +95,71 @@ def total_gilts_in_issue(gilts: pd.DataFrame) -> float:
     return float(amounts.sum())
 
 
+def initial_social_transfers(unemployment_benefits: float, other_social_benefits: float) -> float:
+    """Quarterly social transfers paid at t=0: unemployment benefits plus other transfers."""
+    return float(unemployment_benefits) + float(other_social_benefits)
+
+
+def initial_coupon_payments(gilts: Optional[pd.DataFrame], quarter: int) -> float:
+    """Coupons due in the initialisation quarter, using the same rules as the simulation.
+
+    Index-linked coupons are scaled by ``index_ratio``. An empty gilt book pays nothing.
+    """
+    if gilts is None or gilts.empty or "coupon_due" not in gilts.columns:
+        return 0.0
+    if quarter in (1, 3):
+        flag = "coupon_q1q3"
+    elif quarter in (2, 4):
+        flag = "coupon_q2q4"
+    else:
+        return 0.0
+    if flag not in gilts.columns:
+        return 0.0
+
+    paying = gilts[flag] == 1
+    payments = gilts.loc[paying, "coupon_due"].astype(float).copy()
+    if "gilt_type" in gilts.columns and "index_ratio" in gilts.columns:
+        index_linked = paying & (gilts["gilt_type"] == "index-linked")
+        payments.loc[index_linked] *= gilts.loc[index_linked, "index_ratio"].astype(float)
+    return float(payments.sum())
+
+
+def initial_gilt_redemptions(gilts: Optional[pd.DataFrame], year: int, quarter: int) -> float:
+    """Principal of gilts maturing in the initialisation quarter.
+
+    Index-linked gilts redeem at ``uplifted_amount``. Gilts stay in the stock; the
+    simulation redeems them when that quarter is reached.
+    """
+    if gilts is None or gilts.empty or "amount_in_issue" not in gilts.columns:
+        return 0.0
+    if "maturity_year" not in gilts.columns or "maturity_quarter" not in gilts.columns:
+        return 0.0
+
+    maturing = (gilts["maturity_year"] == year) & (gilts["maturity_quarter"] == quarter)
+    amounts = gilts.loc[maturing, "amount_in_issue"].astype(float).copy()
+    if "gilt_type" in gilts.columns and "uplifted_amount" in gilts.columns:
+        index_linked = maturing & (gilts["gilt_type"] == "index-linked")
+        amounts.loc[index_linked] = gilts.loc[index_linked, "uplifted_amount"].astype(float)
+    return float(amounts.sum())
+
+
+def set_initial_government_flows(
+    central_gov_data: pd.DataFrame,
+    gilts: Optional[pd.DataFrame],
+    year: int,
+    quarter: int,
+) -> None:
+    """Write the t=0 social-transfer, coupon, and redemption flows onto government data."""
+    central_gov_data["Social Transfers"] = [
+        initial_social_transfers(
+            central_gov_data["Total Unemployment Benefits"].iloc[0],
+            central_gov_data["Other Social Benefits"].iloc[0],
+        )
+    ]
+    central_gov_data["Coupon Payments"] = [initial_coupon_payments(gilts, quarter)]
+    central_gov_data["Gilt Redemptions"] = [initial_gilt_redemptions(gilts, year, quarter)]
+
+
 def _parse_gilt_interest_rate(name: str) -> float:
     """Extract the coupon rate in percent from a DMO gilt name."""
     rate_str = name.split("%", 1)[0].strip()
@@ -334,6 +399,7 @@ class DefaultSyntheticCGovernment(SyntheticCentralGovernment):
             gilt_holders = process_gilt_holders(dmo_reader.gilt_holders)
             central_gov_data["Debt"] = [total_gilts_in_issue(gilts_in_issue)]
 
+        set_initial_government_flows(central_gov_data, gilts_in_issue, year=year, quarter=quarter)
         central_gov = DefaultSyntheticCGovernment(
             country_name=country_name,
             year=year,
@@ -344,6 +410,7 @@ class DefaultSyntheticCGovernment(SyntheticCentralGovernment):
             gilt_holders=gilt_holders,
             maturity_weights=maturity_weights,
         )
+        central_gov.initial_quarter = quarter
         return central_gov
 
 

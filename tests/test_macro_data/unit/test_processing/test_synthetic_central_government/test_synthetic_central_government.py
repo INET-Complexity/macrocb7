@@ -9,6 +9,9 @@ from macro_data.processing.synthetic_central_government.default_synthetic_centra
     GBP_PER_MN,
     DefaultSyntheticCGovernment,
     compute_maturity_weights,
+    initial_coupon_payments,
+    initial_gilt_redemptions,
+    initial_social_transfers,
     process_gilts_in_issue,
 )
 from macro_data.readers.economic_data.dmo_reader import DMOReader
@@ -24,11 +27,22 @@ class TestSyntheticCentralGovernment:
             "Debt",
             "Total Unemployment Benefits",
             "Other Social Benefits",
+            "Social Transfers",
+            "Coupon Payments",
+            "Gilt Redemptions",
         ]:
             assert central_gov_field in central_gov.central_gov_data.columns
 
         # Check if there are any missing values
         assert not np.any(pd.isna(central_gov.central_gov_data))
+        benefits = central_gov.central_gov_data
+        assert benefits["Social Transfers"].iloc[0] == pytest.approx(
+            benefits["Total Unemployment Benefits"].iloc[0] + benefits["Other Social Benefits"].iloc[0]
+        )
+        assert benefits["Social Transfers"].iloc[0] > 0
+        assert benefits["Coupon Payments"].iloc[0] == 0.0
+        assert benefits["Gilt Redemptions"].iloc[0] == 0.0
+        assert central_gov.initial_quarter == 1
 
     def test_non_gbr_skips_dmo(self, readers):
         central_gov = DefaultSyntheticCGovernment.from_readers(
@@ -78,6 +92,11 @@ class TestSyntheticCentralGovernment:
         assert gilt_2071["quarters_til_maturity"] == 211
 
         maturity_weights = compute_maturity_weights(gilts)
+        assert sum(maturity_weights.values()) == pytest.approx(1.0)
+        assert initial_coupon_payments(gilts, quarter=1) > 0
+        assert initial_coupon_payments(gilts, quarter=2) > 0
+        assert initial_coupon_payments(None, quarter=1) == 0.0
+
         assert min(maturity_weights) >= 0
         weight_at_2q = (
             gilts.loc[gilts["quarters_til_maturity"] == 2, "amount_in_issue"].sum() / gilts["amount_in_issue"].sum()
@@ -103,3 +122,24 @@ class TestSyntheticCentralGovernment:
         print(gilts_display.to_string(index=False))
         print("\nMaturity weights:")
         print(pd.Series(maturity_weights, name="weight").sort_index().to_string())
+
+    def test_initial_flows_use_the_opening_quarter(self):
+        gilts = pd.DataFrame(
+            {
+                "gilt_type": ["conventional", "index-linked", "conventional"],
+                "coupon_q1q3": [1, 1, 0],
+                "coupon_q2q4": [0, 0, 1],
+                "coupon_due": [10.0, 20.0, 30.0],
+                "index_ratio": [1.0, 1.25, 1.0],
+                "amount_in_issue": [100.0, 200.0, 300.0],
+                "uplifted_amount": [np.nan, 250.0, np.nan],
+                "maturity_year": [2019, 2019, 2020],
+                "maturity_quarter": [1, 1, 2],
+            }
+        )
+
+        assert initial_coupon_payments(gilts, quarter=1) == pytest.approx(10.0 + 20.0 * 1.25)
+        assert initial_coupon_payments(gilts, quarter=2) == pytest.approx(30.0)
+        assert initial_gilt_redemptions(gilts, year=2019, quarter=1) == pytest.approx(100.0 + 250.0)
+        assert initial_gilt_redemptions(gilts, year=2019, quarter=2) == 0.0
+        assert initial_social_transfers(40.0, 60.0) == pytest.approx(100.0)
