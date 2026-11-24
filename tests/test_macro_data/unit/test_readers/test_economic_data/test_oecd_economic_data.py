@@ -1,6 +1,8 @@
 import numpy as np
 import pytest
 
+from macro_data.configuration.region import Region
+
 
 class TestOECDEconData:
     def test__tau_sif(self, readers):
@@ -13,9 +15,17 @@ class TestOECDEconData:
         assert readers.oecd_econ.read_tau_firm("FRA", 2014) == pytest.approx(37.996e-2, abs=1e-4)
 
     def test__tau_inc(self, readers):
-        # assert readers.oecd_econ.read_tau_income("FRA", 2014) == pytest.approx(0.28619674, abs=1e-4)
-        # Sam's override
-        assert readers.oecd_econ.read_tau_income("FRA", 2014) == pytest.approx(0.09, abs=1e-4)
+        assert readers.oecd_econ.read_tau_income("FRA", 2014) == pytest.approx(0.28619674, abs=1e-4)
+
+    def test__tau_inc_uses_forced_rate(self, readers):
+        assert readers.oecd_econ.read_tau_income("CHL", 2014) == pytest.approx(0.0)
+
+    def test__tau_inc_uses_closest_year(self, readers):
+        assert readers.oecd_econ.read_tau_income("GBR", 2030) == pytest.approx(0.23672669, abs=1e-4)
+
+    def test__tau_inc_uses_parent_country_for_region(self, readers):
+        region = Region.from_code("FRA_IDF")
+        assert readers.oecd_econ.read_tau_income(region, 2014) == pytest.approx(0.28619674, abs=1e-4)
 
     """
     def test__immediate_interest_rates(self, readers):
