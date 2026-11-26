@@ -1,74 +1,65 @@
 
 """
-CB7 VEHICLES-CENTRED INVESTMENT-DEMAND NETWORK
-==============================================
+C29-ONLY DECARBONISATION INVESTMENT NETWORK
+==========================================
 
 Figure 1:
-    Fixed 2019 production and capital network,
-    centred on Vehicles' investment demand.
+    C29 investment-demand supply chain, fixed using
+    2019 ONS intermediate-input relationships and
+    the model's green capital-goods allocation.
 
 Figure 2:
-    Production responses across three carbon-budget
-    periods. Employment responses are optional.
+    Production responses relative to matched Baseline.
+    One figure per carbon-budget period.
 
 Figure 3:
-    Investment exposure versus employment response.
-    Generated only when PLOT_EMPLOYMENT = True.
+    Direct and indirect C29 investment exposure versus
+    employment response (optional). One figure per
+    carbon-budget period.
 
-STRUCTURAL DATA
----------------
-ONS 2019 symmetric domestic product-by-product IOT.
-GBR_2019.pkl capital productivity/depreciation.
+LAYERS
+------
+0: C29, focal investing industry
+1: Direct suppliers of C29's green capital goods
+2: Intermediate suppliers to layer 1
+3: Intermediate suppliers to layer 2
 
-INVESTMENT DATA
----------------
-Additional firm CAPEX from the CCC sector and
-subsector tables, using the same firms_CAPEX schedule
-passed to the firm capex pre-hook.
+The figure contains only reachable nodes through layer 3.
+Service groups in PLOT_EXCLUDED_NODES are omitted from
+the figures. They remain in the network, exposure,
+and response calculations.
 
-Fossil capital goods are excluded and eligible
-capital shares proportionally renormalised.
+ARROWS
+------
+Solid blue: C29 -> capital-goods suppliers
+Dashed grey: purchaser -> intermediate-input supplier
 
-NETWORK
--------
-The network is fixed using 2019 data.
+NODE COLOURS
+------------
+Blue star: C29
+Orange circles: other sectors
 
-Distance 0:
-    Vehicles (C29), the focal investing sector.
+NODE SIZES
+----------
+Fixed dark contour: zero-deviation reference
+Coloured marker: signed production deviation
+Expansion -> larger
+Contraction -> smaller
 
-Distance 1:
-    Direct capital-goods suppliers to Vehicles.
+IMPORTANT
+---------
+Set SCENARIO_NAME to the actual C29-only simulation
+directory before running.
 
-Distance 2:
-    First upstream intermediate-input suppliers.
-
-Distance 3:
-    Second upstream intermediate-input suppliers.
-    The figures stop at this tier.
-
-Other targeted investors remain blue but are positioned
-according to their distance from Vehicles.
-
-Demand arrows point purchaser -> supplier.
-
-NODE ENCODING
--------------
-Blue: targeted CCC investing industry.
-Orange: other industry.
-Star: Vehicles, the focal investor.
-
-Dark contour: baseline reference size.
-Coloured area: signed percentage deviation.
-    Positive response -> marker expands.
-    Negative response -> marker contracts.
+Only the additional CAPEX schedule for C29 is used
+to construct investment exposure.
 
 Install:
-    pip install numpy pandas openpyxl matplotlib
+    pip install numpy pandas matplotlib openpyxl
 """
 
 from __future__ import annotations
 
-import ast
 import csv
 import importlib.util
 import pickle
@@ -84,7 +75,7 @@ import numpy as np
 import pandas as pd
 
 from matplotlib.lines import Line2D
-from matplotlib.patches import FancyArrowPatch, Patch
+from matplotlib.patches import FancyArrowPatch
 
 
 # ============================================================
@@ -93,7 +84,7 @@ from matplotlib.patches import FancyArrowPatch, Patch
 
 ROOT = Path(__file__).resolve().parents[3]
 
-SCENARIO_NAME = "firms_CAPEX_unsub"
+SCENARIO_NAME = "firms_CAPEX_sub_C29"
 
 SCENARIO_DIR = (
     ROOT / "dev/results/scenario" / SCENARIO_NAME
@@ -121,11 +112,6 @@ CCC_PIPELINE = (
     / "macrocb7/macromodel/utils_cb7/CCC_data_pipeline.py"
 )
 
-INDUSTRY_NAMES_SOURCE = (
-    ROOT
-    / "macrocb7/macromodel/utils_cb7/results_processing_plot.py"
-)
-
 CCC_SECTOR = (
     ROOT / "dev/data/raw_data/CCC/CCC_sector.csv"
 )
@@ -137,7 +123,7 @@ CCC_SUBSECTOR = (
 OUT_DIR = (
     ROOT
     / "dev/results/scenario/"
-    "investment_network_figures"
+    "investment_network_figures/C29_only"
 )
 
 WINDOWS = [
@@ -146,25 +132,10 @@ WINDOWS = [
     (2038, 2042),
 ]
 
-PRODUCTION_VARIABLE = "production"
-EMPLOYMENT_VARIABLE = "unemployment"
-
-# Industry employment is not currently written to
-# the combined_data files.
-PLOT_EMPLOYMENT = False
-
-# ------------------------------------------------------------
-# FOCAL INVESTOR
-# ------------------------------------------------------------
-
 FOCAL_INVESTOR = "C29"
-FOCAL_NAME = "Vehicles"
+FOCAL_NAME = "Manufacture of Motor Vehicles"
 
-# ------------------------------------------------------------
-# NETWORK SETTINGS
-# ------------------------------------------------------------
-
-EXCLUDED = "L68A"
+EXCLUDED_SECTOR = "L68A"
 
 FOSSIL_CAPITAL = {
     "B05",
@@ -173,42 +144,63 @@ FOSSIL_CAPITAL = {
     "D352_3",
 }
 
-N_INTERMEDIATE_EDGES = 65
-N_CAPITAL_EDGES = 65
+PRODUCTION_VARIABLE = "production"
 
-MIN_PATH_SHARE = 0.01
-MAX_DISTANCE = 4
+PLOT_EMPLOYMENT = False
 
-# Figures stop at the second upstream input tier.
-# Distance 1 is the direct capital supplier.
-# Distances 2 and 3 are the first and second
-# upstream intermediate suppliers.
+# Must be sectoral employment, not aggregate unemployment.
+EMPLOYMENT_VARIABLE = "employment"
+
+# Keep existing aggregation convention.
+USE_AGGREGATION = True
+
+# Network selection.
+MIN_CAPITAL_SHARE = 0.01
+MIN_INTERMEDIATE_SHARE = 0.01
+
+# Direct capital suppliers plus two upstream tiers.
 MAX_PLOT_DISTANCE = 3
 
-USE_AGGREGATION = True
+# Plot all qualifying links between consecutive layers.
+# Optionally limit clutter by reducing this value.
+MAX_EDGES_PER_LAYER = None
+
+# Aggregated nodes left out of the figures only.
+# Reachability, exposure, and production responses
+# are still calculated with these nodes included.
+PLOT_EXCLUDED_NODES = {
+    "Real estate",
+    "Information",
+    "Professional",
+    "Public admin",
+    "Admin",
+    "Finance",
+    "Hospitality",
+}
+
+# Optional label control.
+LABEL_ALL_NODES = True
+LABEL_FONT_SIZE = 8
 
 MAX_WORKERS = 8
 
 BLUE = "#2F6FED"
 ORANGE = "#F08A24"
 GREY = "#64748B"
+DARK = "#1E293B"
 
 MIN_AREA = 40.0
 CONTOUR_AREA = 220.0
 MAX_AREA = 700.0
 
-CONTOUR_COLOUR = "#1E293B"
-
-# Vehicles star.
 FOCAL_STAR_AREA = 850.0
-FOCAL_STAR_EDGE = "#172B4D"
-FOCAL_STAR_LINEWIDTH = 2.0
 
-# When True, the Vehicles star remains a constant
-# size, rather than changing with production.
+# True keeps C29's star constant across panels.
 FIXED_FOCAL_STAR_SIZE = True
 
-N_LABELS = 12
+# Same node-size scale across all periods.
+# None uses the largest absolute observed response.
+RESPONSE_SCALE = None
 
 plt.rcParams.update({
     "font.family": "DejaVu Sans",
@@ -220,7 +212,7 @@ plt.rcParams.update({
 
 
 # ============================================================
-# 2. PROJECT UTILITIES
+# 2. PROJECT MODULES
 # ============================================================
 
 def load_module(path, name):
@@ -233,35 +225,12 @@ def load_module(path, name):
     )
 
     if spec is None or spec.loader is None:
-        raise ImportError(f"Cannot load {path}")
+        raise ImportError(path)
 
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
 
     return module
-
-
-def industry_names():
-
-    tree = ast.parse(
-        INDUSTRY_NAMES_SOURCE.read_text(
-            encoding="utf-8"
-        )
-    )
-
-    for node in tree.body:
-
-        if isinstance(node, ast.Assign):
-
-            for target in node.targets:
-
-                if (
-                    isinstance(target, ast.Name)
-                    and target.id == "INDUSTRIES"
-                ):
-                    return ast.literal_eval(node.value)
-
-    return {}
 
 
 def ons_section(code):
@@ -292,15 +261,9 @@ def aggregation_groups(pipeline, industries):
         return {}
 
     groups = {
-        "Food and drink": list(
-            pipeline.FOOD_AND_DRINK
-        ),
-        "Chemicals": list(
-            pipeline.CHEMICALS
-        ),
-        "Other industry": list(
-            pipeline.OTHER_INDUSTRY
-        ),
+        "Food and drink": list(pipeline.FOOD_AND_DRINK),
+        "Chemicals": list(pipeline.CHEMICALS),
+        "Other industry": list(pipeline.OTHER_INDUSTRY),
     }
 
     for section, label in SERVICE_GROUPS.items():
@@ -318,15 +281,13 @@ def aggregation_groups(pipeline, industries):
 
             if code in seen:
                 raise ValueError(
-                    f"{code} appears in multiple groups"
+                    f"Duplicate aggregation sector: {code}"
                 )
 
             seen[code] = label
 
     if set(seen) - set(industries):
-        raise ValueError(
-            "Unknown aggregation sectors"
-        )
+        raise ValueError("Unknown aggregation sectors")
 
     return groups
 
@@ -350,44 +311,34 @@ def aggregate_matrix(matrix, groups):
     )
 
     result = result.groupby(
-        level=0,
-        sort=False
+        level=0, sort=False
     ).sum()
 
     return result.T.groupby(
-        level=0,
-        sort=False
+        level=0, sort=False
     ).sum().T
 
 
 def aggregate_series(series, groups):
 
-    mapping = sector_mapping(groups)
-
-    result = series.rename(index=mapping)
-
-    return result.groupby(
-        level=0,
-        sort=False
-    ).sum()
+    return series.rename(
+        index=sector_mapping(groups)
+    ).groupby(level=0, sort=False).sum()
 
 
 def aggregate_frame(frame, groups):
 
-    mapping = sector_mapping(groups)
-
     result = frame.rename(
-        columns=mapping
+        columns=sector_mapping(groups)
     )
 
     return result.T.groupby(
-        level=0,
-        sort=False
+        level=0, sort=False
     ).sum(min_count=1).T
 
 
 # ============================================================
-# 3. READ ONS 2019 SYMMETRIC IO MATRIX
+# 3. ONS 2019 IO TABLE
 # ============================================================
 
 def canonical(code, aliases):
@@ -432,14 +383,16 @@ def read_ons_2019(industries_module):
         for v in iot.iloc[6:111, 0]
     ]
 
-    if len(codes) != 105 or set(codes) != set(rows):
+    if (
+        len(codes) != 105
+        or len(set(codes)) != 105
+        or set(codes) != set(rows)
+    ):
         raise ValueError(
-            "Unexpected ONS 2019 structure"
+            "Unexpected ONS 2019 IO structure"
         )
 
-    Z = iot.iloc[
-        6:111, 2:107
-    ].apply(
+    Z = iot.iloc[6:111, 2:107].apply(
         pd.to_numeric,
         errors="coerce"
     )
@@ -457,112 +410,80 @@ def read_ons_2019(industries_module):
         index=codes
     )
 
-    if Z.isna().any().any() or X.isna().any():
-        raise ValueError(
-            "Missing ONS transactions/output"
-        )
-
-    a_codes = [
-        canonical(v, aliases)
-        for v in official.iloc[4, 2:107]
-    ]
-
-    a_rows = [
-        canonical(v, aliases)
-        for v in official.iloc[7:112, 0]
-    ]
-
-    A_ons = official.iloc[
-        7:112, 2:107
-    ].apply(
+    A_ons = official.iloc[7:112, 2:107].apply(
         pd.to_numeric,
         errors="coerce"
     )
 
-    A_ons.index = a_rows
-    A_ons.columns = a_codes
+    A_ons.index = [
+        canonical(v, aliases)
+        for v in official.iloc[7:112, 0]
+    ]
+
+    A_ons.columns = [
+        canonical(v, aliases)
+        for v in official.iloc[4, 2:107]
+    ]
 
     A_ons = A_ons.loc[codes, codes]
 
-    diff = np.max(np.abs(
+    if (
+        Z.isna().any().any()
+        or X.isna().any()
+        or A_ons.isna().any().any()
+    ):
+        raise ValueError("Missing ONS data")
+
+    difference = np.max(np.abs(
         Z.div(X, axis=1).to_numpy()
         - A_ons.to_numpy()
     ))
 
     print(
-        f"ONS A validation difference: {diff:.3e}"
+        f"ONS coefficient difference: {difference:.3e}"
     )
 
-    if not np.isfinite(diff) or diff > 1e-7:
+    if not np.isfinite(difference) or difference > 1e-7:
         raise ValueError(
             "ONS coefficient validation failed"
         )
 
     def merge_code(code):
-
         if code in {"C254", "C25OTHER"}:
             return "C25"
-
         return code
 
-    Z.index = [
-        merge_code(c)
-        for c in Z.index
-    ]
+    Z.index = [merge_code(c) for c in Z.index]
+    Z.columns = [merge_code(c) for c in Z.columns]
 
-    Z.columns = [
-        merge_code(c)
-        for c in Z.columns
-    ]
+    Z = Z.groupby(level=0, sort=False).sum()
+    Z = Z.T.groupby(level=0, sort=False).sum().T
 
-    Z = Z.groupby(
-        level=0,
-        sort=False
-    ).sum()
-
-    Z = Z.T.groupby(
-        level=0,
-        sort=False
-    ).sum().T
-
-    X.index = [
-        merge_code(c)
-        for c in X.index
-    ]
-
-    X = X.groupby(
-        level=0,
-        sort=False
-    ).sum()
+    X.index = [merge_code(c) for c in X.index]
+    X = X.groupby(level=0, sort=False).sum()
 
     keep = [
-        c for c in expected
-        if c != EXCLUDED
+        code for code in expected
+        if code != EXCLUDED_SECTOR
     ]
+
+    if len(keep) != 103:
+        raise ValueError("Expected 103 sectors")
 
     Z = Z.loc[keep, keep]
     X = X.loc[keep]
 
-    if len(keep) != 103:
-        raise ValueError(
-            "Expected 103 sectors"
-        )
-
     if (Z.to_numpy() < -1e-10).any():
-        raise ValueError(
-            "Negative IO transactions after exclusions"
-        )
+        raise ValueError("Negative IO transactions")
 
     if (X <= 0).any():
-        raise ValueError(
-            "Non-positive gross output"
-        )
+        raise ValueError("Non-positive gross output")
 
     return Z, X
 
 
 # ============================================================
-# 4. CAPITAL PRODUCTIVITY AND REPLACEMENT PURCHASES
+# 4. CAPITAL MATRICES
 # ============================================================
 
 def load_capital_matrices(industries):
@@ -572,7 +493,7 @@ def load_capital_matrices(industries):
     if package not in sys.path:
         sys.path.insert(0, package)
 
-    # Only load trusted local pickle files.
+    # Only load trusted, locally generated pickle data.
     with PROCESSED_DATA.open("rb") as handle:
         data = pickle.load(handle)
 
@@ -605,20 +526,15 @@ def load_capital_matrices(industries):
 
 def capital_stock_weights(P):
 
-    p = P.to_numpy(dtype=float)
+    values = P.to_numpy(dtype=float)
 
-    invalid = (
-        np.isnan(p)
-        | (p <= 0)
-    )
-
-    if invalid.any():
+    if np.isnan(values).any() or (values <= 0).any():
         raise ValueError(
-            "Invalid capital productivity entries"
+            "Invalid capital productivity values"
         )
 
     with np.errstate(divide="ignore"):
-        stock = 1.0 / p
+        stock = 1.0 / values
 
     stock[~np.isfinite(stock)] = 0.0
 
@@ -633,26 +549,19 @@ def baseline_capital_purchases(P, D, X):
 
     stock = capital_stock_weights(P)
 
-    d = D.to_numpy(dtype=float).copy()
+    d = D.to_numpy(dtype=float)
 
     if not np.isfinite(d).all() or (d < 0).any():
-        raise ValueError(
-            "Invalid depreciation matrix"
-        )
+        raise ValueError("Invalid depreciation matrix")
 
-    stock_totals = stock.sum(
-        axis=0
-    ).to_numpy()
-
-    depreciation_totals = d.sum(
-        axis=0
-    )
+    stock_total = stock.sum(axis=0).to_numpy()
+    depreciation_total = d.sum(axis=0)
 
     rate = np.divide(
-        depreciation_totals,
-        stock_totals,
-        out=np.zeros_like(stock_totals),
-        where=stock_totals > 0
+        depreciation_total,
+        stock_total,
+        out=np.zeros_like(stock_total),
+        where=stock_total > 0
     )
 
     purchases = (
@@ -668,27 +577,18 @@ def baseline_capital_purchases(P, D, X):
     )
 
 
-# ============================================================
-# 5. GREEN CAPITAL-GOODS ALLOCATION
-# ============================================================
-
 def green_capital_shares(P):
 
     stock = capital_stock_weights(P)
 
-    missing_fossil = (
-        FOSSIL_CAPITAL - set(stock.index)
-    )
+    missing = FOSSIL_CAPITAL - set(stock.index)
 
-    if missing_fossil:
+    if missing:
         raise ValueError(
-            "Fossil capital codes not found: "
-            f"{sorted(missing_fossil)}"
+            f"Missing fossil capital sectors: {missing}"
         )
 
-    stock.loc[
-        list(FOSSIL_CAPITAL), :
-    ] = 0.0
+    stock.loc[list(FOSSIL_CAPITAL), :] = 0.0
 
     totals = stock.sum(axis=0)
 
@@ -697,18 +597,21 @@ def green_capital_shares(P):
         axis=1
     ).fillna(0.0)
 
-    if (
-        shares.loc[list(FOSSIL_CAPITAL)]
-        .to_numpy() != 0
-    ).any():
-        raise ValueError(
-            "Fossil capital allocation remains"
-        )
-
     return shares
 
 
-def read_capex_schedule(pipeline):
+# ============================================================
+# 5. C29-ONLY ADDITIONAL CAPEX
+# ============================================================
+
+def read_c29_capex_schedule(pipeline):
+    """
+    Read the existing CCC firm CAPEX schedule,
+    then retain C29 only.
+
+    This schedule is used to reconstruct the C29
+    investment demand, not to identify all targets.
+    """
 
     data = pipeline.process_ccc(
         firms_CAPEX=True,
@@ -719,7 +622,7 @@ def read_capex_schedule(pipeline):
         subsector_path=str(CCC_SUBSECTOR),
     )
 
-    frame = data["firms_CAPEX"]
+    frame = data["firms_CAPEX"].copy()
 
     required = {
         "year",
@@ -729,22 +632,17 @@ def read_capex_schedule(pipeline):
 
     if not required.issubset(frame.columns):
         raise ValueError(
-            "CAPEX schedule must contain "
-            "year, industry_code, extra_capex_pounds"
+            f"Missing CAPEX fields: {required - set(frame.columns)}"
         )
 
-    frame = frame.copy()
+    frame["industry_code"] = (
+        frame["industry_code"].astype(str).str.strip()
+    )
 
     frame["year"] = pd.to_numeric(
         frame["year"],
         errors="raise"
     ).astype(int)
-
-    frame["industry_code"] = (
-        frame["industry_code"]
-        .astype(str)
-        .str.strip()
-    )
 
     frame["extra_capex_pounds"] = pd.to_numeric(
         frame["extra_capex_pounds"],
@@ -754,130 +652,75 @@ def read_capex_schedule(pipeline):
     if not np.isfinite(
         frame["extra_capex_pounds"]
     ).all():
+        raise ValueError("Non-finite CAPEX")
+
+    frame = frame.loc[
+        frame["industry_code"] == FOCAL_INVESTOR
+    ].copy()
+
+    if frame.empty:
         raise ValueError(
-            "Non-finite additional CAPEX"
+            "C29 is absent from the CCC CAPEX schedule"
+        )
+
+    if (frame["extra_capex_pounds"] < 0).any():
+        raise ValueError(
+            "Negative C29 CAPEX; check schedule conventions"
         )
 
     return frame
 
 
-def annual_green_demand(
-    schedule,
-    shares,
-    year,
-):
+def annual_c29_green_demand(schedule, shares, year):
+    """
+    Annual additional capital-goods demand from C29.
 
-    selected = schedule.loc[
-        schedule["year"] == year
-    ]
+    Values in GBP million.
+    """
 
     investment = (
-        selected.groupby("industry_code")[
+        schedule.loc[
+            schedule["year"] == year,
             "extra_capex_pounds"
         ].sum() / 1e6
     )
 
-    unknown = (
-        set(investment.index)
-        - set(shares.columns)
+    result = pd.DataFrame(
+        0.0,
+        index=shares.index,
+        columns=shares.columns
     )
 
-    if unknown:
-        raise ValueError(
-            f"Unknown investing sectors: {sorted(unknown)}"
+    if investment > 0:
+
+        weights = shares[FOCAL_INVESTOR]
+
+        if not np.isclose(weights.sum(), 1.0):
+            raise ValueError(
+                "C29 eligible capital shares do not sum to one"
+            )
+
+        result[FOCAL_INVESTOR] = (
+            weights * investment
         )
 
-    investment = investment.reindex(
-        shares.columns,
-        fill_value=0.0
-    )
-
-    eligible = shares.sum(axis=0)
-
-    invalid = investment.index[
-        (investment > 0)
-        & (eligible < 0.999999)
-    ]
-
-    if len(invalid):
-        raise ValueError(
-            "Positive investment but no eligible "
-            f"capital-goods mix: {list(invalid)}"
-        )
-
-    return shares.mul(
-        investment,
-        axis=1
-    )
+    return result
 
 
-def positive_additional_investment(
-    schedule,
-    industries,
-):
-
-    annual = schedule.groupby(
-        ["year", "industry_code"]
-    )["extra_capex_pounds"].sum()
-
-    positive = annual.loc[
-        annual > 0
-    ]
-
-    totals = (
-        positive.groupby(
-            level="industry_code"
-        ).sum() / 1e6
-    )
-
-    return totals.reindex(
-        industries,
-        fill_value=0.0
-    )
-
-
-def qualifying_capital_flows(
-    shares,
-    investment,
-):
-
-    spending = investment.reindex(
-        shares.columns,
-        fill_value=0.0
-    )
-
-    flows = shares.mul(
-        spending,
-        axis=1
-    )
-
-    qualifies = shares.ge(
-        MIN_PATH_SHARE
-    )
-
-    for investor in spending.index[
-        spending <= 0
-    ]:
-        qualifies[investor] = False
-
-    return flows.where(
-        qualifies,
-        0.0
-    )
-
-
-def window_green_demand(
+def window_c29_green_demand(
     schedule,
     shares,
     start,
-    end,
+    end
 ):
+    """
+    Average annual C29 green capital demand
+    within the carbon-budget window.
+    """
 
     matrices = [
-        annual_green_demand(
-            schedule,
-            shares,
-            year
+        annual_c29_green_demand(
+            schedule, shares, year
         )
         for year in range(start, end + 1)
     ]
@@ -885,147 +728,335 @@ def window_green_demand(
     return sum(matrices) / len(matrices)
 
 
+def full_c29_green_demand(schedule, shares):
+    """
+    Total additional C29 investment over the
+    years in the schedule.
+
+    Used to establish fixed direct-capital links.
+    """
+
+    years = sorted(schedule["year"].unique())
+
+    return sum(
+        annual_c29_green_demand(
+            schedule, shares, year
+        )
+        for year in years
+    )
+
+
 # ============================================================
-# 6. STRUCTURAL MEASURES
+# 6. C29 DEMAND-DISTANCE NETWORK
 # ============================================================
 
-def inverse_system(
-    matrix,
-    transpose=False,
+def build_c29_network(
+    node_Z,
+    node_green_K,
+    focal_node,
 ):
+    """
+    Build a shortest-path demand network.
 
-    M = (
-        matrix.T
-        if transpose
-        else matrix
-    )
+    Capital step:
+        C29 -> eligible capital suppliers
 
-    rho = max(
-        abs(np.linalg.eigvals(M))
-    )
+    Subsequent steps:
+        purchaser -> intermediate suppliers
 
-    if rho >= 1:
+    Returns:
+        distance Series
+        selected edge list
+
+    Edges are selected from the focal supply chain,
+    not from the strongest economy-wide links.
+    """
+
+    nodes = list(node_Z.index)
+
+    if focal_node not in nodes:
         raise ValueError(
-            f"Non-productive network: rho={rho:.4f}"
+            "Focal node missing from plotted network"
         )
 
-    return np.linalg.solve(
-        np.eye(len(M)) - M,
-        np.ones(len(M))
+    distance = {
+        node: np.inf
+        for node in nodes
+    }
+
+    distance[focal_node] = 0
+
+    capital_adj = {
+        node: []
+        for node in nodes
+    }
+
+    intermediate_adj = {
+        node: []
+        for node in nodes
+    }
+
+    # --------------------------------------------------------
+    # Direct C29 capital-goods suppliers
+    # --------------------------------------------------------
+
+    capital_total = float(
+        node_green_K[focal_node].sum()
     )
 
+    if capital_total <= 0:
+        raise ValueError(
+            "No positive C29 capital demand"
+        )
 
-def structural_measures(Z, K, X):
+    for supplier in nodes:
 
-    nodes = list(Z.index)
+        if supplier == focal_node:
+            continue
 
-    z = Z.to_numpy(dtype=float)
+        value = float(
+            node_green_K.loc[supplier, focal_node]
+        )
 
-    k = K.loc[
-        nodes, nodes
-    ].to_numpy(dtype=float)
+        share = value / capital_total
 
-    x = X.reindex(
-        nodes
-    ).to_numpy(dtype=float)
+        if share >= MIN_CAPITAL_SHARE:
 
-    B_intermediate = (
-        z / x[:, None]
-    )
+            capital_adj[focal_node].append({
+                "source": focal_node,
+                "target": supplier,
+                "kind": "capital",
+                "value": value,
+                "share": share,
+            })
 
-    B_augmented = (
-        z + k
-    ) / x[:, None]
+    # --------------------------------------------------------
+    # Intermediate-input relationships
+    # --------------------------------------------------------
 
-    A_intermediate = (
-        z / x[None, :]
-    )
+    totals = node_Z.sum(axis=0)
 
-    U_standard = inverse_system(
-        B_intermediate
-    )
+    for purchaser in nodes:
 
-    U_augmented = inverse_system(
-        B_augmented
-    )
+        total = float(totals.loc[purchaser])
 
-    D_standard = inverse_system(
-        A_intermediate,
-        transpose=True
-    )
+        if total <= 0:
+            continue
 
-    return pd.DataFrame({
-        "upstreamness_standard":
-            U_standard,
+        for supplier in nodes:
 
-        "upstreamness_augmented":
-            U_augmented,
+            if supplier == purchaser:
+                continue
 
-        "upstreamness_capital_difference":
-            U_augmented - U_standard,
-
-        "downstreamness_standard":
-            D_standard,
-
-        "gross_output": x,
-
-        "intermediate_purchases":
-            z.sum(axis=0),
-
-        "capital_purchases":
-            k.sum(axis=0),
-    }, index=nodes)
-
-
-def aggregate_structural_measures(
-    measures,
-    groups,
-):
-
-    mapping = sector_mapping(groups)
-
-    frame = measures.copy()
-
-    frame["node"] = [
-        mapping.get(code, code)
-        for code in frame.index
-    ]
-
-    records = []
-
-    for node, group in frame.groupby(
-        "node",
-        sort=False
-    ):
-
-        weights = group["gross_output"]
-
-        row = {
-            "node": node,
-            "gross_output": weights.sum()
-        }
-
-        for column in (
-            "upstreamness_standard",
-            "upstreamness_augmented",
-            "upstreamness_capital_difference",
-            "downstreamness_standard",
-        ):
-
-            row[column] = np.average(
-                group[column],
-                weights=weights
+            value = float(
+                node_Z.loc[supplier, purchaser]
             )
 
-        records.append(row)
+            share = value / total
 
-    return pd.DataFrame(
-        records
-    ).set_index("node")
+            if share >= MIN_INTERMEDIATE_SHARE:
+
+                intermediate_adj[purchaser].append({
+                    "source": purchaser,
+                    "target": supplier,
+                    "kind": "intermediate",
+                    "value": value,
+                    "share": share,
+                })
+
+    # --------------------------------------------------------
+    # Breadth-first search
+    # --------------------------------------------------------
+
+    queue = deque([focal_node])
+
+    while queue:
+
+        current = queue.popleft()
+
+        level = distance[current]
+
+        if level >= MAX_PLOT_DISTANCE:
+            continue
+
+        links = (
+            capital_adj[current]
+            if level == 0
+            else intermediate_adj[current]
+        )
+
+        for edge in links:
+
+            supplier = edge["target"]
+
+            new_distance = level + 1
+
+            if new_distance < distance[supplier]:
+
+                distance[supplier] = new_distance
+
+                queue.append(supplier)
+
+    distance = pd.Series(
+        distance,
+        name="investment_distance"
+    )
+
+    # --------------------------------------------------------
+    # Retain links that advance between adjacent tiers.
+    #
+    # This removes lateral, backward and cross-layer
+    # relationships that would obscure the cascade.
+    # --------------------------------------------------------
+
+    edges = []
+
+    for purchaser in nodes:
+
+        level = distance.loc[purchaser]
+
+        if not np.isfinite(level):
+            continue
+
+        if level >= MAX_PLOT_DISTANCE:
+            continue
+
+        candidates = (
+            capital_adj[purchaser]
+            if level == 0
+            else intermediate_adj[purchaser]
+        )
+
+        candidates = sorted(
+            candidates,
+            key=lambda edge: -edge["share"]
+        )
+
+        if MAX_EDGES_PER_LAYER is not None:
+            candidates = candidates[
+                :MAX_EDGES_PER_LAYER
+            ]
+
+        for edge in candidates:
+
+            supplier = edge["target"]
+
+            if distance.loc[supplier] == level + 1:
+                edges.append(edge)
+
+    return distance, edges
 
 
 # ============================================================
-# 7. SIMULATION RESULTS
+# 7. FIXED NETWORK POSITIONS
+# ============================================================
+
+def fixed_positions(nodes, distance, W):
+    """
+    Vertical:
+        C29 demand distance.
+
+    Horizontal:
+        Similarity in 2019 combined purchasing profiles.
+
+    The layout is independent of simulation responses.
+    """
+
+    matrix = W.loc[
+        nodes, nodes
+    ].to_numpy(dtype=float).copy()
+
+    np.fill_diagonal(matrix, 0.0)
+
+    row = matrix.sum(axis=1)
+    col = matrix.sum(axis=0)
+
+    inputs = np.divide(
+        matrix,
+        col[None, :],
+        out=np.zeros_like(matrix),
+        where=col[None, :] > 0
+    ).T
+
+    outputs = np.divide(
+        matrix,
+        row[:, None],
+        out=np.zeros_like(matrix),
+        where=row[:, None] > 0
+    )
+
+    profiles = np.hstack([
+        inputs, outputs
+    ])
+
+    norms = np.linalg.norm(
+        profiles,
+        axis=1,
+        keepdims=True
+    )
+
+    profiles = np.divide(
+        profiles,
+        norms,
+        out=np.zeros_like(profiles),
+        where=norms > 0
+    )
+
+    similarity = profiles @ profiles.T
+
+    laplacian = (
+        np.diag(similarity.sum(axis=1))
+        - similarity
+    )
+
+    if len(nodes) > 1:
+
+        _, vectors = np.linalg.eigh(laplacian)
+
+        horizontal = vectors[:, 1].copy()
+
+        if horizontal[
+            np.argmax(abs(horizontal))
+        ] < 0:
+            horizontal *= -1
+
+    else:
+        horizontal = np.zeros(len(nodes))
+
+    vertical = np.array([
+        int(distance.loc[node])
+        for node in nodes
+    ])
+
+    for level in np.unique(vertical):
+
+        members = np.where(
+            vertical == level
+        )[0]
+
+        members = members[
+            np.argsort(
+                horizontal[members],
+                kind="stable"
+            )
+        ]
+
+        horizontal[members] = (
+            np.arange(len(members))
+            - (len(members) - 1) / 2
+        ) * 0.85
+
+    return {
+        node: (
+            float(horizontal[i]),
+            float(vertical[i])
+        )
+        for i, node in enumerate(nodes)
+    }
+
+
+# ============================================================
+# 8. SIMULATION RESULTS
 # ============================================================
 
 def experiment_id(path):
@@ -1036,14 +1067,17 @@ def experiment_id(path):
     )
 
     if match is None:
-        raise ValueError(
-            path.name
-        )
+        raise ValueError(path.name)
 
     return match.group(1)
 
 
 def read_simulation(path):
+
+    requested = [PRODUCTION_VARIABLE]
+
+    if PLOT_EMPLOYMENT:
+        requested.append(EMPLOYMENT_VARIABLE)
 
     with path.open(
         newline="",
@@ -1054,15 +1088,6 @@ def read_simulation(path):
 
         sectors = next(reader)
         variables = next(reader)
-
-        requested = {
-            PRODUCTION_VARIABLE
-        }
-
-        if PLOT_EMPLOYMENT:
-            requested.add(
-                EMPLOYMENT_VARIABLE
-            )
 
         columns = {
             variable: [
@@ -1080,8 +1105,7 @@ def read_simulation(path):
 
             if not indices:
                 raise ValueError(
-                    f"Variable '{variable}' not found "
-                    f"in {path.name}"
+                    f"{variable} not found in {path.name}"
                 )
 
         dates = []
@@ -1096,9 +1120,7 @@ def read_simulation(path):
             if not row or row[0] in {"", "Date"}:
                 continue
 
-            dates.append(
-                row[0]
-            )
+            dates.append(row[0])
 
             for variable, indices in columns.items():
 
@@ -1112,9 +1134,13 @@ def read_simulation(path):
     for variable, indices in columns.items():
 
         names = [
-            sectors[i]
-            for i in indices
+            sectors[i] for i in indices
         ]
+
+        if len(set(names)) != len(names):
+            raise ValueError(
+                f"Duplicate {variable} sector columns"
+            )
 
         frame = pd.DataFrame(
             values[variable],
@@ -1123,9 +1149,7 @@ def read_simulation(path):
         ).apply(
             pd.to_numeric,
             errors="coerce"
-        )
-
-        frame = frame.sort_index()
+        ).sort_index()
 
         if frame.index.has_duplicates:
             raise ValueError(
@@ -1147,28 +1171,25 @@ def load_simulations(folder):
     )
 
     if not files:
-        raise FileNotFoundError(
-            folder
-        )
+        raise FileNotFoundError(folder)
 
     with ThreadPoolExecutor(
         max_workers=MAX_WORKERS
     ) as executor:
 
         loaded = list(
-            executor.map(
-                read_simulation,
-                files
-            )
+            executor.map(read_simulation, files)
         )
 
-    return {
-        experiment_id(path): data
-        for path, data in zip(
-            files,
-            loaded
-        )
-    }
+    seeds = [
+        experiment_id(path)
+        for path in files
+    ]
+
+    if len(set(seeds)) != len(seeds):
+        raise ValueError("Duplicate experiment IDs")
+
+    return dict(zip(seeds, loaded))
 
 
 def matched_changes(
@@ -1181,14 +1202,11 @@ def matched_changes(
 ):
 
     seeds = sorted(
-        set(scenario)
-        & set(baseline)
+        set(scenario) & set(baseline)
     )
 
     if not seeds:
-        raise ValueError(
-            "No matched seeds"
-        )
+        raise ValueError("No matched seeds")
 
     quarters = pd.date_range(
         f"{start}-01-01",
@@ -1224,16 +1242,11 @@ def matched_changes(
             or not quarters.isin(base.index).all()
         ):
             raise ValueError(
-                f"Incomplete window: {seed}"
+                f"Incomplete window for seed {seed}"
             )
 
-        s = shock.loc[
-            quarters
-        ]
-
-        b = base.loc[
-            quarters
-        ]
+        s = shock.loc[quarters]
+        b = base.loc[quarters]
 
         if (
             s.isna().any().any()
@@ -1243,39 +1256,35 @@ def matched_changes(
                 f"Missing {variable} for seed {seed}"
             )
 
-        shock_mean = s.mean()
-        base_mean = b.mean()
-
         change = (
-            shock_mean
-            / base_mean.replace(0, np.nan)
-            - 1.0
+            s.mean()
+            / b.mean().replace(0, np.nan)
+            - 1
         ) * 100
 
         change.name = seed
 
-        results.append(
-            change
-        )
+        results.append(change)
 
-    return pd.DataFrame(
-        results
-    )
+    return pd.DataFrame(results)
 
 
 # ============================================================
-# 8. INVESTMENT EXPOSURE
+# 9. C29 INVESTMENT EXPOSURE
 # ============================================================
 
-def investment_exposure(
-    Z,
-    X,
-    green_K,
-):
+def investment_exposure(Z, X, green_K):
+    """
+    Direct demand:
+        f = additional C29 capital-goods demand
 
-    nodes = list(
-        Z.index
-    )
+    Indirect demand:
+        (I-A)^(-1)f - f
+
+    This is a fixed-coefficient accounting benchmark.
+    """
+
+    nodes = list(Z.index)
 
     f = green_K.reindex(
         index=nodes,
@@ -1288,428 +1297,62 @@ def investment_exposure(
         axis=1
     ).to_numpy(dtype=float)
 
-    dx = np.linalg.solve(
+    if max(abs(np.linalg.eigvals(A))) >= 1:
+        raise ValueError(
+            "Intermediate IO system not productive"
+        )
+
+    total = np.linalg.solve(
         np.eye(len(nodes)) - A,
         f.to_numpy(dtype=float)
     )
 
     direct = f.to_numpy(dtype=float)
-    indirect = dx - direct
+    indirect = total - direct
 
     output = X.reindex(
         nodes
     ).to_numpy(dtype=float)
 
     return pd.DataFrame({
-        "direct_gbp_million":
-            direct,
-
-        "indirect_gbp_million":
-            indirect,
-
-        "total_gbp_million":
-            dx,
-
-        "direct_pct_output":
-            100 * direct / output,
-
-        "indirect_pct_output":
-            100 * indirect / output,
-
-        "total_pct_output":
-            100 * dx / output,
+        "direct_gbp_million": direct,
+        "indirect_gbp_million": indirect,
+        "total_gbp_million": total,
+        "direct_pct_output": 100 * direct / output,
+        "indirect_pct_output": 100 * indirect / output,
+        "total_pct_output": 100 * total / output,
     }, index=nodes)
 
 
-def aggregate_exposure(
-    exposure,
-    X,
-    groups,
-):
+def aggregate_exposure(exposure, X, groups):
 
-    output = aggregate_series(
-        X,
-        groups
-    )
+    output = aggregate_series(X, groups)
 
     result = pd.DataFrame(
         index=output.index
     )
 
-    for column in (
-        "direct_gbp_million",
-        "indirect_gbp_million",
-        "total_gbp_million",
-    ):
+    for kind in ("direct", "indirect", "total"):
+
+        column = f"{kind}_gbp_million"
 
         result[column] = aggregate_series(
             exposure[column],
             groups
         ).reindex(output.index)
 
-    for prefix in (
-        "direct",
-        "indirect",
-        "total"
-    ):
-
-        result[f"{prefix}_pct_output"] = (
-            100
-            * result[f"{prefix}_gbp_million"]
-            / output
+        result[f"{kind}_pct_output"] = (
+            100 * result[column] / output
         )
 
     return result
 
 
 # ============================================================
-# 9. FIXED STRUCTURAL EDGES
+# 10. PLOTTING
 # ============================================================
 
-def get_edges(
-    matrix,
-    kind,
-    n_edges,
-):
-
-    totals = matrix.sum(
-        axis=0
-    )
-
-    edges = []
-
-    for purchaser in matrix.columns:
-
-        for supplier in matrix.index:
-
-            if purchaser == supplier:
-                continue
-
-            value = float(
-                matrix.loc[
-                    supplier,
-                    purchaser
-                ]
-            )
-
-            total = float(
-                totals.loc[purchaser]
-            )
-
-            if value <= 0 or total <= 0:
-                continue
-
-            edges.append({
-                "source": purchaser,
-                "target": supplier,
-                "kind": kind,
-                "value": value,
-                "share": value / total,
-            })
-
-    edges.sort(
-        key=lambda e: -e["share"]
-    )
-
-    return edges[:n_edges]
-
-
-def all_demand_edges(Z, K):
-
-    return (
-        get_edges(
-            Z,
-            "intermediate",
-            N_INTERMEDIATE_EDGES
-        )
-        + get_edges(
-            K,
-            "capital",
-            N_CAPITAL_EDGES
-        )
-    )
-
-
-# ============================================================
-# 10. ELECTRICITY-CENTRED INVESTMENT DISTANCE
-# ============================================================
-
-def investment_distance(
-    nodes,
-    focal_investor,
-    capital_flows,
-    intermediate,
-):
-    """
-    Calculate shortest demand-transmission distance
-    from one focal investing sector.
-
-    Distance 0:
-        Focal investor.
-
-    Distance 1:
-        Direct capital-goods suppliers.
-
-    Distance 2+:
-        Intermediate-input suppliers.
-
-    Other CCC-targeted investors remain eligible
-    to occupy any distance layer.
-
-    Capital flows have already been qualified at
-    103-sector resolution and aggregated.
-
-    Rows = suppliers.
-    Columns = purchasers.
-    """
-
-    if focal_investor not in nodes:
-        raise ValueError(
-            f"Focal investor '{focal_investor}' "
-            "not found in plotted nodes."
-        )
-
-    distance = {
-        node: np.inf
-        for node in nodes
-    }
-
-    distance[focal_investor] = 0
-
-    # --------------------------------------------------------
-    # A. Direct capital-goods suppliers
-    # --------------------------------------------------------
-
-    capital_adj = {
-        node: set()
-        for node in nodes
-    }
-
-    for supplier in nodes:
-
-        if supplier == focal_investor:
-            continue
-
-        if (
-            capital_flows.loc[
-                supplier,
-                focal_investor
-            ] > 0
-        ):
-            capital_adj[
-                focal_investor
-            ].add(supplier)
-
-    # --------------------------------------------------------
-    # B. Intermediate-input suppliers
-    # --------------------------------------------------------
-
-    intermediate_adj = {
-        node: set()
-        for node in nodes
-    }
-
-    totals = intermediate.sum(
-        axis=0
-    )
-
-    for purchaser in nodes:
-
-        total = float(
-            totals.loc[purchaser]
-        )
-
-        if total <= 0:
-            continue
-
-        for supplier in nodes:
-
-            if supplier == purchaser:
-                continue
-
-            share = (
-                intermediate.loc[
-                    supplier,
-                    purchaser
-                ] / total
-            )
-
-            if share >= MIN_PATH_SHARE:
-                intermediate_adj[
-                    purchaser
-                ].add(supplier)
-
-    # --------------------------------------------------------
-    # C. Breadth-first search
-    # --------------------------------------------------------
-
-    queue = deque([
-        focal_investor
-    ])
-
-    while queue:
-
-        current = queue.popleft()
-
-        current_distance = distance[
-            current
-        ]
-
-        if current_distance >= MAX_DISTANCE:
-            continue
-
-        # First step: capital demand.
-        # Subsequent steps: intermediate demand.
-
-        if current_distance == 0:
-            neighbours = capital_adj[current]
-        else:
-            neighbours = intermediate_adj[current]
-
-        for neighbour in sorted(neighbours):
-
-            new_distance = (
-                current_distance + 1
-            )
-
-            if new_distance < distance[neighbour]:
-
-                distance[neighbour] = (
-                    new_distance
-                )
-
-                queue.append(
-                    neighbour
-                )
-
-    return pd.Series(
-        distance,
-        name="demand_distance"
-    )
-
-
-def fixed_positions(
-    nodes,
-    distance,
-    W,
-):
-
-    z = W.loc[
-        nodes,
-        nodes
-    ].to_numpy(dtype=float).copy()
-
-    np.fill_diagonal(
-        z,
-        0.0
-    )
-
-    col = z.sum(axis=0)
-    row = z.sum(axis=1)
-
-    inputs = np.divide(
-        z,
-        col[None, :],
-        out=np.zeros_like(z),
-        where=col[None, :] > 0
-    ).T
-
-    outputs = np.divide(
-        z,
-        row[:, None],
-        out=np.zeros_like(z),
-        where=row[:, None] > 0
-    )
-
-    profiles = np.hstack([
-        inputs,
-        outputs
-    ])
-
-    norm = np.linalg.norm(
-        profiles,
-        axis=1,
-        keepdims=True
-    )
-
-    profiles = np.divide(
-        profiles,
-        norm,
-        out=np.zeros_like(profiles),
-        where=norm > 0
-    )
-
-    similarity = (
-        profiles @ profiles.T
-    )
-
-    laplacian = (
-        np.diag(
-            similarity.sum(axis=1)
-        )
-        - similarity
-    )
-
-    if len(nodes) > 1:
-
-        _, vectors = np.linalg.eigh(
-            laplacian
-        )
-
-        x = vectors[:, 1].copy()
-
-        if x[np.argmax(abs(x))] < 0:
-            x = -x
-
-    else:
-        x = np.zeros(
-            len(nodes)
-        )
-
-    layer = np.array([
-        int(distance.loc[node])
-        if np.isfinite(distance.loc[node])
-        else MAX_DISTANCE + 1
-        for node in nodes
-    ])
-
-    for level in np.unique(layer):
-
-        members = np.where(
-            layer == level
-        )[0]
-
-        members = members[
-            np.argsort(
-                x[members],
-                kind="stable"
-            )
-        ]
-
-        spacing = 0.7
-
-        x[members] = (
-            np.arange(len(members))
-            - (len(members) - 1) / 2
-        ) * spacing
-
-    return {
-        node: (
-            float(x[i]),
-            float(layer[i])
-        )
-        for i, node in enumerate(nodes)
-    }
-
-
-# ============================================================
-# 11. DRAWING UTILITIES
-# ============================================================
-
-def response_area(
-    value,
-    maximum,
-):
+def response_area(value, maximum):
 
     if (
         not np.isfinite(value)
@@ -1718,99 +1361,252 @@ def response_area(
     ):
         return CONTOUR_AREA
 
-    signed = float(
-        np.clip(
-            value / maximum,
-            -1.0,
-            1.0
-        )
-    )
+    signed = float(np.clip(
+        value / maximum,
+        -1,
+        1
+    ))
 
     if signed >= 0:
-
         return (
             CONTOUR_AREA
-            + signed
-            * (MAX_AREA - CONTOUR_AREA)
+            + signed * (MAX_AREA - CONTOUR_AREA)
         )
 
     return (
         CONTOUR_AREA
-        + signed
-        * (CONTOUR_AREA - MIN_AREA)
+        + signed * (CONTOUR_AREA - MIN_AREA)
     )
 
 
-def node_padding(
-    value,
-    maximum,
+def draw_layers(ax, positions):
+
+    xs = [p[0] for p in positions.values()]
+
+    left = min(xs) - 0.7
+    right = max(xs) + 0.7
+
+    labels = {
+        0: "C29: Investing industry",
+        1: "Direct capital-goods suppliers",
+        2: "First upstream input tier",
+        3: "Second upstream input tier",
+    }
+
+    for level in range(MAX_PLOT_DISTANCE + 1):
+
+        ax.hlines(
+            level,
+            left,
+            right,
+            colors="#CBD5E1",
+            linestyles="dashed",
+            linewidth=0.8,
+            zorder=0
+        )
+
+        ax.text(
+            left - 0.15,
+            level,
+            labels[level],
+            ha="right",
+            va="center",
+            fontsize=9,
+            color="#475569"
+        )
+
+
+def point_padding(ax, points):
+
+    offset = points * ax.figure.dpi / 72.0
+
+    origin = ax.transData.transform((0.0, 0.0))
+
+    shifted = ax.transData.inverted().transform((
+        origin[0] + offset,
+        origin[1] + offset,
+    ))
+
+    return (
+        abs(shifted[0]),
+        abs(shifted[1]),
+    )
+
+
+def label_clearance_boxes(ax, artists, positions):
+    """
+    Data-coordinate box around each node's labels.
+
+    The box runs from the sector name through the
+    percent change and includes the node centre, so
+    an arrow can start and stop on its boundary.
+    """
+
+    if not artists:
+        return {}
+
+    figure = ax.figure
+
+    figure.canvas.draw()
+
+    renderer = figure.canvas.get_renderer()
+
+    inverse = ax.transData.inverted()
+
+    pad_x, pad_y = point_padding(ax, 6.0)
+
+    boxes = {}
+
+    for node, texts in artists.items():
+
+        bounds = [
+            text.get_window_extent(
+                renderer
+            ).transformed(inverse)
+            for text in texts
+        ]
+
+        x, y = positions[node]
+
+        xmin = min(box.x0 for box in bounds)
+        xmax = max(box.x1 for box in bounds)
+        ymin = min(box.y0 for box in bounds)
+        ymax = max(box.y1 for box in bounds)
+
+        boxes[node] = (
+            min(xmin, x) - pad_x,
+            min(ymin, y) - pad_y,
+            max(xmax, x) + pad_x,
+            max(ymax, y) + pad_y,
+        )
+
+    return boxes
+
+
+def first_boundary_hit(start, end, box):
+
+    x0, y0 = start
+    x1, y1 = end
+
+    xmin, ymin, xmax, ymax = box
+
+    dx = x1 - x0
+    dy = y1 - y0
+
+    hits = []
+
+    def consider(t):
+
+        if t <= 1e-8 or t >= 1.0:
+            return
+
+        x = x0 + t * dx
+        y = y0 + t * dy
+
+        inside_x = (
+            xmin - 1e-6 <= x <= xmax + 1e-6
+        )
+
+        inside_y = (
+            ymin - 1e-6 <= y <= ymax + 1e-6
+        )
+
+        if inside_x and inside_y:
+            hits.append(t)
+
+    if abs(dx) > 1e-12:
+        consider((xmin - x0) / dx)
+        consider((xmax - x0) / dx)
+
+    if abs(dy) > 1e-12:
+        consider((ymin - y0) / dy)
+        consider((ymax - y0) / dy)
+
+    if not hits:
+        return start, 0.0
+
+    t = min(hits)
+
+    return (
+        (x0 + t * dx, y0 + t * dy),
+        t,
+    )
+
+
+def clipped_endpoints(
+    source,
+    target,
+    source_box,
+    target_box,
 ):
 
-    outer = max(
-        response_area(value, maximum),
-        CONTOUR_AREA
+    if source_box is None or target_box is None:
+        return None
+
+    start, t0 = first_boundary_hit(
+        source,
+        target,
+        source_box,
     )
 
-    return float(
-        np.sqrt(outer) / 2.0 + 3.0
+    end, t1 = first_boundary_hit(
+        source,
+        target,
+        target_box,
     )
 
+    if t0 <= 0 or t1 <= 0 or t0 >= t1:
+        return None
 
-def draw_edges(
-    ax,
-    edges,
-    positions,
-    padding,
-):
+    return start, end
+
+
+def draw_edges(ax, edges, positions, boxes=None):
 
     for edge in sorted(
         edges,
         key=lambda e: e["share"]
     ):
 
-        start = positions[
-            edge["source"]
-        ]
+        start = positions[edge["source"]]
+        end = positions[edge["target"]]
 
-        end = positions[
-            edge["target"]
-        ]
+        shrink = 12
 
-        is_capital = (
-            edge["kind"] == "capital"
-        )
+        if boxes:
 
-        colour = (
-            BLUE if is_capital else GREY
-        )
+            clipped = clipped_endpoints(
+                start,
+                end,
+                boxes.get(edge["source"]),
+                boxes.get(edge["target"]),
+            )
 
-        linestyle = (
-            "-" if is_capital else "--"
-        )
+            if clipped is not None:
+                start, end = clipped
+                shrink = 0
+
+        capital = edge["kind"] == "capital"
+
+        colour = BLUE if capital else GREY
+
+        linestyle = "-" if capital else "--"
+
+        share = edge["share"]
 
         ax.add_patch(
             FancyArrowPatch(
                 start,
                 end,
                 arrowstyle="-|>",
-                mutation_scale=9,
-                linewidth=(
-                    0.5
-                    + 3.5 * edge["share"]
-                ),
+                mutation_scale=11,
+                linewidth=0.8 + 4 * share,
                 linestyle=linestyle,
                 color=colour,
-                alpha=(
-                    0.18
-                    + 0.5 * edge["share"]
-                ),
-                connectionstyle="arc3,rad=0.10",
-                shrinkA=padding[
-                    edge["source"]
-                ],
-                shrinkB=padding[
-                    edge["target"]
-                ],
+                alpha=0.30 + 0.55 * share,
+                connectionstyle="arc3,rad=0.08",
+                shrinkA=shrink,
+                shrinkB=shrink,
                 zorder=1
             )
         )
@@ -1820,13 +1616,14 @@ def draw_nodes(
     ax,
     nodes,
     positions,
-    targeted,
     focal_node,
     changes=None,
-    maximum=1.0,
+    maximum=1.0
 ):
 
     for node in nodes:
+
+        x, y = positions[node]
 
         value = (
             float(changes.loc[node])
@@ -1834,27 +1631,13 @@ def draw_nodes(
             else np.nan
         )
 
-        colour = (
-            BLUE
-            if node in targeted
-            else ORANGE
-        )
-
-        x, y = positions[node]
-
-        # ----------------------------------------------------
-        # Focal Vehicles sector: star marker
-        # ----------------------------------------------------
-
         if node == focal_node:
 
-            if FIXED_FOCAL_STAR_SIZE:
-                area = FOCAL_STAR_AREA
-            else:
-                area = max(
-                    response_area(value, maximum),
-                    CONTOUR_AREA
-                )
+            area = (
+                FOCAL_STAR_AREA
+                if FIXED_FOCAL_STAR_SIZE
+                else response_area(value, maximum)
+            )
 
             ax.scatter(
                 x,
@@ -1862,23 +1645,19 @@ def draw_nodes(
                 s=area,
                 marker="*",
                 facecolors=BLUE,
-                edgecolors=FOCAL_STAR_EDGE,
-                linewidths=FOCAL_STAR_LINEWIDTH,
-                zorder=6
+                edgecolors=DARK,
+                linewidths=2,
+                zorder=5
             )
 
             continue
-
-        # ----------------------------------------------------
-        # All other sectors: circular markers
-        # ----------------------------------------------------
 
         ax.scatter(
             x,
             y,
             s=response_area(value, maximum),
-            color=colour,
-            linewidths=0,
+            facecolors=ORANGE,
+            edgecolors="none",
             zorder=3
         )
 
@@ -1887,184 +1666,118 @@ def draw_nodes(
             y,
             s=CONTOUR_AREA,
             facecolors="none",
-            edgecolors=CONTOUR_COLOUR,
-            linewidths=1.15,
+            edgecolors=DARK,
+            linewidths=1.2,
             zorder=4
         )
 
 
-def draw_layer_lines(
-    ax,
-    positions,
-    focal_name,
-):
+def draw_labels(ax, nodes, positions, changes=None):
 
-    del focal_name
+    artists = {}
 
-    xs = [
-        p[0]
-        for p in positions.values()
-    ]
+    if not LABEL_ALL_NODES:
+        return artists
 
-    left = min(xs) - 1
-    right = max(xs) + 1
+    for node in nodes:
 
-    labels = {
-        0: "Manufacture of Vehicles (C29)",
-        1: "Direct capital-goods suppliers",
-        2: "First upstream input tier",
-        3: "Second upstream input tier",
-        4: "Further upstream suppliers",
-        MAX_DISTANCE + 1: "Other / unconnected sectors",
-    }
+        x, y = positions[node]
 
-    for level in range(
-        MAX_PLOT_DISTANCE + 1
-    ):
+        texts = []
 
-        ax.hlines(
-            level,
-            left,
-            right,
-            color="#CBD5E1",
-            linestyle=":",
-            linewidth=0.8,
-            zorder=0
-        )
+        texts.append(ax.annotate(
+            node,
+            xy=(x, y),
+            xytext=(0, 13),
+            textcoords="offset points",
+            ha="center",
+            va="bottom",
+            fontsize=LABEL_FONT_SIZE,
+            color="black",
+            zorder=6
+        ))
 
-        ax.text(
-            left - 0.1,
-            level,
-            labels.get(
-                level,
-                f"Distance {level}"
-            ),
-            ha="right",
-            va="center",
-            fontsize=8,
-            color="#475569"
-        )
+        if changes is not None:
+
+            value = changes.loc[node]
+
+            if pd.notna(value):
+
+                texts.append(ax.annotate(
+                    f"{value:+.1f}%",
+                    xy=(x, y),
+                    xytext=(0, -13),
+                    textcoords="offset points",
+                    ha="center",
+                    va="top",
+                    fontsize=LABEL_FONT_SIZE,
+                    color="black",
+                    zorder=6
+                ))
+
+        artists[node] = texts
+
+    return artists
 
 
-def configure_network_axes(
-    ax,
-    positions,
-    title,
-):
+def configure_axes(ax, positions, title):
 
-    xs = [
-        p[0]
-        for p in positions.values()
-    ]
-
-    ys = [
-        p[1]
-        for p in positions.values()
-    ]
+    xs = [p[0] for p in positions.values()]
 
     ax.set_xlim(
-        min(xs) - 3,
-        max(xs) + 2
+        min(xs) - 3.5,
+        max(xs) + 1.2
     )
 
     ax.set_ylim(
-        min(ys) - 0.7,
-        max(ys) + 0.7
+        -0.6,
+        MAX_PLOT_DISTANCE + 0.7
     )
 
     ax.set_axis_off()
-
-    ax.set_title(
-        title,
-        fontsize=12,
-        pad=15
-    )
+    ax.set_title(title, fontsize=12)
 
 
-def save_figure(
-    fig,
-    stem,
-):
+def save_figure(fig, stem):
 
     stem.parent.mkdir(
         parents=True,
         exist_ok=True
     )
 
-    for extension in (
-        "png",
-        "pdf",
-        "svg"
-    ):
+    for extension in ("png", "pdf", "svg"):
 
         fig.savefig(
-            stem.with_suffix(
-                f".{extension}"
-            ),
+            stem.with_suffix(f".{extension}"),
             dpi=300,
             bbox_inches="tight",
             facecolor="white"
         )
 
-    plt.close(
-        fig
-    )
+    plt.close(fig)
 
 
 # ============================================================
-# 12. FIGURE 1: FIXED STRUCTURAL NETWORK
+# 11. FIGURE 1
 # ============================================================
 
-def figure_1(
-    nodes,
-    edges,
-    positions,
-    distance,
-    targeted,
-    focal_node,
-):
+def figure_1(nodes, edges, positions, focal_node):
 
-    fig, ax = plt.subplots(
-        figsize=(18, 11)
-    )
+    fig, ax = plt.subplots(figsize=(18, 10))
 
-    padding = {
-        node: (
-            np.sqrt(FOCAL_STAR_AREA) / 2 + 5
-            if node == focal_node
-            else node_padding(np.nan, 1.0)
-        )
-        for node in nodes
-    }
-
-    draw_layer_lines(
-        ax,
-        positions,
-        FOCAL_NAME
-    )
-
-    draw_edges(
-        ax,
-        edges,
-        positions,
-        padding
-    )
+    draw_layers(ax, positions)
 
     draw_nodes(
-        ax,
-        nodes,
-        positions,
-        targeted,
-        focal_node
+        ax, nodes, positions, focal_node
     )
 
-    configure_network_axes(
+    artists = draw_labels(ax, nodes, positions)
+
+    configure_axes(
         ax,
         positions,
-        (
-            "2019 UK intermediate and capital-demand "
-            f"network centred on {FOCAL_NAME}"
-        )
+        "C29 additional investment: direct capital "
+        "and upstream supply-chain relationships"
     )
 
     handles = [
@@ -2073,322 +1786,288 @@ def figure_1(
             marker="*",
             linestyle="None",
             markerfacecolor=BLUE,
-            markeredgecolor=FOCAL_STAR_EDGE,
+            markeredgecolor=DARK,
             markersize=15,
-            label=f"{FOCAL_NAME} (focal investor)"
+            label="C29: investing industry"
         ),
-        Patch(
-            facecolor=BLUE,
-            label="Other CCC-targeted investor"
-        ),
-        Patch(
-            facecolor=ORANGE,
-            label="Untargeted sector"
+        Line2D(
+            [0], [0],
+            marker="o",
+            linestyle="None",
+            markerfacecolor=ORANGE,
+            markeredgecolor=DARK,
+            markersize=9,
+            label="Supplier"
         ),
         Line2D(
             [0], [0],
             color=BLUE,
-            lw=2,
-            label="Capital purchases"
+            lw=2.5,
+            label="Direct capital demand"
         ),
         Line2D(
             [0], [0],
             color=GREY,
             lw=2,
             linestyle="--",
-            label="Intermediate purchases"
+            label="Intermediate-input demand"
         ),
     ]
 
     fig.legend(
         handles=handles,
         loc="lower center",
-        ncol=5,
+        ncol=4,
         frameon=False
     )
 
-    fig.subplots_adjust(
-        bottom=0.12
+    fig.subplots_adjust(bottom=0.12)
+
+    draw_edges(
+        ax,
+        edges,
+        positions,
+        label_clearance_boxes(
+            ax,
+            artists,
+            positions
+        )
     )
 
     save_figure(
         fig,
-        OUT_DIR / (
-            f"figure_1_structural_network_{FOCAL_INVESTOR}"
-        )
+        OUT_DIR / "figure_1_C29_supply_chain"
     )
 
 
 # ============================================================
-# 13. FIGURE 2: PRODUCTION / EMPLOYMENT RESPONSES
+# 12. FIGURE 2
 # ============================================================
 
 def figure_2(
     nodes,
     edges,
     positions,
-    distance,
-    targeted,
     focal_node,
-    responses,
+    responses
 ):
 
-    sample = next(
-        iter(responses.values())
-    )
+    variables = ["production"]
 
-    variables = [
-        name
-        for name in ("production", "employment")
-        if name in sample
-    ]
+    if PLOT_EMPLOYMENT:
+        variables.append("employment")
 
-    fig, axes = plt.subplots(
-        len(variables),
-        3,
-        figsize=(
-            22,
-            6.5 * len(variables)
-        ),
-        squeeze=False
-    )
+    periods = list(responses)
 
-    for row, variable in enumerate(
-        variables
-    ):
+    # One size scale for every period, so marker areas
+    # remain comparable across the separate figures.
+    scale = {}
 
-        maximum = max(
-            responses[period][variable]
+    for variable in variables:
+
+        observed_max = max(
+            responses[p][variable]
             .reindex(nodes)
             .abs()
             .max()
-            for period in responses
+            for p in periods
         )
 
-        for col, period in enumerate(
-            responses
-        ):
+        scale[variable] = (
+            RESPONSE_SCALE
+            if RESPONSE_SCALE is not None
+            else observed_max
+        )
 
-            ax = axes[row, col]
+    for period in periods:
 
-            padding = {
-                node: (
-                    np.sqrt(FOCAL_STAR_AREA) / 2 + 5
-                    if node == focal_node
-                    else node_padding(
-                        float(
-                            responses[period][variable].loc[node]
-                        ),
-                        maximum
-                    )
-                )
-                for node in nodes
-            }
+        fig, axes = plt.subplots(
+            len(variables),
+            1,
+            figsize=(18, 10 * len(variables)),
+            squeeze=False
+        )
 
-            draw_layer_lines(
-                ax,
-                positions,
-                FOCAL_NAME
-            )
+        panels = []
 
-            draw_edges(
-                ax,
-                edges,
-                positions,
-                padding
-            )
+        for row, variable in enumerate(variables):
+
+            ax = axes[row, 0]
+
+            changes = responses[period][variable]
+
+            draw_layers(ax, positions)
 
             draw_nodes(
                 ax,
                 nodes,
                 positions,
-                targeted,
                 focal_node,
-                changes=responses[period][variable],
-                maximum=maximum
+                changes,
+                scale[variable]
             )
 
-            configure_network_axes(
+            artists = draw_labels(
+                ax,
+                nodes,
+                positions,
+                changes
+            )
+
+            configure_axes(
                 ax,
                 positions,
                 f"{variable.title()} | {period}"
             )
 
-    title = (
-        f"CB7 production responses relative to Baseline "
-        f"({FOCAL_NAME}-centred network)"
-    )
+            panels.append((ax, artists))
 
-    if "employment" in variables:
-        title = (
-            "CB7 production and employment responses "
-            f"relative to Baseline ({FOCAL_NAME}-centred)"
+        fig.suptitle(
+            "C29-only CAPEX scenario: production responses "
+            f"relative to Baseline, {period}",
+            fontsize=16,
+            y=0.99
         )
 
-    fig.suptitle(
-        title,
-        fontsize=17,
-        y=0.99
-    )
-
-    fig.text(
-        0.5,
-        0.02,
-        (
-            f"Fixed 2019 network centred on {FOCAL_NAME}. "
-            "The dark outline is the baseline reference size. "
-            "The coloured area shrinks when production falls "
-            "and grows when it rises. "
-            "Blue indicates CCC-targeted investment."
-        ),
-        ha="center",
-        fontsize=10
-    )
-
-    fig.tight_layout(
-        rect=(0, 0.05, 1, 0.96)
-    )
-
-    stem = (
-        f"figure_2_production_{FOCAL_INVESTOR}"
-    )
-
-    if "employment" in variables:
-        stem = (
-            f"figure_2_production_employment_"
-            f"{FOCAL_INVESTOR}"
+        fig.text(
+            0.5,
+            0.025,
+            "Fixed 2019 C29 supply chain. "
+            "Coloured marker area shows signed percentage "
+            "deviation from Baseline; dark contour denotes "
+            "the zero-deviation reference.",
+            ha="center",
+            fontsize=9
         )
 
-    save_figure(
-        fig,
-        OUT_DIR / stem
-    )
+        fig.tight_layout(
+            rect=(0, 0.06, 1, 0.96)
+        )
+
+        for ax, artists in panels:
+
+            draw_edges(
+                ax,
+                edges,
+                positions,
+                label_clearance_boxes(
+                    ax,
+                    artists,
+                    positions
+                )
+            )
+
+        save_figure(
+            fig,
+            OUT_DIR / f"figure_2_C29_production_responses_{period}"
+        )
 
 
 # ============================================================
-# 14. FIGURE 3: INVESTMENT EXPOSURE
+# 13. FIGURE 3 (OPTIONAL)
 # ============================================================
 
-def figure_3(
-    responses,
-    exposures,
-    targeted,
-):
+def figure_3(responses, exposures, nodes):
 
-    fig, axes = plt.subplots(
-        3,
-        2,
-        figsize=(14, 16)
-    )
+    if not PLOT_EMPLOYMENT:
+        return
 
-    for row, period in enumerate(
-        responses
-    ):
+    periods = list(responses)
 
-        employment = (
-            responses[period]["employment"]
-        )
+    for period in periods:
+
+        employment = responses[period]["employment"]
 
         exposure = exposures[period]
+
+        fig, axes = plt.subplots(
+            1,
+            2,
+            figsize=(13, 5),
+            squeeze=False
+        )
 
         for col, kind in enumerate(
             ("direct", "indirect")
         ):
 
-            ax = axes[row, col]
+            ax = axes[0, col]
 
-            x = exposure[
+            x = exposure.loc[
+                nodes,
                 f"{kind}_pct_output"
             ]
 
-            y = employment.reindex(
-                x.index
-            )
+            y = employment.reindex(nodes)
 
             valid = (
                 np.isfinite(x)
                 & np.isfinite(y)
             )
 
-            colours = [
-                BLUE
-                if node in targeted
-                else ORANGE
-                for node in x.index[valid]
-            ]
-
             ax.scatter(
                 x[valid],
                 y[valid],
-                c=colours,
-                s=45,
-                alpha=0.8,
-                edgecolors="white",
-                linewidths=0.5
+                color=ORANGE,
+                s=55,
+                alpha=0.8
             )
 
             ax.axhline(
                 0,
-                color="grey",
-                linestyle=":",
-                linewidth=1
+                color=GREY,
+                linestyle=":"
+            )
+
+            if valid.sum() >= 3:
+                if (
+                    x[valid].std() > 0
+                    and y[valid].std() > 0
+                ):
+                    correlation = x[valid].corr(y[valid])
+
+                    ax.text(
+                        0.04,
+                        0.95,
+                        f"Pearson r = {correlation:.2f}",
+                        transform=ax.transAxes,
+                        va="top"
+                    )
+
+            ax.set_title(
+                f"{period}: {kind.title()} exposure"
             )
 
             ax.set_xlabel(
-                f"{kind.title()} investment exposure "
+                "C29 investment exposure "
                 "(% of 2019 gross output)"
             )
 
             ax.set_ylabel(
-                "Employment change vs Baseline (%)"
+                "Employment deviation (%)"
             )
 
-            ax.set_title(
-                f"{period} | {kind.title()} exposure"
-            )
+            ax.grid(alpha=0.15)
 
-            ax.grid(
-                alpha=0.15
-            )
-
-            if valid.sum() >= 3:
-
-                correlation = (
-                    x[valid].corr(
-                        y[valid]
-                    )
-                )
-
-                ax.text(
-                    0.04,
-                    0.96,
-                    f"Pearson r = {correlation:.2f}",
-                    transform=ax.transAxes,
-                    va="top",
-                    fontsize=9
-                )
-
-    fig.suptitle(
-        "Investment-demand exposure and "
-        "simulated employment responses",
-        fontsize=16
-    )
-
-    fig.tight_layout(
-        rect=(0, 0, 1, 0.97)
-    )
-
-    save_figure(
-        fig,
-        OUT_DIR / (
-            f"figure_3_exposure_employment_"
-            f"{FOCAL_INVESTOR}"
+        fig.suptitle(
+            "C29 investment-demand exposure and employment, "
+            f"{period}",
+            fontsize=16
         )
-    )
+
+        fig.tight_layout(
+            rect=(0, 0, 1, 0.94)
+        )
+
+        save_figure(
+            fig,
+            OUT_DIR
+            / f"figure_3_C29_exposure_employment_{period}"
+        )
 
 
 # ============================================================
-# 15. MAIN
+# 14. MAIN
 # ============================================================
 
 def main():
@@ -2397,6 +2076,12 @@ def main():
         parents=True,
         exist_ok=True
     )
+
+    if SCENARIO_NAME == "REPLACE_WITH_C29_ONLY_SCENARIO":
+        raise ValueError(
+            "Set SCENARIO_NAME to your actual "
+            "C29-only simulation directory."
+        )
 
     print("Loading project configuration...")
 
@@ -2416,8 +2101,7 @@ def main():
 
     if FOCAL_INVESTOR not in industries:
         raise ValueError(
-            f"Focal sector {FOCAL_INVESTOR} "
-            "not found in model industries."
+            "C29 not found in model industries"
         )
 
     groups = aggregation_groups(
@@ -2425,224 +2109,178 @@ def main():
         industries
     )
 
-    mapping = sector_mapping(
-        groups
-    )
+    mapping = sector_mapping(groups)
 
     nodes = list(dict.fromkeys(
         mapping.get(code, code)
         for code in industries
     ))
 
+    missing_exclusions = PLOT_EXCLUDED_NODES - set(nodes)
+
+    if missing_exclusions:
+        print(
+            "Warning: plot exclusions not in the node list: "
+            + ", ".join(sorted(missing_exclusions))
+        )
+
     focal_node = mapping.get(
         FOCAL_INVESTOR,
         FOCAL_INVESTOR
     )
 
-    print(
-        f"Focal investor: {FOCAL_INVESTOR} "
-        f"-> plotted node '{focal_node}'"
-    )
+    if focal_node != FOCAL_INVESTOR:
+        print(
+            "Warning: C29 is part of an aggregated "
+            f"plotted node: {focal_node}"
+        )
 
     # --------------------------------------------------------
-    # A. ONS 2019 IO data
+    # 2019 IO and capital data
     # --------------------------------------------------------
 
-    print(
-        "Reading ONS 2019 IO table..."
-    )
+    print("Reading ONS 2019 data...")
 
     Z, X = read_ons_2019(
         industries_module
     )
 
-    Z = Z.loc[
-        industries,
-        industries
-    ]
+    Z = Z.loc[industries, industries]
+    X = X.loc[industries]
 
-    X = X.loc[
-        industries
-    ]
-
-    # --------------------------------------------------------
-    # B. Capital matrices
-    # --------------------------------------------------------
-
-    print(
-        "Reading capital matrices..."
-    )
+    print("Reading capital matrices...")
 
     P, D = load_capital_matrices(
         industries
     )
 
     K = baseline_capital_purchases(
-        P,
-        D,
-        X
+        P, D, X
     )
 
-    green_shares = green_capital_shares(
-        P
-    )
+    green_shares = green_capital_shares(P)
 
-    schedule = read_capex_schedule(
+    # --------------------------------------------------------
+    # C29-only additional investment
+    # --------------------------------------------------------
+
+    print("Reading C29 CAPEX schedule...")
+
+    schedule = read_c29_capex_schedule(
         pipeline
     )
 
-    unknown_targets = (
-        set(schedule["industry_code"])
-        - set(industries)
+    green_K_total = full_c29_green_demand(
+        schedule,
+        green_shares
     )
 
-    if unknown_targets:
+    if green_K_total[FOCAL_INVESTOR].sum() <= 0:
         raise ValueError(
-            f"Unknown CCC investing sectors: "
-            f"{sorted(unknown_targets)}"
-        )
-
-    targeted_industries = set(
-        schedule.loc[
-            schedule["extra_capex_pounds"] > 0,
-            "industry_code"
-        ]
-    )
-
-    targeted = {
-        mapping.get(code, code)
-        for code in targeted_industries
-    }
-
-    if FOCAL_INVESTOR not in targeted_industries:
-        print(
-            "Warning: focal sector has no positive "
-            "additional investment in the schedule."
+            "No positive additional C29 investment"
         )
 
     # --------------------------------------------------------
-    # C. Structural measures
-    # --------------------------------------------------------
-
-    measures = structural_measures(
-        Z,
-        K,
-        X
-    )
-
-    measures.to_csv(
-        OUT_DIR / "structural_measures_2019.csv"
-    )
-
-    node_measures = aggregate_structural_measures(
-        measures,
-        groups
-    )
-
-    # --------------------------------------------------------
-    # D. Fixed structural network
+    # Aggregate structural relationships
     # --------------------------------------------------------
 
     node_Z = aggregate_matrix(
-        Z,
-        groups
+        Z, groups
     ).loc[nodes, nodes]
 
     node_K = aggregate_matrix(
-        K,
-        groups
+        K, groups
+    ).loc[nodes, nodes]
+
+    node_green_K = aggregate_matrix(
+        green_K_total, groups
     ).loc[nodes, nodes]
 
     W = node_Z + node_K
 
-    edges = all_demand_edges(
+    # --------------------------------------------------------
+    # Fixed C29-specific network
+    # --------------------------------------------------------
+
+    print("Building C29 demand network...")
+
+    distance, edges = build_c29_network(
         node_Z,
-        node_K
+        node_green_K,
+        focal_node
     )
 
-    # --------------------------------------------------------
-    # E. Qualify capital flows at 103-sector resolution
-    # --------------------------------------------------------
-
-    investment = positive_additional_investment(
-        schedule,
-        industries
-    )
-
-    capital_flows = qualifying_capital_flows(
-        green_shares,
-        investment
-    )
-
-    # Keep ONLY the focal investor's extra investment
-    # when calculating the distance layers.
-    focal_capital_flows = capital_flows.copy()
-
-    other_investors = [
-        code
-        for code in focal_capital_flows.columns
-        if code != FOCAL_INVESTOR
+    reachable = [
+        node for node in nodes
+        if (
+            np.isfinite(distance.loc[node])
+            and distance.loc[node] <= MAX_PLOT_DISTANCE
+        )
     ]
 
-    focal_capital_flows.loc[
-        :,
-        other_investors
-    ] = 0.0
+    reachable_set = set(reachable)
 
-    node_capital_flows = aggregate_matrix(
-        focal_capital_flows,
-        groups
-    ).loc[nodes, nodes]
+    edges = [
+        edge for edge in edges
+        if (
+            edge["source"] in reachable_set
+            and edge["target"] in reachable_set
+        )
+    ]
 
-    print(
-        "Qualifying focal capital suppliers: "
-        f"{int((focal_capital_flows[FOCAL_INVESTOR] > 0).sum())}"
-    )
+    plotted = [
+        node for node in reachable
+        if node not in PLOT_EXCLUDED_NODES
+    ]
 
-    # --------------------------------------------------------
-    # F. Vehicles-centred distance and fixed positions
-    # --------------------------------------------------------
+    plotted_set = set(plotted)
 
-    distance = investment_distance(
-        nodes=nodes,
-        focal_investor=focal_node,
-        capital_flows=node_capital_flows,
-        intermediate=node_Z
-    )
+    plot_edges = [
+        edge for edge in edges
+        if (
+            edge["source"] in plotted_set
+            and edge["target"] in plotted_set
+        )
+    ]
 
     positions = fixed_positions(
-        nodes,
+        plotted,
         distance,
         W
     )
 
-    print("\nInvestment-distance distribution:")
+    print("\nC29 supply-chain layers:")
 
-    for level in range(MAX_DISTANCE + 1):
+    for level in range(MAX_PLOT_DISTANCE + 1):
 
         count = int(
-            (distance == level).sum()
+            (distance.loc[plotted] == level).sum()
         )
 
         print(
-            f"  Distance {level}: {count} nodes"
+            f"  Distance {level}: {count} sectors"
         )
 
-    print(
-        "  Other / unconnected: "
-        f"{int(np.isinf(distance).sum())} nodes"
-    )
+    omitted = [
+        node for node in reachable
+        if node in PLOT_EXCLUDED_NODES
+    ]
+
+    print(f"  Total plotted sectors: {len(plotted)}")
+    print(f"  Total plotted links: {len(plot_edges)}")
+
+    if omitted:
+        print(
+            "  Omitted from figures only: "
+            + ", ".join(omitted)
+        )
 
     # --------------------------------------------------------
-    # G. Export network data
+    # Export fixed network
     # --------------------------------------------------------
 
-    pd.DataFrame(
-        edges
-    ).to_csv(
-        OUT_DIR / (
-            f"network_edges_2019_{FOCAL_INVESTOR}.csv"
-        ),
+    pd.DataFrame(edges).to_csv(
+        OUT_DIR / "C29_network_edges.csv",
         index=False
     )
 
@@ -2651,43 +2289,26 @@ def main():
             "node": node,
             "x": positions[node][0],
             "y": positions[node][1],
-            "investment_distance": distance.loc[node],
-            "is_focal_investor": node == focal_node,
-            "ccc_targeted": node in targeted,
-            "upstreamness_standard":
-                node_measures.loc[
-                    node,
-                    "upstreamness_standard"
-                ],
-            "upstreamness_augmented":
-                node_measures.loc[
-                    node,
-                    "upstreamness_augmented"
-                ],
+            "distance": distance.loc[node],
+            "is_focal": node == focal_node,
         }
-        for node in nodes
+        for node in plotted
     ]).to_csv(
-        OUT_DIR / (
-            f"network_positions_2019_{FOCAL_INVESTOR}.csv"
-        ),
+        OUT_DIR / "C29_network_positions.csv",
         index=False
     )
 
     # --------------------------------------------------------
-    # H. Read simulations
+    # Read C29-only simulation results
     # --------------------------------------------------------
 
-    print(
-        "Reading scenario simulations..."
-    )
+    print("Reading C29-only simulations...")
 
     scenario = load_simulations(
         SCENARIO_DIR
     )
 
-    print(
-        "Reading baseline simulations..."
-    )
+    print("Reading Baseline simulations...")
 
     baseline = load_simulations(
         BASELINE_DIR
@@ -2697,16 +2318,14 @@ def main():
     exposures = {}
 
     # --------------------------------------------------------
-    # I. Calculate period-specific responses
+    # Carbon-budget periods
     # --------------------------------------------------------
 
     for start, end in WINDOWS:
 
         period = f"{start}-{end}"
 
-        print(
-            f"Calculating {period}..."
-        )
+        print(f"Calculating {period}...")
 
         production = matched_changes(
             scenario,
@@ -2723,18 +2342,19 @@ def main():
 
         if PLOT_EMPLOYMENT:
 
-            responses[period]["employment"] = (
-                matched_changes(
-                    scenario,
-                    baseline,
-                    EMPLOYMENT_VARIABLE,
-                    start,
-                    end,
-                    groups
-                ).median(axis=0).reindex(nodes)
-            )
+            employment = matched_changes(
+                scenario,
+                baseline,
+                EMPLOYMENT_VARIABLE,
+                start,
+                end,
+                groups
+            ).median(axis=0).reindex(nodes)
 
-        green_K = window_green_demand(
+            responses[period]["employment"] = employment
+
+        # C29-only investment exposure.
+        green_K = window_c29_green_demand(
             schedule,
             green_shares,
             start,
@@ -2755,111 +2375,61 @@ def main():
 
         table = exposures[period].copy()
 
-        table["production_change_pct"] = (
-            production
-        )
+        table["production_change_pct"] = production
 
         if PLOT_EMPLOYMENT:
-
             table["employment_change_pct"] = (
                 responses[period]["employment"]
             )
 
-        table["investment_distance"] = (
+        table["distance_from_C29"] = (
             distance.reindex(nodes)
         )
 
-        table["is_focal_investor"] = [
-            node == focal_node
-            for node in nodes
-        ]
-
-        table["targeted_investor"] = [
-            node in targeted
+        table["plotted"] = [
+            node in plotted_set
             for node in nodes
         ]
 
         table.to_csv(
-            OUT_DIR / (
-                f"sector_results_{period}_"
-                f"{FOCAL_INVESTOR}.csv"
-            )
+            OUT_DIR / f"C29_sector_results_{period}.csv"
         )
 
     # --------------------------------------------------------
-    # J. Generate figures
+    # Figures
     # --------------------------------------------------------
 
-    print(
-        "Generating Figure 1..."
-    )
-
-    visible = [
-        node for node in nodes
-        if np.isfinite(distance.loc[node])
-        and distance.loc[node] <= MAX_PLOT_DISTANCE
-    ]
-
-    visible_set = set(visible)
-
-    visible_edges = [
-        edge for edge in edges
-        if edge["source"] in visible_set
-        and edge["target"] in visible_set
-    ]
-
-    visible_positions = {
-        node: positions[node]
-        for node in visible
-    }
-
-    print(
-        "Plotted nodes through the second "
-        f"upstream tier: {len(visible)}"
-    )
+    print("Generating Figure 1...")
 
     figure_1(
-        visible,
-        visible_edges,
-        visible_positions,
-        distance,
-        targeted,
+        plotted,
+        plot_edges,
+        positions,
         focal_node
     )
 
-    print(
-        "Generating Figure 2..."
-    )
+    print("Generating Figure 2...")
 
     figure_2(
-        visible,
-        visible_edges,
-        visible_positions,
-        distance,
-        targeted,
+        plotted,
+        plot_edges,
+        positions,
         focal_node,
         responses
     )
 
     if PLOT_EMPLOYMENT:
 
-        print(
-            "Generating Figure 3..."
-        )
+        print("Generating Figure 3...")
 
         figure_3(
             responses,
             exposures,
-            targeted
+            plotted
         )
 
-    print(
-        "\nAll figures generated."
-    )
-
-    print(
-        f"Output directory: {OUT_DIR}"
-    )
+    print("\nC29 network analysis complete.")
+    print(f"Outputs: {OUT_DIR}")
 
 
 if __name__ == "__main__":
