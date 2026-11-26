@@ -26,8 +26,10 @@ LAYERS
 
 The figure contains only reachable nodes through layer 3.
 Service groups in PLOT_EXCLUDED_NODES are omitted from
-the figures. They remain in the network, exposure,
-and response calculations.
+the figures. Upstream sectors are drawn only when they
+supply a plotted capital-goods supplier, directly or
+through other plotted sectors. Omitted sectors remain
+in the network, exposure, and response calculations.
 
 ARROWS
 ------
@@ -74,7 +76,6 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 
-from matplotlib.lines import Line2D
 from matplotlib.patches import FancyArrowPatch
 
 
@@ -168,6 +169,9 @@ MAX_EDGES_PER_LAYER = None
 # Aggregated nodes left out of the figures only.
 # Reachability, exposure, and production responses
 # are still calculated with these nodes included.
+# Upstream sectors are plotted only when a chain of
+# plotted sectors links them to a plotted capital
+# supplier.
 PLOT_EXCLUDED_NODES = {
     "Real estate",
     "Information",
@@ -180,7 +184,7 @@ PLOT_EXCLUDED_NODES = {
 
 # Optional label control.
 LABEL_ALL_NODES = True
-LABEL_FONT_SIZE = 8
+LABEL_FONT_SIZE = 13
 
 MAX_WORKERS = 8
 
@@ -204,7 +208,7 @@ RESPONSE_SCALE = None
 
 plt.rcParams.update({
     "font.family": "DejaVu Sans",
-    "font.size": 9,
+    "font.size": 13,
     "axes.spines.top": False,
     "axes.spines.right": False,
     "savefig.facecolor": "white",
@@ -1411,7 +1415,7 @@ def draw_layers(ax, positions):
             labels[level],
             ha="right",
             va="center",
-            fontsize=9,
+            fontsize=LABEL_FONT_SIZE,
             color="#475569"
         )
 
@@ -1720,12 +1724,12 @@ def draw_labels(ax, nodes, positions, changes=None):
     return artists
 
 
-def configure_axes(ax, positions, title):
+def configure_axes(ax, positions):
 
     xs = [p[0] for p in positions.values()]
 
     ax.set_xlim(
-        min(xs) - 3.5,
+        min(xs) - 5.0,
         max(xs) + 1.2
     )
 
@@ -1735,7 +1739,6 @@ def configure_axes(ax, positions, title):
     )
 
     ax.set_axis_off()
-    ax.set_title(title, fontsize=12)
 
 
 def save_figure(fig, stem):
@@ -1773,55 +1776,7 @@ def figure_1(nodes, edges, positions, focal_node):
 
     artists = draw_labels(ax, nodes, positions)
 
-    configure_axes(
-        ax,
-        positions,
-        "C29 additional investment: direct capital "
-        "and upstream supply-chain relationships"
-    )
-
-    handles = [
-        Line2D(
-            [0], [0],
-            marker="*",
-            linestyle="None",
-            markerfacecolor=BLUE,
-            markeredgecolor=DARK,
-            markersize=15,
-            label="C29: investing industry"
-        ),
-        Line2D(
-            [0], [0],
-            marker="o",
-            linestyle="None",
-            markerfacecolor=ORANGE,
-            markeredgecolor=DARK,
-            markersize=9,
-            label="Supplier"
-        ),
-        Line2D(
-            [0], [0],
-            color=BLUE,
-            lw=2.5,
-            label="Direct capital demand"
-        ),
-        Line2D(
-            [0], [0],
-            color=GREY,
-            lw=2,
-            linestyle="--",
-            label="Intermediate-input demand"
-        ),
-    ]
-
-    fig.legend(
-        handles=handles,
-        loc="lower center",
-        ncol=4,
-        frameon=False
-    )
-
-    fig.subplots_adjust(bottom=0.12)
+    configure_axes(ax, positions)
 
     draw_edges(
         ax,
@@ -1914,35 +1869,11 @@ def figure_2(
                 changes
             )
 
-            configure_axes(
-                ax,
-                positions,
-                f"{variable.title()} | {period}"
-            )
+            configure_axes(ax, positions)
 
             panels.append((ax, artists))
 
-        fig.suptitle(
-            "C29-only CAPEX scenario: production responses "
-            f"relative to Baseline, {period}",
-            fontsize=16,
-            y=0.99
-        )
-
-        fig.text(
-            0.5,
-            0.025,
-            "Fixed 2019 C29 supply chain. "
-            "Coloured marker area shows signed percentage "
-            "deviation from Baseline; dark contour denotes "
-            "the zero-deviation reference.",
-            ha="center",
-            fontsize=9
-        )
-
-        fig.tight_layout(
-            rect=(0, 0.06, 1, 0.96)
-        )
+        fig.tight_layout()
 
         for ax, artists in panels:
 
@@ -2034,10 +1965,6 @@ def figure_3(responses, exposures, nodes):
                         va="top"
                     )
 
-            ax.set_title(
-                f"{period}: {kind.title()} exposure"
-            )
-
             ax.set_xlabel(
                 "C29 investment exposure "
                 "(% of 2019 gross output)"
@@ -2049,15 +1976,7 @@ def figure_3(responses, exposures, nodes):
 
             ax.grid(alpha=0.15)
 
-        fig.suptitle(
-            "C29 investment-demand exposure and employment, "
-            f"{period}",
-            fontsize=16
-        )
-
-        fig.tight_layout(
-            rect=(0, 0, 1, 0.94)
-        )
+        fig.tight_layout()
 
         save_figure(
             fig,
@@ -2228,19 +2147,48 @@ def main():
         )
     ]
 
+    outgoing = {}
+
+    for edge in edges:
+
+        outgoing.setdefault(
+            edge["source"], []
+        ).append(edge)
+
+    # Walk only through sectors that are drawn, so a
+    # supplier reached solely through an omitted
+    # capital-goods supplier is left off the figure.
+    plotted_set = set()
+    plot_edges = []
+    queue = deque([focal_node])
+
+    while queue:
+
+        current = queue.popleft()
+
+        if (
+            current in plotted_set
+            or current in PLOT_EXCLUDED_NODES
+        ):
+            continue
+
+        plotted_set.add(current)
+
+        for edge in outgoing.get(current, []):
+
+            supplier = edge["target"]
+
+            if supplier in PLOT_EXCLUDED_NODES:
+                continue
+
+            plot_edges.append(edge)
+
+            if supplier not in plotted_set:
+                queue.append(supplier)
+
     plotted = [
         node for node in reachable
-        if node not in PLOT_EXCLUDED_NODES
-    ]
-
-    plotted_set = set(plotted)
-
-    plot_edges = [
-        edge for edge in edges
-        if (
-            edge["source"] in plotted_set
-            and edge["target"] in plotted_set
-        )
+        if node in plotted_set
     ]
 
     positions = fixed_positions(
@@ -2261,18 +2209,32 @@ def main():
             f"  Distance {level}: {count} sectors"
         )
 
-    omitted = [
+    omitted_groups = [
         node for node in reachable
         if node in PLOT_EXCLUDED_NODES
+    ]
+
+    omitted_upstream = [
+        node for node in reachable
+        if (
+            node not in plotted_set
+            and node not in PLOT_EXCLUDED_NODES
+        )
     ]
 
     print(f"  Total plotted sectors: {len(plotted)}")
     print(f"  Total plotted links: {len(plot_edges)}")
 
-    if omitted:
+    if omitted_groups:
         print(
             "  Omitted from figures only: "
-            + ", ".join(omitted)
+            + ", ".join(omitted_groups)
+        )
+
+    if omitted_upstream:
+        print(
+            "  Omitted upstream of hidden suppliers: "
+            + ", ".join(omitted_upstream)
         )
 
     # --------------------------------------------------------
