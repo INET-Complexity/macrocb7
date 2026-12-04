@@ -44,6 +44,8 @@ class TargetProductionSetter(ABC):
         growth_rate (float): Proportional increase on previous production sought by growth-seeking firms
         demand_tolerance (float): Minimum relative unmet demand, as a fraction of previous
             production, required before a growth-seeking firm may raise production
+        weight (float): Weight on last quarter's target in the weighted-average setter.
+            Last quarter's demand receives ``1 - weight``. Unused by other setters.
     """
 
     def __init__(
@@ -60,6 +62,8 @@ class TargetProductionSetter(ABC):
         capital_inputs_target_considers_capital_inputs: float,
         growth_rate: float = 0.0,
         demand_tolerance: float = 0.0,
+        weight: float = 0.7,
+        adjustment_speed: float = 0.5,
     ):
         """Initialize the target production setter with configuration parameters.
 
@@ -78,9 +82,17 @@ class TargetProductionSetter(ABC):
                 other setters. Defaults to 0.0.
             demand_tolerance (float, optional): Minimum unmet-demand ratio for growth-seeking
                 firms; unused by other setters. Defaults to 0.0.
+            weight (float, optional): Weight on last quarter's target for the weighted-average
+                setter; unused by other setters. Defaults to 0.7.
+            adjustment_speed (float, optional): Share of the gap between the headline
+                target and the output current capital can support that is closed in
+                one period. Clipped to [0, 1]. Defaults to 0.5. Used by the
+                capital-aware demand target setter.
         """
         self.growth_rate = growth_rate
         self.demand_tolerance = demand_tolerance
+        self.weight = clip(weight)
+        self.adjustment_speed = clip(adjustment_speed)
         self.existing_inventory_fraction = existing_inventory_fraction
         self.target_inventory_to_production_fraction = target_inventory_to_production_fraction
         self.financial_constrains_fraction = financial_constrains_fraction
@@ -410,3 +422,142 @@ class GrowthSeekingTargetProductionSetter(DefaultTargetProductionSetter):
             np.maximum(target, (1 + self.growth_rate) * previous_production),
             np.minimum(target, previous_production),
         )
+
+
+class WeightedAverageTargetProductionSetter(DefaultTargetProductionSetter):
+    """Target production set from last quarter's target and last quarter's demand.
+
+    The model advances one quarter per period. Each firm sets
+
+        target = weight * last_quarter_target + (1 - weight) * last_quarter_demand
+
+    ``weight`` is the weight on last quarter's target and defaults to 0.7, so
+    demand receives the remaining 0.3. Before a firm has a finite target (the
+    initial period stores NaN), the target is last quarter's demand. ``weight``
+    is set in the TargetProduction configuration.
+    """
+
+    def compute_target_production(
+        self,
+        current_estimated_demand: np.ndarray,
+        initial_inventory: np.ndarray,
+        previous_inventory: np.ndarray,
+        previous_production: np.ndarray,
+        current_target_production: np.ndarray,
+        current_limiting_intermediate_inputs: np.ndarray,
+        current_limiting_capital_inputs: np.ndarray,
+        current_firm_equity: np.ndarray,
+        current_firm_debt: np.ndarray,
+        previous_loans_applied_for: np.ndarray,
+        current_firm_deposits: np.ndarray,
+        interest_on_overdraft_rates: np.ndarray,
+        interest_paid_on_loans: np.ndarray,
+        previous_demand: Optional[np.ndarray] = None,
+    ) -> np.ndarray:
+        """Set each firm's target to the weighted average of last quarter's target and demand.
+
+        Args:
+            current_estimated_demand (np.ndarray): Expected demand, used when realised
+                demand for last quarter is not supplied
+            previous_demand (np.ndarray, optional): Last quarter's realised demand
+            current_target_production (np.ndarray): Last quarter's production target
+            [remaining arguments]: Accepted for the shared setter interface
+
+        Returns:
+            np.ndarray: Target production quantities for each firm
+        """
+        demand = current_estimated_demand if previous_demand is None else previous_demand
+        blended = self.weight * current_target_production + (1.0 - self.weight) * demand
+        target = np.where(np.isfinite(current_target_production), blended, demand)
+        return np.maximum(1e-12, target)
+
+
+class CapitalAwareDemandTargetProductionSetter(WeightedAverageTargetProductionSetter):
+    """Headline demand target, then a partial move toward capital-supportable output.
+
+    The headline target is the weighted average of last quarter's target and last
+    quarter's demand. When the current capital stock cannot support that level,
+    the target moves ``adjustment_speed`` of the way toward the output the stock
+    can support. It is not reduced when labour or intermediate stocks fall short.
+
+    Labour demand, intermediate purchases, and capital purchases should be sized
+    from this target. ``adjustment_speed`` defaults to 0.5 and ``weight`` to 0.7.
+    """
+
+    def compute_target_production(
+        self,
+        current_estimated_demand: np.ndarray,
+        initial_inventory: np.ndarray,
+        previous_inventory: np.ndarray,
+        previous_production: np.ndarray,
+        current_target_production: np.ndarray,
+        current_limiting_intermediate_inputs: np.ndarray,
+        current_limiting_capital_inputs: np.ndarray,
+        current_firm_equity: np.ndarray,
+        current_firm_debt: np.ndarray,
+        previous_loans_applied_for: np.ndarray,
+        current_firm_deposits: np.ndarray,
+        interest_on_overdraft_rates: np.ndarray,
+        interest_paid_on_loans: np.ndarray,
+        previous_demand: Optional[np.ndarray] = None,
+    ) -> np.ndarray:
+        """Blend last quarter's target and demand, then ease toward capital capacity.
+
+        Args:
+            current_limiting_capital_inputs (np.ndarray): Output the current capital
+                stock can support
+            previous_demand (np.ndarray, optional): Last quarter's realised demand
+            current_target_production (np.ndarray): Last quarter's production target
+            [remaining arguments]: Accepted for the shared setter interface
+
+        Returns:
+            np.ndarray: Target production quantities for each firm
+        """
+        headline = super().compute_target_production(
+            current_estimated_demand=current_estimated_demand,
+            initial_inventory=initial_inventory,
+            previous_inventory=previous_inventory,
+            previous_production=previous_production,
+            current_target_production=current_target_production,
+            current_limiting_intermediate_inputs=current_limiting_intermediate_inputs,
+            current_limiting_capital_inputs=current_limiting_capital_inputs,
+            current_firm_equity=current_firm_equity,
+            current_firm_debt=current_firm_debt,
+            previous_loans_applied_for=previous_loans_applied_for,
+            current_firm_deposits=current_firm_deposits,
+            interest_on_overdraft_rates=interest_on_overdraft_rates,
+            interest_paid_on_loans=interest_paid_on_loans,
+            previous_demand=previous_demand,
+        )
+        supportable = np.asarray(current_limiting_capital_inputs, dtype=float)
+        capital_cannot_support = np.isfinite(supportable) & (supportable < headline)
+        adjusted = headline + self.adjustment_speed * (supportable - headline)
+        return np.maximum(1e-12, np.where(capital_cannot_support, adjusted, headline))
+
+    def compute_constrained_intermediate_inputs_target_production(
+        self,
+        previous_production: np.ndarray,
+        current_target_production: np.ndarray,
+        current_limiting_labour_inputs: np.ndarray,
+        current_limiting_intermediate_inputs: np.ndarray,
+        current_limiting_capital_inputs: np.ndarray,
+        current_firm_equity: np.ndarray,
+        current_firm_debt: np.ndarray,
+        previous_loans_applied_for: np.ndarray,
+    ) -> np.ndarray:
+        """Keep the updated target. Labour and intermediate shortfalls do not reduce it."""
+        return current_target_production
+
+    def compute_constrained_capital_inputs_target_production(
+        self,
+        previous_production: np.ndarray,
+        current_target_production: np.ndarray,
+        current_limiting_labour_inputs: np.ndarray,
+        current_limiting_intermediate_inputs: np.ndarray,
+        current_limiting_capital_inputs: np.ndarray,
+        current_firm_equity: np.ndarray,
+        current_firm_debt: np.ndarray,
+        previous_loans_applied_for: np.ndarray,
+    ) -> np.ndarray:
+        """Keep the updated target. Labour and intermediate shortfalls do not reduce it."""
+        return current_target_production

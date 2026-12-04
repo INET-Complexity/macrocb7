@@ -3,6 +3,21 @@ from abc import ABC, abstractmethod
 import numpy as np
 
 
+def constrain_target(target: np.ndarray, limiting: np.ndarray, weight: float) -> np.ndarray:
+    """Pull a target toward a limiting input.
+
+    A zero weight leaves the target unchanged, so an infinite or missing limit
+    is never multiplied by zero. A non-finite limit does not constrain the target.
+    """
+    if weight == 0.0:
+        return target
+    limiting = np.asarray(limiting, dtype=float)
+    gap = np.zeros(target.shape, dtype=float)
+    finite = np.isfinite(limiting) & np.isfinite(target)
+    gap[finite] = limiting[finite] - target[finite]
+    return np.minimum(target, target + weight * gap)
+
+
 class DesiredLabourSetter(ABC):
     """Abstract base class for determining firms' desired labor inputs.
 
@@ -95,14 +110,9 @@ class DefaultDesiredLabourSetter(DesiredLabourSetter):
         Returns:
             np.ndarray: Adjusted labor demand accounting for input complementarities
         """
-        current_target_production = np.minimum(
+        target = constrain_target(
             current_target_production,
-            current_target_production
-            + self.consider_intermediate_inputs * (current_limiting_intermediate_inputs - current_target_production),
+            current_limiting_intermediate_inputs,
+            self.consider_intermediate_inputs,
         )
-        current_target_production = np.minimum(
-            current_target_production,
-            current_target_production
-            + self.consider_capital_inputs * (current_limiting_capital_inputs - current_target_production),
-        )
-        return current_target_production
+        return constrain_target(target, current_limiting_capital_inputs, self.consider_capital_inputs)
