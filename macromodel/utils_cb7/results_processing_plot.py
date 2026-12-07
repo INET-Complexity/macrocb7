@@ -10,10 +10,12 @@ Processes Global level data & sector level data seperately
 """
 
 import datetime as dt
+import multiprocessing
 import os
 import re
 import sys
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor, as_completed
+from concurrent.futures.process import BrokenProcessPool
 from dataclasses import dataclass
 from itertools import product
 from pathlib import Path
@@ -35,15 +37,32 @@ _WORKER_FRAMES: dict | None = None
 
 
 def _default_max_workers() -> int:
-    return max(1, min(8, os.cpu_count() or 1))
+    """Stay within the CPUs SLURM gave this task, and never start more than eight."""
+    limit = min(8, os.cpu_count() or 1)
+    slurm_cpus = os.environ.get("SLURM_CPUS_PER_TASK")
+    if slurm_cpus and slurm_cpus.isdigit():
+        limit = min(limit, int(slurm_cpus))
+    return max(1, limit)
 
 
-def _init_plot_worker(frames: dict) -> None:
-    """Configure Agg backend and share precomputed frames once per process."""
+def _fork_can_inherit_frames() -> bool:
+    """Linux workers can share the parent's tables. Other platforms get a copy each."""
+    if sys.platform != "linux":
+        return False
+    try:
+        multiprocessing.get_context("fork")
+    except ValueError:
+        return False
+    return True
+
+
+def _init_plot_worker(frames: dict | None = None) -> None:
+    """Configure the Agg backend and, when given, install the tables for this process."""
     global _WORKER_FRAMES
     matplotlib.use("Agg")
     _editorial_type()
-    _WORKER_FRAMES = frames
+    if frames is not None:
+        _WORKER_FRAMES = frames
 
 
 def _execute_plot_task(task: tuple) -> None:
@@ -150,24 +169,56 @@ def _execute_plot_task(task: tuple) -> None:
 
 
 def _run_plot_tasks(tasks: list[tuple], frames: dict, max_workers: int | None = None) -> None:
-    """Execute plot tasks in a process pool (serial when max_workers == 1)."""
+    """Execute plot tasks in a process pool (serial when max_workers == 1).
+
+    On Linux the workers are forked, so they share the loaded tables. Sending those
+    tables into the pool would copy them into every worker, which is what exhausts a
+    SLURM memory limit.
+    """
+    global _WORKER_FRAMES
     if not tasks:
         return
     workers = _default_max_workers() if max_workers is None else max(1, int(max_workers))
-    print(f"Generating {len(tasks)} plots with {workers} worker(s)")
+    inherit = workers > 1 and _fork_can_inherit_frames()
+    sharing = "sharing the loaded tables" if workers == 1 or inherit else "copying the loaded tables into each worker"
+    print(f"Generating {len(tasks)} plots with {workers} worker(s), {sharing}")
     if workers == 1:
         _init_plot_worker(frames)
-        for task in tasks:
-            _execute_plot_task(task)
+        try:
+            for task in tasks:
+                _execute_plot_task(task)
+        finally:
+            _WORKER_FRAMES = None
         return
-    with ProcessPoolExecutor(
-        max_workers=workers,
-        initializer=_init_plot_worker,
-        initargs=(frames,),
-    ) as executor:
-        futures = [executor.submit(_execute_plot_task, task) for task in tasks]
-        for future in as_completed(futures):
-            future.result()
+
+    if inherit:
+        # Set before the fork. The initializer must not replace this with a pickled copy.
+        _WORKER_FRAMES = frames
+        pool_kwargs = {
+            "max_workers": workers,
+            "mp_context": multiprocessing.get_context("fork"),
+            "initializer": _init_plot_worker,
+        }
+    else:
+        pool_kwargs = {
+            "max_workers": workers,
+            "initializer": _init_plot_worker,
+            "initargs": (frames,),
+        }
+    try:
+        with ProcessPoolExecutor(**pool_kwargs) as executor:
+            futures = [executor.submit(_execute_plot_task, task) for task in tasks]
+            for future in as_completed(futures):
+                future.result()
+    except BrokenProcessPool as exc:
+        raise RuntimeError(
+            "A plot worker died before finishing. On a SLURM job this is usually an "
+            "out of memory kill. Request more memory, or pass 1 as the worker count "
+            "so the charts are drawn in the main process."
+        ) from exc
+    finally:
+        if inherit:
+            _WORKER_FRAMES = None
 
 
 rate_difference = lambda shock, baseline: (shock / baseline.replace(0.0, np.nan) - 1) * 100

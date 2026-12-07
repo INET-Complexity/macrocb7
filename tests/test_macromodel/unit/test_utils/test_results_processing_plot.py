@@ -4,10 +4,13 @@ from __future__ import annotations
 
 import datetime as dt
 import io
+from concurrent.futures import Future
+from concurrent.futures.process import BrokenProcessPool
 
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
+import pytest
 
 from macromodel.utils_cb7 import results_processing_plot as plots
 
@@ -389,3 +392,138 @@ def test_industry_gap_bar_uses_level_units_not_percent(tmp_path, monkeypatch):
     assert captured["title"].startswith("Profits, difference from baseline")
     assert "relative to baseline" not in captured["title"]
     assert captured["ylim"][1] < 10
+
+
+class _RecordingExecutor:
+    """Stand-in pool that records how the tables were handed to the workers."""
+
+    def __init__(self, *, max_workers, initializer, initargs=(), mp_context=None):
+        self.initargs = initargs
+        self.mp_context = mp_context
+        self.initializer = initializer
+        self.seen = {}
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, exc_type, exc, tb):
+        return False
+
+    def submit(self, fn, task):
+        self.seen["frames"] = plots._WORKER_FRAMES
+        if self.initargs == ():
+            self.initializer()
+            self.seen["frames_after_init"] = plots._WORKER_FRAMES
+        future = Future()
+        future.set_result(None)
+        return future
+
+
+def test_linux_workers_share_the_loaded_tables(monkeypatch):
+    import multiprocessing
+
+    monkeypatch.setattr(plots, "_fork_can_inherit_frames", lambda: True, raising=False)
+    if not hasattr(plots, "multiprocessing"):
+        monkeypatch.setattr(plots, "multiprocessing", multiprocessing, raising=False)
+
+    class ForkContext:
+        def get_start_method(self):
+            return "fork"
+
+    monkeypatch.setattr(plots.multiprocessing, "get_context", lambda method: ForkContext())
+    created = {}
+
+    def build(**kwargs):
+        created["executor"] = _RecordingExecutor(**kwargs)
+        return created["executor"]
+
+    monkeypatch.setattr(plots, "ProcessPoolExecutor", build)
+    frame = pd.DataFrame([[5]])
+    plots._run_plot_tasks([("line",)], {"only": frame}, max_workers=2)
+
+    pool = created["executor"]
+    assert pool.initargs == ()
+    assert pool.mp_context.get_start_method() == "fork"
+    assert pool.seen["frames"]["only"] is frame
+    assert pool.seen["frames_after_init"] is pool.seen["frames"]
+
+
+def test_other_platforms_still_send_each_worker_its_own_tables(monkeypatch):
+    monkeypatch.setattr(plots, "_fork_can_inherit_frames", lambda: False, raising=False)
+    created = {}
+
+    def build(**kwargs):
+        created["executor"] = _RecordingExecutor(**kwargs)
+        return created["executor"]
+
+    monkeypatch.setattr(plots, "ProcessPoolExecutor", build)
+    frame = pd.DataFrame([[5]])
+    plots._run_plot_tasks([("line",)], {"only": frame}, max_workers=2)
+
+    pool = created["executor"]
+    assert pool.initargs[0]["only"] is frame
+    assert pool.mp_context is None
+
+
+def test_killed_plot_worker_names_the_memory_limit(monkeypatch):
+    monkeypatch.setattr(plots, "_fork_can_inherit_frames", lambda: False, raising=False)
+
+    class DyingExecutor:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, exc_type, exc, tb):
+            return False
+
+        def submit(self, fn, task):
+            future = Future()
+            future.set_exception(BrokenProcessPool("killed"))
+            return future
+
+    monkeypatch.setattr(plots, "ProcessPoolExecutor", DyingExecutor)
+    with pytest.raises(RuntimeError, match="out of memory"):
+        plots._run_plot_tasks([("line",)], {"only": pd.DataFrame([[1]])}, max_workers=2)
+
+
+def test_plot_workers_follow_the_slurm_cpu_request(monkeypatch):
+    monkeypatch.setenv("SLURM_CPUS_PER_TASK", "2")
+    monkeypatch.setattr(plots.os, "cpu_count", lambda: 32)
+    assert plots._default_max_workers() == 2
+
+
+def test_plot_workers_do_not_exceed_eight(monkeypatch):
+    monkeypatch.setenv("SLURM_CPUS_PER_TASK", "24")
+    monkeypatch.setattr(plots.os, "cpu_count", lambda: 64)
+    assert plots._default_max_workers() == 8
+
+
+def test_plot_workers_stay_capped_without_a_slurm_request(monkeypatch):
+    monkeypatch.delenv("SLURM_CPUS_PER_TASK", raising=False)
+    monkeypatch.setattr(plots.os, "cpu_count", lambda: 32)
+    assert plots._default_max_workers() == 8
+
+
+_INHERITED_FRAME_IDS = None
+
+
+def _record_inherited_frame(_task):
+    _INHERITED_FRAME_IDS.put((id(plots._WORKER_FRAMES["only"]), int(plots._WORKER_FRAMES["only"].iloc[0, 0])))
+
+
+def test_forked_worker_reads_the_parent_table(monkeypatch):
+    inherit = getattr(plots, "_fork_can_inherit_frames", lambda: False)
+    if not inherit():
+        pytest.skip("fork sharing is only used on Linux")
+
+    import multiprocessing
+
+    global _INHERITED_FRAME_IDS
+    queue = multiprocessing.get_context("fork").SimpleQueue()
+    _INHERITED_FRAME_IDS = queue
+    frame = pd.DataFrame([[11]])
+    monkeypatch.setattr(plots, "_execute_plot_task", _record_inherited_frame)
+    plots._run_plot_tasks([("probe",)], {"only": frame}, max_workers=2)
+    assert queue.get() == (id(frame), 11)
