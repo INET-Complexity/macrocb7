@@ -145,6 +145,7 @@ def set_housing_df(
     rental_income_taxes: float,
     social_housing_rent: float,
     total_imputed_rent: float,
+    total_paid_rent: float | None = None,
 ) -> pd.DataFrame:
     """Create and harmonize the housing market dataset.
 
@@ -176,6 +177,8 @@ def set_housing_df(
         rental_income_taxes (float): Tax rate on rental income
         social_housing_rent (float): Standardized social housing rent
         total_imputed_rent (float): Total imputed rent for owned properties
+        total_paid_rent (float, optional): Total rent paid by tenants, private and social.
+            Private rents are scaled to meet it after matching. Survey rents are kept if None.
 
     Returns:
         pd.DataFrame: Harmonized housing market data with consistent
@@ -294,8 +297,31 @@ def set_housing_df(
         housing_market_df=housing_df,
         rental_income_taxes=rental_income_taxes,
     )
+    if total_paid_rent is not None:
+        scale_private_rents(synthetic_population.household_data, housing_df, total_paid_rent)
 
     return housing_df
+
+
+def scale_private_rents(household_data: pd.DataFrame, housing_df: pd.DataFrame, total_paid_rent: float) -> None:
+    """Scale private rents so that, with social rent, rent paid sums to ``total_paid_rent``.
+
+    Tenants' rent, the rent of let houses and landlords' rental income are scaled by the
+    same factor, so rent paid still equals rent received plus tax. Social rent follows
+    the government rule and is left unchanged.
+    """
+    t = _tenure_series(household_data)
+    if t is None:
+        return
+    private = t.eq(3).fillna(False).to_numpy(dtype=bool)
+    private_rent = household_data.loc[private, "Rent Paid"].sum()
+    if private_rent <= 0:
+        return
+    factor = max(total_paid_rent - household_data.loc[~private, "Rent Paid"].sum(), 0.0) / private_rent
+    household_data.loc[private, "Rent Paid"] *= factor
+    household_data["Rental Income from Real Estate"] *= factor
+    let = ~pd.Series(housing_df["Is Owner-Occupied"], dtype="boolean").fillna(False).astype(bool)
+    housing_df.loc[let, "Rent"] *= factor
 
 
 def create_owners_df(synthetic_population: SyntheticPopulation) -> pd.DataFrame:

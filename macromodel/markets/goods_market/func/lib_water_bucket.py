@@ -125,9 +125,10 @@ def get_trade_proportions(
             np.exp(-temperature * average_prices_by_country[c1]) * default_origin_trade_proportions[c1]
         )
 
-    # Normalize origin proportions for each destination
+    # Normalize origin proportions for each destination. A destination with no
+    # recorded supply keeps a zero share; dividing by that total would be NaN.
     for c2 in range(n_countries):
-        origin_trade_proportions[:, c2] /= np.sum(origin_trade_proportions[:, c2], axis=0)
+        _normalise_partner_shares(origin_trade_proportions[:, c2])
 
     # Handle destination trade proportions
     destin_trade_proportions = default_destin_trade_proportions.copy()
@@ -136,11 +137,31 @@ def get_trade_proportions(
         1 - max(0.0, min(1.0, real_country_prioritisation))
     ) * default_destin_trade_proportions[:, row_index]
 
-    # Normalize destination proportions for each origin
+    # Normalize destination proportions for each origin.
     for c1 in range(n_countries):
-        destin_trade_proportions[c1] /= np.sum(destin_trade_proportions[c1], axis=0)
+        _normalise_partner_shares(destin_trade_proportions[c1])
 
     return origin_trade_proportions, destin_trade_proportions
+
+
+@njit(cache=True)
+def _normalise_partner_shares(shares: np.ndarray) -> None:
+    """Normalise partner shares along axis 0. A zero or non-finite total stays zero."""
+    n_partners, n_industries = shares.shape
+    for industry in range(n_industries):
+        total = 0.0
+        for partner in range(n_partners):
+            value = shares[partner, industry]
+            if np.isfinite(value):
+                total += value
+            else:
+                shares[partner, industry] = 0.0
+        if total > 0.0:
+            for partner in range(n_partners):
+                shares[partner, industry] /= total
+        else:
+            for partner in range(n_partners):
+                shares[partner, industry] = 0.0
 
 
 @njit(cache=True)
@@ -227,12 +248,13 @@ def fill_buckets(
 
         Final allocation: [65, 10, 75]
     """
-    # Handle special case of NaN capacities
-    if np.sum(capacities) == np.sum(capacities) + 1:
-        return np.full_like(capacities, fill_amount / len(capacities))
+    # A non-finite order or total has no defined allocation.
+    if (not np.isfinite(fill_amount)) or fill_amount <= 0.0 or len(capacities) == 0:
+        return np.zeros_like(capacities)
+    capacities = np.where(np.isfinite(capacities) & (capacities > 0.0), capacities, 0.0)
 
-    # Handle zero capacity or zero fill amount
-    if np.sum(capacities) == 0 or fill_amount == 0.0:
+    # Handle zero capacity
+    if np.sum(capacities) == 0.0:
         return np.zeros_like(capacities)
 
     # Sort capacities by priority
@@ -614,9 +636,16 @@ def clear_water_bucket(
             origin_trade_prop = origin_trade_proportions[g]
             destin_trade_prop = destin_trade_proportions[g]
 
-        # Skip if no supply or demand
-        if aggr_real_supply[g] == 0 or aggr_real_demand[g] == 0:
+        # Skip an industry with nothing to trade. A non-finite total is an
+        # empty total: dividing by it would make the allocation NaN.
+        if (
+            (not np.isfinite(aggr_real_supply[g]))
+            or (not np.isfinite(aggr_real_demand[g]))
+            or aggr_real_supply[g] <= 0.0
+            or aggr_real_demand[g] <= 0.0
+        ):
             continue
+        price_is_usable = np.isfinite(average_goods_price[g]) and average_goods_price[g] > 0.0
 
         # Case 1: Supply exceeds demand - sellers distribute to buyers
         if aggr_real_supply[g] > aggr_real_demand[g]:
@@ -679,8 +708,11 @@ def clear_water_bucket(
                                 transactor.transactor_buyer_states["Remaining Goods"][:, g],
                             )
 
-                            # Convert nominal to real if needed
+                            # Convert nominal to real if needed. A missing price cannot
+                            # be turned into a real quantity.
                             if transactor.transactor_buyer_states["Value Type"] == ValueType.NOMINAL:
+                                if not price_is_usable:
+                                    continue
                                 real_prop_rem /= average_goods_price[g]
 
                             # Update buyer's nominal spending
@@ -745,13 +777,17 @@ def clear_water_bucket(
                         * goods_market_participants[country_name][i].transactor_buyer_states["Initial Goods"][:, g],
                         goods_market_participants[country_name][i].transactor_buyer_states["Remaining Goods"][:, g],
                     ).sum()
-                    if (
+                    if not np.isfinite(rem_amount) or rem_amount <= 0.0:
+                        transactor_real_cap[i] = 0.0
+                    elif (
                         goods_market_participants[country_name][i].transactor_buyer_states["Value Type"]
                         == ValueType.REAL
                     ):
                         transactor_real_cap[i] = rem_amount
-                    else:
+                    elif price_is_usable:
                         transactor_real_cap[i] = rem_amount / average_goods_price[g]
+                    else:
+                        transactor_real_cap[i] = 0.0
                 transactor_total_real_supply = fill_buckets(
                     capacities=transactor_real_cap,
                     fill_amount=total_real_demand[country_name][g] / aggr_real_demand[g] * aggr_real_supply[g],
@@ -772,7 +808,10 @@ def clear_water_bucket(
                         transactor.transactor_buyer_states["Remaining Goods"][:, g],
                     )
                     if transactor.transactor_buyer_states["Value Type"] == ValueType.NOMINAL:
-                        prop_real /= average_goods_price[g]
+                        if not price_is_usable:
+                            prop_real = np.zeros_like(prop_real)
+                        else:
+                            prop_real /= average_goods_price[g]
                     buyer_priorities = get_buyer_priorities(
                         n_buyers=transactor.transactor_buyer_states["Remaining Goods"].shape[0]
                     )

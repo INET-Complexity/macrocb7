@@ -761,6 +761,7 @@ def test_firms_energy_transition_hook(datawrapper, tmp_path):
                 "electricity_multiplier": 1.0 / extra_factor,
                 "oil_multiplier": 1.0 / oil_factor,
                 "gas_multiplier": 1.0 / gas_factor,
+                "solid_fuel_multiplier": 1.0,
             }
             for ind in target_industries
         ]
@@ -769,6 +770,11 @@ def test_firms_energy_transition_hook(datawrapper, tmp_path):
     hook = create_firms_energy_transition_hook(
         country_code="FRA",
         csv_path=schedule_path,
+        electricity_sector_code="D",
+        oil_sector_codes=("C19",),
+        gas_sector_code="B05",
+        # This fixture still uses B05 as the gas column. Keep solid fuel off that column.
+        solid_fuel_sector_code="B05-solid",
     )
     simulation.prehooks.append(hook)
 

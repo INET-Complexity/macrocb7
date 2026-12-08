@@ -25,9 +25,10 @@ The module serves two purposes:
           inet-macro-dev/data/processed_data/data_GBR_2019.pkl ^
           inet-macro-dev/data/processed_data/data_FRA_2014.pkl
 
-Figures are written to ``<out>/<label>/`` and comparisons to
-``<out>/<label>_vs_<label>/``, where labels read e.g. ``United Kingdom 2014
-(France proxy)`` when a population was built from another country's microdata.
+Figures are written under ``<out>/<pickle>/households``, ``<out>/<pickle>/firms``
+and, for two or more populations, ``<out>/<pickle>_vs_<pickle>/comparisons``.
+Chart titles still name the country and year, and the microdata country when a
+proxy was used.
 
 Monetary values are in the modelled country's local currency units (LCU), and
 each household's values are its share of national aggregates (so aggregates are
@@ -62,12 +63,12 @@ from macro_data.configuration.countries import Country
 plt.switch_backend("Agg")  # figures are only saved to file; the Tk backend is flaky under pytest on Windows
 
 PROCESSED_DIR = Path(__file__).resolve().parents[3] / "inet-macro-dev" / "data" / "processed_data"
-DATA_PATH = PROCESSED_DIR / "data_GBR_2019.pkl"
+DATA_PATH = PROCESSED_DIR / "data_GBR_2019_sav.pkl"
 COMPARISONS = {
-    "cross_country": [DATA_PATH, PROCESSED_DIR / "data_FRA_2014.pkl"],
-    "common_currency": [DATA_PATH, PROCESSED_DIR / "data_GBR_FRA_2014.pkl"],  # UK microdata vs French proxy
+    "cross_country": [DATA_PATH, PROCESSED_DIR / "data_GBR_2019.pkl"],
+    "common_currency": [DATA_PATH, PROCESSED_DIR / "data_GBR_FRA_2017.pkl"],  # UK microdata vs French proxy
 }
-PLOT_DIR = Path(__file__).resolve().parent / "output" / "population_analysis"
+PLOT_DIR = Path(__file__).resolve().parent / "output"
 
 AGENT_TABLES = {
     "Household": lambda country: country.population.household_data,
@@ -122,23 +123,23 @@ def summarise_columns(df: pd.DataFrame) -> pd.DataFrame:
     )
 
 
-def country_label(name: Country, country) -> str:
-    """``"<country> <year>"``, noting the microdata country when the population was built from a proxy."""
+def country_label(name: Country, country, path: Path | None = None) -> str:
+    """``"<country> <year> (<pickle>)"``, noting the microdata country when a proxy was used.
+
+    The pickle file name is part of the label, and therefore of the output folder, so two
+    builds of the same country and year are not written on top of each other.
+    """
     proxy = Country(country.population.country_name)
-    return f"{name} {country.population.year}" + (f" ({proxy} proxy)" if proxy != name else "")
+    label = f"{name} {country.population.year}" + (f" ({proxy} proxy)" if proxy != name else "")
+    return f"{label} ({path.stem})" if path is not None else label
 
 
 def load_countries(paths: list[Path]) -> dict:
-    """Map labels (see ``country_label``) to every synthetic country in ``paths``.
-
-    The pickle's file stem is appended to the label if it would otherwise clash,
-    e.g. when comparing two builds of the same country and year.
-    """
+    """Map labels (see ``country_label``) to every synthetic country in ``paths``."""
     countries = {}
     for path in paths:
         for name, country in DataWrapper.init_from_pickle(path).synthetic_countries.items():
-            label = country_label(name, country)
-            countries[f"{label} ({path.stem})" if label in countries else label] = country
+            countries[country_label(name, country, path)] = country
     return countries
 
 
@@ -165,8 +166,19 @@ def stack(countries: dict, table: str, rescale: bool = False) -> pd.DataFrame:
 
 
 def slug(text: str) -> str:
-    """Filesystem-safe name, e.g. ``"United Kingdom 2014 (France proxy)"`` -> ``"united_kingdom_2014_france_proxy"``."""
+    """Filesystem-safe name, e.g. ``"Firm size by industry"`` -> ``"firm_size_by_industry"``."""
     return re.sub(r"[^a-z0-9]+", "_", text.lower()).strip("_")
+
+
+def pickle_stem(label: str) -> str:
+    """File name recorded at the end of ``country_label``, e.g. ``data_GBR_2019_onsio``."""
+    return label[label.rfind("(") + 1 : -1]
+
+
+def comparison_name(countries: dict) -> str:
+    """Pickle stems in label order, so ``data_GBR_2019_onsio_vs_data_GBR_2019``."""
+    stems = list(dict.fromkeys(pickle_stem(label) for label in countries))
+    return "_vs_".join(stems)
 
 
 def lorenz(values: pd.Series) -> tuple[np.ndarray, np.ndarray]:
@@ -352,34 +364,9 @@ def plot_tenure_by_decile(population) -> plt.Figure:
     return fig
 
 
-def plot_ratios_by_decile(population) -> plt.Figure:
-    """Median consumption-to-income and debt-to-income ratios, for each household income decile."""
-    hh = population.household_data.query("Income > 0")
-    ratios = pd.DataFrame(
-        {"Consumption / Income": hh["Consumption"] / hh["Income"], "Debt / Income": hh["Debt"] / hh["Income"]}
-    )
-    fig, ax = plt.subplots(figsize=(9, 5))
-    ratios.groupby(deciles(hh["Income"]), observed=True).median().plot(marker="o", ax=ax)
-    ax.set(xlabel="Income decile", ylabel="Median ratio")
-    return fig
-
-
 def debt_by_decile(hh: pd.DataFrame) -> pd.DataFrame:
     """Mean outstanding debt by type, for each household income decile."""
     return hh[DEBTS].groupby(deciles(hh["Income"]), observed=True).mean()
-
-
-def rates_by_decile(hh: pd.DataFrame) -> pd.DataFrame:
-    """Median saving and investment rates, and aggregate debt installments / income, for each income decile."""
-    hh = hh.query("Income > 0")
-    groups = hh.groupby(deciles(hh["Income"]), observed=True)
-    return pd.DataFrame(
-        {
-            "Saving rate (median)": groups["Saving Rate"].median(),
-            "Investment rate (median)": groups["Investment Rate"].median(),
-            "Debt installments / income (aggregate)": groups["Debt Installments"].sum() / groups["Income"].sum(),
-        }
-    )
 
 
 def landlords_by_decile(hh: pd.DataFrame) -> pd.DataFrame:
@@ -431,9 +418,51 @@ def plot_debt_by_decile(population) -> plt.Figure:
     return plot_decile_bars({"": debt_by_decile(population.household_data)}, "Income decile", "Mean debt (LCU)")
 
 
-def plot_rates_by_decile(population) -> plt.Figure:
-    """Saving, investment and debt-service rates, for each household income decile."""
-    return plot_decile_lines({"": rates_by_decile(population.household_data)}, "Income decile")
+def _plot_rate_histogram(
+    households: pd.DataFrame, rates: pd.Series, xlabel: str, window: tuple[float, float]
+) -> plt.Figure:
+    """Histogram of ``rates`` for the bottom and top half of households by income.
+
+    Households with no income are left out. Bars cover ``window``; the title counts
+    households in each half whose rate falls outside it.
+    """
+    earners = households.loc[households["Income"] > 0, ["Income"]].copy()
+    earners["Rate"] = rates.reindex(earners.index)
+    earners = earners.replace([np.inf, -np.inf], np.nan).dropna()
+    earners["Earners"] = np.where(earners["Income"].rank(method="first") <= len(earners) / 2, "Bottom 50%", "Top 50%")
+    low, high = window
+    outside = earners.loc[(earners["Rate"] < low) | (earners["Rate"] > high), "Earners"].value_counts()
+    bottom_outside = int(outside.get("Bottom 50%", 0))
+    top_outside = int(outside.get("Top 50%", 0))
+    fig, ax = plt.subplots(figsize=(9, 5))
+    sns.histplot(
+        earners,
+        x="Rate",
+        hue="Earners",
+        hue_order=["Bottom 50%", "Top 50%"],
+        bins=40,
+        binrange=window,
+        element="step",
+        ax=ax,
+    )
+    ax.set(
+        xlabel=xlabel,
+        ylabel="Households",
+        title=f"Outside [{low:g}, {high:g}]: bottom 50% {bottom_outside}, top 50% {top_outside}",
+    )
+    return fig
+
+
+def plot_saving_rate_histogram(population) -> plt.Figure:
+    """Saving rates for the bottom and top half of households by income."""
+    hh = population.household_data
+    return _plot_rate_histogram(hh, hh["Saving Rate"], "Saving rate", (-1, 2))
+
+
+def plot_consumption_rate_histogram(population) -> plt.Figure:
+    """Consumption / income for the bottom and top half of households by income."""
+    hh = population.household_data
+    return _plot_rate_histogram(hh, hh["Consumption"] / hh["Income"], "Consumption / income", (-1, 2))
 
 
 def plot_housing_costs(population) -> plt.Figure:
@@ -458,9 +487,9 @@ POPULATION_PLOTS: dict[str, Callable] = {
     "Household income sources by income decile": plot_income_sources_by_decile,
     "Household balance sheet by net wealth decile": plot_balance_sheet_by_decile,
     "Housing tenure by income decile": plot_tenure_by_decile,
-    "Consumption and debt ratios by income decile": plot_ratios_by_decile,
     "Household debt by income decile": plot_debt_by_decile,
-    "Saving, investment and debt service by income decile": plot_rates_by_decile,
+    "Saving rate histogram": plot_saving_rate_histogram,
+    "Consumption rate histogram": plot_consumption_rate_histogram,
     "Housing costs by tenure": plot_housing_costs,
     "Other property ownership by net wealth decile": plot_landlords_by_decile,
 }
@@ -751,14 +780,9 @@ def compare_debt_composition(countries: dict) -> plt.Figure:
 
 
 def per_population(countries: dict, summarise: Callable, rescale: bool = False) -> dict[str, pd.DataFrame]:
-    """Apply ``summarise`` (e.g. ``rates_by_decile``) to each population's household data."""
+    """Apply ``summarise`` (e.g. ``landlords_by_decile``) to each population's household data."""
     hh = stack(countries, "household_data", rescale=rescale)
     return {label: summarise(group) for label, group in hh.groupby("Population", sort=False)}
-
-
-def compare_rates_by_decile(countries: dict) -> plt.Figure:
-    """Saving, investment and debt-service rates per income decile, one line per population."""
-    return plot_decile_lines(per_population(countries, rates_by_decile), "Income decile")
 
 
 def compare_housing_costs(countries: dict) -> plt.Figure:
@@ -782,7 +806,6 @@ COMPARISON_PLOTS: dict[str, Callable] = {
     "Debt composition": compare_debt_composition,
     "Housing tenure": compare_tenure,
     "Housing costs by tenure": compare_housing_costs,
-    "Saving, investment and debt service by income decile": compare_rates_by_decile,
     "Other property ownership by net wealth decile": compare_landlords_by_decile,
     "Industry structure": compare_industry_structure,
     "Industry wages and finance": compare_industry_costs,
@@ -944,20 +967,28 @@ def save_figure(fig: plt.Figure, title: str, output_path: Path) -> Path:
     return output_path
 
 
-def save_plot(plot: Callable, subject, label: str, title: str, output_dir: Path) -> Path:
-    """Render ``plot(subject)`` (a population or firm figure) and save it under ``output_dir/<label>/``."""
-    return save_figure(plot(subject), f"{label}: {title}", output_dir / slug(label) / f"{slug(title)}.png")
+def save_plot(plot: Callable, subject, label: str, title: str, output_dir: Path, category: str) -> Path:
+    """Render ``plot(subject)`` and save it under ``output_dir/<pickle>/<category>/``."""
+    return save_figure(
+        plot(subject),
+        f"{label}: {title}",
+        output_dir / pickle_stem(label) / category / f"{slug(title)}.png",
+    )
 
 
 def save_country_plots(country, label: str, output_dir: Path) -> list[Path]:
     """Render every applicable population and firm figure for one synthetic country."""
     return [
-        save_plot(plot, country.population, label, title, output_dir) for title, plot in POPULATION_PLOTS.items()
-    ] + [save_plot(plot, country.firms, label, title, output_dir) for title, plot in firm_plots(country.firms).items()]
+        save_plot(plot, country.population, label, title, output_dir, "households")
+        for title, plot in POPULATION_PLOTS.items()
+    ] + [
+        save_plot(plot, country.firms, label, title, output_dir, "firms")
+        for title, plot in firm_plots(country.firms).items()
+    ]
 
 
 def comparison_dir(countries: dict, output_dir: Path) -> Path:
-    return output_dir / slug("_vs_".join(countries))
+    return output_dir / comparison_name(countries) / "comparisons"
 
 
 def save_comparison_plot(countries: dict, title: str, output_dir: Path) -> Path:
@@ -1030,7 +1061,12 @@ class TestProcessedDataSummary:
         """Render each synthetic-population figure, saved as PNGs under ``PLOT_DIR``."""
         for name, country in data_wrapper.synthetic_countries.items():
             output_path = save_plot(
-                POPULATION_PLOTS[title], country.population, country_label(name, country), title, PLOT_DIR
+                POPULATION_PLOTS[title],
+                country.population,
+                country_label(name, country, DATA_PATH),
+                title,
+                PLOT_DIR,
+                "households",
             )
             print(f"Saved {output_path}")
             assert output_path.exists()
@@ -1042,7 +1078,12 @@ class TestProcessedDataSummary:
             if title not in firm_plots(country.firms):
                 pytest.skip("Requires several firms per industry (single_firm_per_industry=False)")
             output_path = save_plot(
-                firm_plots(country.firms)[title], country.firms, country_label(name, country), title, PLOT_DIR
+                firm_plots(country.firms)[title],
+                country.firms,
+                country_label(name, country, DATA_PATH),
+                title,
+                PLOT_DIR,
+                "firms",
             )
             print(f"Saved {output_path}")
             assert output_path.exists()
