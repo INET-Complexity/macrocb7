@@ -948,7 +948,7 @@ class Country:
             historic_government_revenue=self.central_government.ts.historic("revenue"),
         )
 
-    def update_realised_metrics(self) -> None:
+    def update_realised_metrics(self, year: int, month: int) -> None:
         """Update realized economic outcomes after market clearing.
 
         This method coordinates the comprehensive updating of all economic metrics after markets
@@ -1352,6 +1352,12 @@ class Country:
                 )
             ]
         )
+        quarter = (month - 1) // 3 + 1
+        self.central_government.revalue_ilg(
+            rpi_inflation=self.economy.ts.current("cpi_inflation")[0],
+        )
+        self.central_government.make_coupon_payments(quarter=quarter)
+        self.central_government.make_redemptions(year=year, quarter=quarter)
         self.central_government.ts.deficit.append(
             self.central_government.compute_deficit(
                 current_ind_activity=self.individuals.states["Activity Status"],
@@ -1362,7 +1368,26 @@ class Country:
                 government_interest_rates=self.central_bank.ts.current("policy_rate")[0],
             )
         )
-        self.central_government.ts.debt.append(self.central_government.compute_debt())
+        issuance_mix = self.central_government.target_maturity_mix(
+            deficit=self.central_government.ts.current("deficit")[0],
+            year=year,
+            quarter=quarter,
+        )
+        self.central_government.forecast_gilt_prices(
+            maturities=issuance_mix,
+            policy_rate=self.central_bank.ts.current("policy_rate")[0],
+            year=year,
+            quarter=quarter,
+        )
+        self.central_government.issue_gilts(
+            issuance_mix=issuance_mix,
+            policy_rate=self.central_bank.ts.current("policy_rate")[0],
+            year=year,
+            quarter=quarter,
+            deficit=self.central_government.ts.current("deficit")[0],
+        )
+        if self.central_government.gilts_in_issue is None:
+            self.central_government.ts.debt.append(self.central_government.compute_debt())
 
         # Compute GDP
         self.economy.compute_gdp(
@@ -1490,6 +1515,7 @@ class Country:
             "Government Debt": self.central_government.total_debt(),
             "Government Revenue": self.central_government.total_revenue(),
             "Government Deficit": self.central_government.total_deficit(),
+            "Deficit Risk Premium (pp)": self.central_government.ts.get_aggregate("deficit_risk_premium_pct"),
         }
 
         if self.add_emissions:

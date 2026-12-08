@@ -9,7 +9,7 @@ Script to run CCC shock experiments:
         - households only (with subsidy options): B<1|2> & D
     - CB7 full scenario with different subsidy arrangements: A<1|2> & B<1|2> & C & D
 
-MUST HAVE: up to date firms_energy_transition_updated.csv for generating firms_energy shock.
+MUST HAVE: CCC_sector.csv and CCC_subsector.csv. The firm energy schedule is built from those sheets.
 
 Update with own results folder & data path
 If data already generated give pkl name that can be found in data_path / processed_data
@@ -214,7 +214,7 @@ experiments = [
 results_folder = "dev/results/test"
 
 # Existing folder containing raw_data folder and optional processed_data folder with pkl
-# <data_path>/raw_data must contain CCC data folder with up to date firms_energy_transition_updated.csv
+# <data_path>/raw_data must contain a CCC data folder with CCC_sector.csv and CCC_subsector.csv
 data_path = ""
 
 pkl_name = "proxy_GBR.pkl"

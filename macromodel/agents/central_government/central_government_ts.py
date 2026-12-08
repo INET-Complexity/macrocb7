@@ -64,5 +64,9 @@ def create_central_government_timeseries(
         revenue=[data["Revenue"].values[0]],
         deficit=np.array([np.nan]),
         #
+        total_gilts_coupons_paid=[0.0],
+        total_gilts_redemptions=[0.0],
+        deficit_risk_premium_pct=[0.0],
+        #
         bank_equity_injection=[data["Bank Equity Injection"].values[0]],
     )

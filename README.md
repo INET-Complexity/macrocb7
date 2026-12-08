@@ -1,8 +1,12 @@
-# Macromodel
+# Agent-based macroeconomic modelling of the UK climate transition
 
 ## Introduction
 
-This repository contains a comprehensive macroeconomic simulation framework consisting of two main packages:
+This repository contains a custom variant of INET Oxford's macroeconomic agent-based model, developed to assess the macroeconomic impacts of the UK's Seventh Carbon Budget. You can find the base model at INET-Complexity/macro-main. This repository contains a wide range of changes to allow the model to run for the UK using UK household microdata from the ONS Wealth and Assets Survey. It then includes a range of custom shock functions in macromodel/utils_cb7 for running our climate transition scenarios.
+
+## The model
+
+The simulation framework consisting of two main packages:
 
 - `macro-data`: Handles data preprocessing, harmonization, and initialization
 - `macromodel`: Implements the core simulation engine and economic behaviors
@@ -15,8 +19,7 @@ The framework supports multi-country simulations with:
 - Detailed industry-level interactions
 - Environmental impact tracking
 
-
-The documentation can be found in [this URL.](http://macrodocs.macrocosm.group)
+The documentation for the base version of the model can be found at [this URL.](http://macrodocs.macrocosm.group)
 
 ## Installation
 
@@ -55,7 +58,7 @@ winget install --id=astral-sh.uv  -e
 ```bash
 # Clone the repository
 git clone <repository-url>
-cd macro-main
+cd macrocb7
 
 # Install with exact versions from uv.lock (recommended for reproducibility)
 uv sync --python 3.12 --all-extras
@@ -68,7 +71,7 @@ uv sync --python 3.12 --extra docs # With documentation tools
 
 #### Running Commands with uv
 
-When using `uv`, you need to use the `uv run` command to run any commands in the env. This is because `uv` creates a virtual environment and sets the `PYTHONPATH` to the virtual environment. Run this in any child directory of the project (e.g. in any directory `./macro-main/...` or `./macro-main/macro_data/...` or `./macro-main/macromodel/...`, etc.).
+When using `uv`, you need to use the `uv run` command to run any commands in the env. This is because `uv` creates a virtual environment and sets the `PYTHONPATH` to the virtual environment. Run this in any child directory of the project (e.g. in any directory `./macrocb7/...` or `./macrocb7/macro_data/...` or `./macrocb7/macromodel/...`, etc.).
 
 ```bash
 # Run Python scripts
@@ -292,15 +295,17 @@ from macro_data import DataWrapper
 
 # Configure data preprocessing
 data_config = default_data_configuration(
-    countries=["FRA", "CAN", "USA"],
-    proxy_country_dict={"CAN": "FRA", "USA": "FRA"}  # Use France as proxy for non-EU countries
+    countries=["GBR"],
+    aggregate_industries=False,
+    year=2019,
+    use_ons_io=True,
 )
 
 # Create DataWrapper instance
 creator = DataWrapper.from_config(
     configuration=data_config,
     raw_data_path="path/to/raw/data",
-    single_hfcs_survey=True  # Use single survey for household finance data
+    single_hfcs_survey=False,
 )
 
 # Save processed data
@@ -340,9 +345,7 @@ data = DataWrapper.init_from_pickle("./data.pkl")
 
 # Configure country-specific parameters
 country_configurations = {
-    "FRA": CountryConfiguration(),
-    "CAN": CountryConfiguration(),
-    "USA": CountryConfiguration()
+    "GBR": CountryConfiguration()
 }
 
 # Create simulation configuration
@@ -360,6 +363,9 @@ model = Simulation.from_datawrapper(
 # Run simulation and save results
 model.run()
 model.save(save_dir=Path("./output/"), file_name="multi_country_simulation.h5")
+df = model.get_country_shallow_output("GBR")
+df.to_csv("./output/GBR_shallow_output.csv")
+
 ```
 ### MonteCarlo dashboard
 1. First, make sure you have streamlit installed. If you don't have it yet, you can install it using pip:
@@ -394,6 +400,7 @@ PS: You might need to install plotly
 pip install plotly
 ```
 You should now see the MonteCarlo dashboard in your web browser, where you can analyze the results of your simulations.
+
 ### Simulation Configuration
 
 The `SimulationConfiguration` class supports extensive customization:
@@ -471,7 +478,6 @@ This flag helps resolve build issues with some of the dependencies, particularly
 
 The calibration package provides tools for sampling from the macromodel and running simulations in parallel. For more details, refer to the `macrocalib` module documentation.
 
-
 ## Contributing
 
 Contributions are welcome! By submitting a pull request or patch, you agree to license your contribution under the Apache License 2.0, consistent with this project's license.
@@ -482,11 +488,9 @@ For significant changes, please open an issue first to discuss the proposed chan
 
 ## License
 
-This project is licensed under the Apache License 2.0 - see the [LICENSE](LICENSE) file for details.
+The base version of the model at INET-Complexity/macro-main is licensed under the Apache License 2.0 - see the [LICENSE](LICENSE) file for details.
 
 This software includes technology developed at the University of Oxford and licensed from Oxford University Innovation Limited.
 
 Copyright © 2025 Oxford University Innovation Limited  
 Copyright © 2025 Macrocosm Limited
-
-

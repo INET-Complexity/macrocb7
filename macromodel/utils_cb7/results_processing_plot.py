@@ -10,17 +10,19 @@ Processes Global level data & sector level data seperately
 """
 
 import datetime as dt
-import inspect
 import os
 import re
 import sys
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor, as_completed
+from dataclasses import dataclass
 from itertools import product
 from pathlib import Path
+from typing import Callable
 
 import matplotlib
 
 matplotlib.use("Agg")
+import matplotlib.dates as mdates
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
@@ -57,16 +59,17 @@ def _execute_plot_task(task: tuple) -> None:
             relative=relative,
             confidence_intervals=confidence_intervals,
         )
-    elif kind == "price":
+    elif kind in ("price", "price_gap"):
         _, path, frame_key, scenario_name, relative, confidence_intervals = task
         plot_price_lines(
             results_path=Path(path),
             scenario_data=frames[frame_key],
             scenario_name=scenario_name,
             relative=relative,
+            level_gap=kind == "price_gap",
             confidence_intervals=confidence_intervals,
         )
-    elif kind == "industry_line":
+    elif kind in ("industry_line", "industry_gap_line"):
         _, path, frame_key, scenario_name, industry_code, var_name, relative, confidence_intervals = task
         plot_industry_line(
             results_path=Path(path),
@@ -75,9 +78,10 @@ def _execute_plot_task(task: tuple) -> None:
             industry_code=industry_code,
             var_name=var_name,
             relative=relative,
+            level_gap=kind == "industry_gap_line",
             confidence_intervals=confidence_intervals,
         )
-    elif kind == "industry_bar":
+    elif kind in ("industry_bar", "industry_gap_bar"):
         _, path, frame_key, scenario_name, var_name, relative, confidence_intervals = task
         plot_cb7_industry_bar(
             results_path=Path(path),
@@ -85,6 +89,37 @@ def _execute_plot_task(task: tuple) -> None:
             scenario_name=scenario_name,
             var_name=var_name,
             relative=relative,
+            level_gap=kind == "industry_gap_bar",
+            confidence_intervals=confidence_intervals,
+        )
+    elif kind == "overlay_line":
+        _, path, baseline_key, scenario_key, scenario_name, var_name, confidence_intervals = task
+        plot_overlay_line(
+            results_path=Path(path),
+            baseline_data=frames[baseline_key],
+            scenario_data=frames[scenario_key],
+            scenario_name=scenario_name,
+            var_name=var_name,
+            confidence_intervals=confidence_intervals,
+        )
+    elif kind == "overlay_industry_line":
+        _, path, baseline_key, scenario_key, scenario_name, industry_code, var_name, confidence_intervals = task
+        plot_overlay_line(
+            results_path=Path(path),
+            baseline_data=frames[baseline_key],
+            scenario_data=frames[scenario_key],
+            scenario_name=scenario_name,
+            var_name=var_name,
+            industry_code=industry_code,
+            confidence_intervals=confidence_intervals,
+        )
+    elif kind == "overlay_price":
+        _, path, baseline_key, scenario_key, scenario_name, confidence_intervals = task
+        plot_overlay_price_lines(
+            results_path=Path(path),
+            baseline_data=frames[baseline_key],
+            scenario_data=frames[scenario_key],
+            scenario_name=scenario_name,
             confidence_intervals=confidence_intervals,
         )
     elif kind == "comparison_bar":
@@ -123,7 +158,14 @@ def _run_plot_tasks(tasks: list[tuple], frames: dict, max_workers: int | None = 
 rate_difference = lambda shock, baseline: (shock / baseline.replace(0.0, np.nan) - 1) * 100
 absolute_difference = lambda shock, baseline: shock - baseline
 
-date_quarter_labels = lambda d: f"{d.year}, Q{(d.month - 1) // 3 + 1}"
+# Short ticks, with the quarter range on a second line so it does not collide with the label.
+CB_PERIOD_RANGES = {
+    "CB5": "2028 Q1–2032 Q4",
+    "CB6": "2033 Q1–2037 Q4",
+    "CB7": "2038 Q1–2042 Q4",
+    "CB8": "2043 Q1–2047 Q4",
+}
+CB_PERIOD_ORDER = ("CB5", "CB6", "CB7", "CB8")
 
 
 def plot_filename(name: str) -> str:
@@ -137,448 +179,172 @@ def save_plot(fig, results_path: Path, name: str) -> None:
     plt.close(fig)
 
 
-cb_names = lambda date: (
-    "Spin-up"
-    if (date.year < 2028)
-    else (
-        "CB5: 2028 Q1 - 2032 Q4"
-        if (date.year >= 2028) & (date.year < 2033)
-        else (
-            "CB6: 2033 Q1 - 2037 Q4"
-            if (date.year >= 2033) & (date.year < 2038)
-            else "CB7: 2038 Q1 - 2042 Q4" if (date.year >= 2038) & (date.year < 2043) else "CB8+"
-        )
-    )
-)
+def cb_names(date) -> str:
+    """Map a quarter to the carbon-budget period used as a bar category."""
+    year = date.year
+    if year < 2028:
+        return "Spin-up"
+    if year < 2033:
+        return "CB5"
+    if year < 2038:
+        return "CB6"
+    if year < 2043:
+        return "CB7"
+    if year < 2048:
+        return "CB8"
+    return "After CB8"
+
 
 INDUSTRIES = {
+    # OECD 42-sector codes, plus the ONS 104-sector codes. Shared codes keep one name.
     "A01": "Agriculture",
+    "A02": "Forestry",
     "A03": "Fishing",
-    "B05": "Coal & Gas",
-    "B07": "Meatal Ore",
-    "B09": "Mining Support",
+    "B05": "Coal",
+    "B06 & B07": "Oil & gas extraction",
+    "B07": "Metal ore",
+    "B08": "Other mining",
+    "B09": "Mining support",
+    "C101": "Meat",
+    "C102_3": "Fish & fruit",
+    "C104": "Vegetable oils",
+    "C105": "Dairy",
+    "C106": "Grain",
+    "C107": "Bakery",
+    "C108": "Other food",
+    "C109": "Animal feed",
     "C10T12": "Food",
+    "C1101T1106 & C12": "Drinks & tobacco",
+    "C1107": "Soft drinks",
+    "C13": "Textiles",
     "C13T15": "Textiles",
+    "C14": "Clothing",
+    "C15": "Leather",
     "C16": "Wood",
     "C17": "Paper",
+    "C18": "Printing",
     "C19": "Petroleum",
     "C20": "Chemicals",
+    "C203": "Paints",
+    "C204": "Cleaning products",
+    "C205": "Other chemicals",
+    "C20A": "Industrial gases",
+    "C20B": "Petrochemicals",
+    "C20C": "Inorganic chemicals",
     "C21": "Pharmaceutical",
     "C22": "Plastic",
     "C23": "Minerals",
-    "C24": "Metals Basic",
-    "C25": "Metals Fab.",
+    "C235_6": "Cement",
+    "C23OTHER": "Glass & minerals",
+    "C24": "Metals basic",
+    "C241T243": "Iron & steel",
+    "C244_5": "Non-ferrous metals",
+    "C25": "Metals fab.",
     "C26": "Electronics",
     "C27": "Electricals",
     "C28": "Machinery",
     "C29": "Vehicles",
-    "C30": "Transport",
+    "C30": "Other transport eq.",
+    "C301": "Ships",
+    "C303": "Aircraft",
+    "C30OTHER": "Other transport eq.",
+    "C31": "Furniture",
     "C31T33": "Furniture",
-    "D": "Electricity & Gas",
-    "E": "Water & Waste",
+    "C32": "Other manufacturing",
+    "C3315": "Machinery repair",
+    "C3316": "Aircraft & ship repair",
+    "C33OTHER": "Other repair",
+    "D": "Electricity & gas",
+    "D351": "Electricity",
+    "D352_3": "Gas",
+    "E": "Water & waste",
+    "E36": "Water",
+    "E37": "Sewerage",
+    "E38": "Waste",
+    "E39": "Remediation",
     "F": "Construction",
+    "F41, F42 & F43": "Construction",
     "G": "Retail",
-    "H49": "Transp. Land",
-    "H50": "Transp. Water",
-    "H51": "Transp. Air",
+    "G45": "Motor trade",
+    "G46": "Wholesale",
+    "G47": "Retail",
+    "H49": "Land transport",
+    "H491_2": "Rail",
+    "H493T495": "Road transport",
+    "H50": "Water transport",
+    "H51": "Air transport",
     "H52": "Warehousing",
     "H53": "Postal",
     "I": "Hospitality",
+    "I55": "Accommodation",
+    "I56": "Food service",
+    "J58": "Publishing",
     "J58T60": "Publishing",
+    "J59 & J60": "Film & broadcasting",
     "J61": "Telecomms",
     "J62": "IT",
+    "J63": "Information services",
     "K": "Finance",
-    "L": "Real Estate",
+    "K64": "Banking",
+    "K65.1-2 & K65.3": "Insurance",
+    "K66": "Auxiliary finance",
+    "L": "Real estate",
+    "L68A": "Imputed rent",
+    "L68BXL683": "Real estate",
+    "L683": "Real estate services",
     "M": "Professional",
+    "M691": "Legal",
+    "M692": "Accounting",
+    "M70": "Head offices",
+    "M71": "Architecture & engineering",
+    "M72": "R&D",
+    "M73": "Advertising",
+    "M74": "Other professional",
+    "M75": "Veterinary",
     "N": "Admin",
-    "O": "Public & Defence",
+    "N77": "Rental",
+    "N78": "Employment services",
+    "N79": "Travel",
+    "N80": "Security",
+    "N81": "Building services",
+    "N82": "Office admin",
+    "O": "Public admin",
+    "O84": "Public admin",
     "P": "Education",
-    "Q": "Medicine & Social",
-    "R_S": "Entertainment",
+    "P85": "Education",
+    "Q": "Health & social",
+    "Q86": "Health",
+    "Q87 & Q88": "Social care",
+    "R_S": "Arts & other services",
+    "R90": "Arts",
+    "R91": "Libraries & museums",
+    "R92": "Gambling",
+    "R93": "Sport",
+    "S94": "Membership organisations",
+    "S95": "Repair of goods",
+    "S96": "Personal services",
+    "T97": "Households as employers",
 }
 
-VAR_PREFIX = {
-    "GDP": "£",
-    "Real GDP": "£",
-    "GDP_nominal": "£",
-    "GDP_real": "£",
-    # 'Employment Rate',
-    "Unemployment Rate": "",
-    # 'Inequality (Gini)',
-    "Imports": "£",
-    "Exports": "£",
-    # 'PPI',
-    "CPI": "",
-    # 'CFPI',
-    "Sales": "£",
-    "Production": "£",
-    # 'Taxes Paid on Production',
-    # 'Used Input Costs',
-    # 'Bought Input Costs',
-    # 'Operating Surplus',
-    # 'Wages',
-    # 'Inventory Changes',
-    "Profits": "£",
-    "Capital Bought": "£",
-    # "Household Consumption": "£",
-    # 'Government Consumption',
-    # 'Taxes on Products',
-    "Gross Output": "£",
-    # "Consumption Expansion Loan Debt": "£",
-    # 'Mortgage Debt',
-    # 'Central Bank Policy Rate',
-    "Government Debt": "£",
-    "Government Debt / GDP": "",
-    "Government Debt_nominal": "£",
-    "Government Debt_real": "£",
-    "Government Debt / GDP_nominal": "",
-    "Government Revenue": "£",
-    "Government Deficit": "£",
-    "Government Revenue_nominal": "£",
-    "Government Revenue_real": "£",
-    "Government Deficit_nominal": "£",
-    "Government Deficit_real": "£",
-    "Household Income": "£",
-    "Household Income_nominal": "£",
-    "Household Income_real": "£",
-    "Household Consumption_nominal": "£",
-    "Household Consumption_real": "£",
-    "Household Target Consumption_nominal": "£",
-    "Household Target Consumption_real": "£",
-    "Household Realised Consumption_nominal": "£",
-    "Household Realised Consumption_real": "£",
-    # "Household Investment": "£",
-    "Household Investment_nominal": "£",
-    "Household Investment_real": "£",
-    "Household Target Investment_nominal": "£",
-    "Household Target Investment_real": "£",
-    "Household Realised Investment_nominal": "£",
-    "Household Realised Investment_real": "£",
-    "Household Extra Investment_nominal": "£",
-    "Household Extra Investment_real": "£",
-    # 'HH Consumption',
-    "Household Debt Total": "£",
-    "Household Debt Total_nominal": "£",
-    "Household Debt Total_real": "£",
-    "Household Wealth Total": "£",
-    "Household Wealth Total_nominal": "£",
-    "Household Wealth Total_real": "£",
-    # 'HH Wealth: Property',
-    "Household Real Assets": "£",
-    "Household Real Assets_nominal": "£",
-    "Household Real Assets_real": "£",
-    "Household Savings": "£",
-    "Household Savings_nominal": "£",
-    "Household Savings_real": "£",
-    "C27_to_D_sales_LCU": "£",
-    "real_amount_bought_as_capital_goods": "£",
-    "demand": "£",
-    "production": "£",
-    "nominal_amount_sold_in_lcu": "£",
-    "inflation": "",
-    "prices": "£",
-    "ind_hh_cons": "£",
-    "profits": "£",
-    # --- Newly observed household-output variables (kept commented out for now) ---
-    # "Bank equity": "£",
-    # "Bank total outstanding loans": "£",
-    # "Bank new loans fraction firms": "%",
-    # "Bank new loans fraction households consumption": "%",
-    # "Bank new loans fraction mortgages": "%",
-    # "Debt": "£",
-    # "mortgage debt": "£",
-    # "consumption loan debt": "£",
-    # "Target mortgages": "£",
-    # "Received mortgages": "£",
-    "Target consumption loans": "£",
-    "Received consumption loans": "£",
-    "Household Target Consumption": "£",
-    "Household Realised Consumption": "£",
-    "Household Target Investment": "£",
-    "Household Realised Investment": "£",
-    # "Household Extra Investment": "£",
-    "Household Consumption D": "£",
-    "Household Consumption D_nominal": "£",
-    "Household Consumption D_real": "£",
-    "Household Consumption B05": "£",
-    "Household Consumption B05_nominal": "£",
-    "Household Consumption B05_real": "£",
-    "Household Property Wealth_nominal": "£",
-    "Household Property Wealth_real": "£",
-    "CPI Level": "pp",
-    # "HPI Level": "",
-    "Sector Price Index D": "",
-    "Sector Price Index B05": "",
-    # "HH Investment Price Index": "",
-    "GDP Deflator": "",
-    "Retrofitted Housing Proportion": "",
-    "Household Insolvency Rate": "",
-    "Retrofitted Housing Proportion": "%",
-    # "Household Property Wealth": "£",
-    # --- Labour / housing extras from plot_mc_baseline EXTRA_PLOT_UNITS ---
-    "LM desired hires": "",
-    "LM realised hires": "",
-    "LM regular firings": "",
-    "LM total separations": "",
-    "Firm number of employees": "",
-    "Firm desired labour inputs": "",
-    "Firm realised labour inputs": "",
-    "Vacancy rate": "",
-    "HM houses bought": "",
-    "HM houses newly rented": "",
-    "HM houses rented": "",
-    "HM houses owner-occupied": "",
-    "HM houses unoccupied": "",
-    "HM housing vacancy rate": "",
-    "HM total property value": "£",
-    # "HPI inflation": "",
-    "HM total rent paid": "£",
-    "HM total imputed rent": "£",
-    "HM total rental income": "£",
-    "HM household main residence wealth": "£",
-    "HM household other property wealth": "£",
-    "HM target mortgages": "£",
-    "HM received mortgages": "£",
+# Energy price chart. OECD uses D for electricity and gas; ONS splits them.
+_ENERGY_PRICE_CODES = ("B05", "C19", "D", "D351", "D352_3")
+_ENERGY_PRICE_COLOURS = {
+    "B05": "black",
+    "C19": "blue",
+    "D": "green",
+    "D351": "green",
+    "D352_3": "purple",
 }
+_ELECTRICITY_PROFIT_CODES = ("D", "D351")
 
-VAR_SUFFIX = {
-    "GDP": "B",
-    "Real GDP": "B",
-    "GDP_nominal": "B",
-    "GDP_real": "B",
-    # 'Employment Rate',
-    "Unemployment Rate": "pp",
-    # 'Inequality (Gini)',
-    "Imports": "B",
-    "Exports": "B",
-    # 'PPI',
-    "CPI": "%",
-    # 'CFPI',
-    "Sales": "B",
-    "Production": "B",
-    # 'Taxes Paid on Production',
-    # 'Used Input Costs',
-    # 'Bought Input Costs',
-    # 'Operating Surplus',
-    # 'Wages',
-    # 'Inventory Changes',
-    "Profits": "B",
-    "Capital Bought": "B",
-    # "Household Consumption": "B",
-    # 'Government Consumption',
-    # 'Taxes on Products',
-    "Gross Output": "B",
-    # "Consumption Expansion Loan Debt": "£",
-    # 'Mortgage Debt',
-    # 'Central Bank Policy Rate',
-    "Government Debt": "B",
-    "Government Debt / GDP": "%",
-    "Government Debt_nominal": "B",
-    "Government Debt_real": "B",
-    "Government Debt / GDP_nominal": "%",
-    "Government Revenue": "B",
-    "Government Deficit": "B",
-    "Government Revenue_nominal": "B",
-    "Government Revenue_real": "B",
-    "Government Deficit_nominal": "B",
-    "Government Deficit_real": "B",
-    "Household Income": "B",
-    "Household Income_nominal": "B",
-    "Household Income_real": "B",
-    "Household Consumption_nominal": "B",
-    "Household Consumption_real": "B",
-    "Household Target Consumption_nominal": "B",
-    "Household Target Consumption_real": "B",
-    "Household Realised Consumption_nominal": "B",
-    "Household Realised Consumption_real": "B",
-    # "Household Investment": "B",
-    "Household Investment_nominal": "B",
-    "Household Investment_real": "B",
-    "Household Target Investment_nominal": "B",
-    "Household Target Investment_real": "B",
-    "Household Realised Investment_nominal": "B",
-    "Household Realised Investment_real": "B",
-    "Household Extra Investment_nominal": "B",
-    "Household Extra Investment_real": "B",
-    # 'HH Consumption',
-    "Household Debt Total": "B",
-    "Household Debt Total_nominal": "B",
-    "Household Debt Total_real": "B",
-    "Household Wealth Total": "B",
-    "Household Wealth Total_nominal": "B",
-    "Household Wealth Total_real": "B",
-    # 'HH Wealth: Property',
-    "Household Real Assets": "B",
-    "Household Real Assets_nominal": "B",
-    "Household Real Assets_real": "B",
-    "Household Savings": "B",
-    "Household Savings_nominal": "B",
-    "Household Savings_real": "B",
-    "C27_to_D_sales_LCU": "M",
-    "real_amount_bought_as_capital_goods": "M",
-    "demand": "B",
-    "production": "B",
-    "nominal_amount_sold_in_lcu": "B",
-    "inflation": "%",
-    "prices": "",
-    "ind_hh_cons": "B",
-    "profits": "B",
-    # --- Newly observed household-output variables (kept commented out for now) ---
-    # "Bank equity": "£",
-    # "Bank total outstanding loans": "B",
-    # "Bank new loans fraction firms": "%",
-    # "Bank new loans fraction households consumption": "%",
-    # "Bank new loans fraction mortgages": "%",
-    # "Debt": "B",
-    # "mortgage debt": "B",
-    # "consumption loan debt": "B",
-    # "Target mortgages": "B",
-    # "Received mortgages": "B",
-    "Target consumption loans": "B",
-    "Received consumption loans": "B",
-    "Household Target Consumption": "B",
-    "Household Realised Consumption": "B",
-    "Household Target Investment": "B",
-    "Household Realised Investment": "B",
-    # "Household Extra Investment": "B",
-    "Household Consumption D": "B",
-    "Household Consumption D_nominal": "B",
-    "Household Consumption D_real": "B",
-    "Household Consumption B05": "B",
-    "Household Consumption B05_nominal": "B",
-    "Household Consumption B05_real": "B",
-    "Household Property Wealth_nominal": "B",
-    "Household Property Wealth_real": "B",
-    "CPI Level": "pp",
-    # "HPI Level": "pp",
-    "Sector Price Index D": "%",
-    "Sector Price Index B05": "%",
-    # "HH Investment Price Index": "%",
-    "GDP Deflator": "%",
-    "Retrofitted Housing Proportion": "%",
-    "Household Insolvency Rate": "%",
-    "Retrofitted Housing Proportion": "%",
-    # "Household Property Wealth": "B",
-}
 
-COL_RELATIVE_FUNCTION_MAPPING = {
-    "GDP": rate_difference,
-    "Real GDP": rate_difference,
-    "GDP_nominal": rate_difference,
-    "GDP_real": rate_difference,
-    # 'Employment Rate',
-    "Unemployment Rate": absolute_difference,
-    # 'Inequality (Gini)',
-    "Imports": rate_difference,
-    "Exports": rate_difference,
-    # 'PPI',
-    "CPI": absolute_difference,
-    # 'CFPI',
-    "Sales": rate_difference,
-    "Production": rate_difference,
-    # 'Taxes Paid on Production',
-    # 'Used Input Costs',
-    # 'Bought Input Costs',
-    # 'Operating Surplus',
-    # 'Wages',
-    # 'Inventory Changes',
-    "Profits": rate_difference,
-    "Capital Bought": rate_difference,
-    # "Household Consumption": rate_difference,
-    # 'Government Consumption',
-    # 'Taxes on Products',
-    "Gross Output": rate_difference,
-    # "Consumption Expansion Loan Debt": rate_difference,
-    # 'Mortgage Debt',
-    # 'Central Bank Policy Rate',
-    "Government Debt": rate_difference,
-    "Government Debt / GDP": absolute_difference,
-    "Government Debt_nominal": rate_difference,
-    "Government Debt_real": rate_difference,
-    "Government Debt / GDP_nominal": absolute_difference,
-    "Government Revenue": rate_difference,
-    "Government Deficit": rate_difference,
-    "Government Revenue_nominal": rate_difference,
-    "Government Revenue_real": rate_difference,
-    "Government Deficit_nominal": rate_difference,
-    "Government Deficit_real": rate_difference,
-    "Household Income": rate_difference,
-    "Household Income_nominal": rate_difference,
-    "Household Income_real": rate_difference,
-    "Household Consumption_nominal": rate_difference,
-    "Household Consumption_real": rate_difference,
-    "Household Target Consumption_nominal": rate_difference,
-    "Household Target Consumption_real": rate_difference,
-    "Household Realised Consumption_nominal": rate_difference,
-    "Household Realised Consumption_real": rate_difference,
-    # "Household Investment": rate_difference,
-    "Household Investment_nominal": rate_difference,
-    "Household Investment_real": rate_difference,
-    "Household Target Investment_nominal": rate_difference,
-    "Household Target Investment_real": rate_difference,
-    "Household Realised Investment_nominal": rate_difference,
-    "Household Realised Investment_real": rate_difference,
-    "Household Extra Investment_nominal": rate_difference,
-    "Household Extra Investment_real": rate_difference,
-    # 'HH Consumption',
-    "Household Debt Total": rate_difference,
-    "Household Debt Total_nominal": rate_difference,
-    "Household Debt Total_real": rate_difference,
-    "Household Wealth Total": rate_difference,
-    "Household Wealth Total_nominal": rate_difference,
-    "Household Wealth Total_real": rate_difference,
-    # 'HH Wealth: Property',
-    "Household Real Assets": rate_difference,
-    "Household Real Assets_nominal": rate_difference,
-    "Household Real Assets_real": rate_difference,
-    "Household Savings": rate_difference,
-    "Household Savings_nominal": rate_difference,
-    "Household Savings_real": rate_difference,
-    "real_amount_bought_as_capital_goods": rate_difference,
-    "demand": rate_difference,
-    "production": rate_difference,
-    "nominal_amount_sold_in_lcu": rate_difference,
-    "prices": rate_difference,
-    "inflation": absolute_difference,
-    "ind_hh_cons": rate_difference,
-    "profits": rate_difference,
-    "C27_to_D_sales_LCU": rate_difference,
-    # --- Newly observed household-output variables (kept commented out for now) ---
-    # "Bank equity": rate_difference,
-    # "Bank total outstanding loans": rate_difference,
-    # "Bank new loans fraction firms": absolute_difference,
-    # "Bank new loans fraction households consumption": absolute_difference,
-    # "Bank new loans fraction mortgages": absolute_difference,
-    # "Debt": rate_difference,
-    # "mortgage debt": rate_difference,
-    # "consumption loan debt": rate_difference,
-    # "Target mortgages": rate_difference,
-    # "Received mortgages": rate_difference,
-    "Target consumption loans": rate_difference,
-    "Received consumption loans": rate_difference,
-    "Household Target Consumption": rate_difference,
-    "Household Realised Consumption": rate_difference,
-    "Household Target Investment": rate_difference,
-    "Household Realised Investment": rate_difference,
-    # "Household Extra Investment": rate_difference,
-    "Household Consumption D": rate_difference,
-    "Household Consumption D_nominal": rate_difference,
-    "Household Consumption D_real": rate_difference,
-    "Household Consumption B05": rate_difference,
-    "Household Consumption B05_nominal": rate_difference,
-    "Household Consumption B05_real": rate_difference,
-    "Household Property Wealth_nominal": rate_difference,
-    "Household Property Wealth_real": rate_difference,
-    "CPI Level": absolute_difference,
-    # "HPI Level": absolute_difference,
-    "Sector Price Index D": absolute_difference,
-    "Sector Price Index B05": absolute_difference,
-    # "HH Investment Price Index": absolute_difference,
-    "GDP Deflator": absolute_difference,
-    "Retrofitted Housing Proportion": absolute_difference,
-    "Household Insolvency Rate": absolute_difference,
-    # "Household Property Wealth": rate_difference,
-}
+def _industries_with_variable(frame: pd.DataFrame, variable: str, codes: tuple[str, ...]) -> list[str]:
+    """Industry codes from ``codes`` that have ``variable`` in a MultiIndex column."""
+    if not isinstance(frame.columns, pd.MultiIndex):
+        return []
+    present = {industry for industry, name in frame.columns if name == variable}
+    return [code for code in codes if code in present]
+
 
 # The simulation's custom shallow output is the source of truth for global
 # variables. These are the additional sector-level columns appended by ccc_mc.
@@ -592,26 +358,157 @@ INDUSTRY_OUTPUT_VARIABLES = frozenset(
         "prices",
         "ind_hh_cons",
         "profits",
-        "C27_to_D_sales_LCU",
+        "C27_to_D351_sales_LCU",
     }
 )
 CUSTOM_OUTPUT_VARIABLES = frozenset(REPORTING_VARIABLES) | INDUSTRY_OUTPUT_VARIABLES
-COL_RELATIVE_FUNCTION_MAPPING = {
-    name: function for name, function in COL_RELATIVE_FUNCTION_MAPPING.items() if name in CUSTOM_OUTPUT_VARIABLES
+
+
+@dataclass(frozen=True)
+class PlotSpec:
+    """How to scale and name one series.
+
+    ``scale`` converts stored values into ``unit`` for level charts and for
+    absolute gaps. Percent changes are already in percent and are not scaled.
+    ``relative_unit`` is the y-axis text on a baseline-comparison chart.
+    """
+
+    unit: str = "£ billion"
+    scale: float = 1e-9
+    relative_function: Callable = rate_difference
+    relative_unit: str = "%"
+
+
+# Fractions stored as 0–1. The level is percent; the gap versus baseline is pp.
+_FRACTION = PlotSpec(unit="Percent", scale=100.0, relative_function=absolute_difference, relative_unit="pp")
+# Already a percent (debt/GDP) or already percentage points (risk premium).
+_PERCENT = PlotSpec(unit="Percent", scale=1.0, relative_function=absolute_difference, relative_unit="pp")
+_PP = PlotSpec(unit="pp", scale=1.0, relative_function=absolute_difference, relative_unit="pp")
+_INDEX = PlotSpec(unit="Index", scale=1.0, relative_function=absolute_difference, relative_unit="Index points")
+_MILLIONS = PlotSpec(unit="£ million", scale=1e-6)
+
+_PLOT_SPEC_OVERRIDES = {
+    "Unemployment Rate": _FRACTION,
+    "GDP Growth": _FRACTION,
+    "Central Bank Policy Rate": _FRACTION,
+    "Retrofitted Housing Proportion": _FRACTION,
+    "Household Insolvency Rate": _FRACTION,
+    "Vacancy rate": _FRACTION,
+    "Bank new loans fraction firms": _FRACTION,
+    "Bank new loans fraction households consumption": _FRACTION,
+    "Bank new loans fraction mortgages": _FRACTION,
+    "Government Debt / GDP": _PERCENT,
+    "Deficit Risk Premium (pp)": _PP,
+    "CPI Level": _INDEX,
+    "Sector Price Index Electricity": _INDEX,
+    "Sector Price Index Gas": _INDEX,
+    "Sector Price Index Oil": _INDEX,
+    "Firm average work effort": _INDEX,
+    # Industry column is prices divided by the first period, not a growth rate.
+    "inflation": _INDEX,
+    "C27_to_D351_sales_LCU": _MILLIONS,
+    "real_amount_bought_as_capital_goods": _MILLIONS,
+    "prices": PlotSpec(unit="£", scale=1.0),
 }
+
+
+def plot_spec(var_name: str) -> PlotSpec:
+    """Return plotting metadata, applying the common default when unspecified."""
+    return _PLOT_SPEC_OVERRIDES.get(var_name, PlotSpec())
+
+
+COL_RELATIVE_FUNCTION_MAPPING = {name: plot_spec(name).relative_function for name in CUSTOM_OUTPUT_VARIABLES}
 
 READABLE_INDUSTRY_VARIABLES = {
     "real_amount_bought_as_capital_goods": "Capital expenditure",
     "demand": "Demand",
     "production": "Production",
     "nominal_amount_sold_in_lcu": "Sales",
-    "inflation": "Price Inflation",
-    "prices": "Average Price",
-    "ind_hh_cons": "Household Consumption",
+    "inflation": "Price index",
+    "prices": "Average price",
+    "ind_hh_cons": "Household consumption",
     "profits": "Profits",
 }
 
-READABLE_GLOBAL_VARIABLES = lambda var_name: var_name if var_name != "C27_to_D_sales_LCU" else "C27 to D Sales"
+_TRAILING_UNIT = re.compile(r"\s*\([^)]*\)\s*$")
+
+
+def display_name(var_name: str) -> str:
+    """Series title, with nominal/real called out and no unit in the name."""
+    if var_name in READABLE_INDUSTRY_VARIABLES:
+        return READABLE_INDUSTRY_VARIABLES[var_name]
+    if var_name == "C27_to_D351_sales_LCU":
+        return "C27 to D351 sales"
+    valuation = ""
+    name = var_name
+    if name.endswith("_nominal"):
+        valuation = "nominal"
+        name = name[: -len("_nominal")]
+    elif name.endswith("_real"):
+        valuation = "real"
+        name = name[: -len("_real")]
+    name = _TRAILING_UNIT.sub("", name.replace("_", " ")).strip()
+    if valuation:
+        return f"{name}, {valuation}"
+    return name
+
+
+def axis_unit(var_name: str, relative: bool) -> str:
+    """Y-axis text. The series name stays in the title."""
+    spec = plot_spec(var_name)
+    return spec.relative_unit if relative else spec.unit
+
+
+def level_gap_unit(var_name: str) -> str:
+    """Unit for a scenario-minus-baseline gap in the series' own terms, not percent."""
+    spec = plot_spec(var_name)
+    if spec.relative_function is absolute_difference:
+        return spec.relative_unit
+    return spec.unit
+
+
+def _comparison_title(series: str, heading: str, relative: bool, level_gap: bool) -> str:
+    if level_gap:
+        return chart_title(f"{series}, difference from baseline", heading, relative=False)
+    return chart_title(series, heading, relative)
+
+
+def chart_title(series: str, heading: str, relative: bool) -> str:
+    if relative:
+        series = f"{series}, relative to baseline"
+    return f"{series}\n{heading}"
+
+
+def plotted_scale(var_name: str, relative: bool) -> float:
+    """Multiplier that puts plotted values into ``axis_unit``."""
+    spec = plot_spec(var_name)
+    if relative and spec.relative_function is rate_difference:
+        return 1.0
+    return spec.scale
+
+
+def _bar_label(var_name: str, value: float, relative: bool, unit: str | None = None) -> str:
+    if unit is None:
+        unit = axis_unit(var_name, relative)
+    if unit in {"Percent", "%"}:
+        return f"{value:.1f}%"
+    if unit == "pp":
+        return f"{value:.1f}"
+    if unit == "£ billion":
+        return _signed_money(value, "bn")
+    if unit == "£ million":
+        return _signed_money(value, "m")
+    if unit == "£":
+        return _signed_money(value, "")
+    if unit in {"Index", "Index points"}:
+        return f"{value:.2f}"
+    return f"{value:.1f}"
+
+
+def _signed_money(value: float, suffix: str) -> str:
+    sign = "-" if value < 0 else ""
+    return f"{sign}£{abs(value):.1f}{suffix}"
+
 
 READABLE_SCENARIOS = {
     "Baseline": "Baseline",
@@ -643,9 +540,39 @@ READABLE_SCENARIOS = {
 
 def readable_scenario_name(scenario_name: str) -> str:
     """Return the human-readable scenario label, falling back to the raw name."""
-    if scenario_name in READABLE_SCENARIOS:
-        return READABLE_SCENARIOS[scenario_name]
-    return scenario_name.replace("_", " ").title()
+    if scenario_name == "ff_export_phaseout":
+        return "Fossil export phase-out"
+    phaseout_suffix = "_ff_export_phaseout"
+    phaseout = scenario_name.endswith(phaseout_suffix)
+    base_name = scenario_name[: -len(phaseout_suffix)] if phaseout else scenario_name
+    if base_name in READABLE_SCENARIOS:
+        label = READABLE_SCENARIOS[base_name]
+    else:
+        label = base_name.replace("_", " ").title()
+    if phaseout:
+        return f"{label}, fossil export phase-out"
+    return label
+
+
+def scenario_colour(scenario_name: str):
+    """Return the configured colour, reusing a base scenario colour for variants."""
+    if scenario_name in SCENARIO_COLOURS:
+        return SCENARIO_COLOURS[scenario_name]
+    readable_name = (
+        scenario_name if scenario_name.endswith(", fossil export phase-out") else readable_scenario_name(scenario_name)
+    )
+    if readable_name in SCENARIO_COLOURS:
+        return SCENARIO_COLOURS[readable_name]
+
+    readable_base_name = readable_name.removesuffix(", fossil export phase-out")
+    if readable_base_name in SCENARIO_COLOURS:
+        return SCENARIO_COLOURS[readable_base_name]
+
+    base_name = scenario_name.removesuffix("_ff_export_phaseout")
+    return SCENARIO_COLOURS.get(
+        readable_scenario_name(base_name),
+        (90 / 250, 90 / 250, 90 / 250),
+    )
 
 
 SCENARIO_COLOURS = {
@@ -672,15 +599,6 @@ SCENARIO_COLOURS = {
     "CAPEX shocks: firms & household subsidies": (255 / 255, 172 / 255, 0 / 255),
     "Energy shocks": (90 / 255, 150 / 255, 90 / 255),
 }
-
-
-def relative_str(var_name):
-    agg_func = inspect.getsource(COL_RELATIVE_FUNCTION_MAPPING[var_name])
-    if agg_func.startswith("absolute"):
-        if VAR_PREFIX[var_name] is None and VAR_SUFFIX[var_name] is None:
-            return "difference from Baseline"
-        return f"difference from Baseline ({VAR_PREFIX[var_name]}{VAR_SUFFIX[var_name]})"
-    return "% change from Baseline"
 
 
 def resolve_results_dirs(results_folder: str | Path):
@@ -863,6 +781,23 @@ def relative_runs(
     )
 
 
+def industry_level_gaps(absolute_scenarios: dict[str, pd.DataFrame]) -> dict[str, pd.DataFrame]:
+    """Scenario minus baseline for industry columns, in the stored units."""
+    if "Baseline" not in absolute_scenarios:
+        return {}
+    baseline = absolute_scenarios["Baseline"]
+    gaps = {}
+    for scenario, shock in absolute_scenarios.items():
+        if scenario == "Baseline":
+            continue
+        columns = [column for column in shock.columns if column[0] != "Global" and column in baseline.columns]
+        if not columns:
+            continue
+        common = shock.index.intersection(baseline.index)
+        gaps[scenario] = shock.loc[common, columns] - baseline.loc[common, columns]
+    return gaps
+
+
 def relative_runs_by_scenario(scenarios):
 
     if "Baseline" not in scenarios:
@@ -885,13 +820,146 @@ def agg_by_cb_periods(df):
 
     df.drop(("Time", ""), axis=1, inplace=True)
 
-    df = df.loc[(df[("Carbon Budget Period", "")] != "Spin-up") & (df[("Carbon Budget Period", "")] != "CB8+")]
+    df = df.loc[df[("Carbon Budget Period", "")].isin(CB_PERIOD_ORDER)]
 
     df = df.groupby([("Seed", ""), ("Carbon Budget Period", "")]).mean()  # for each run calculate average over each CB
 
     df.index.names = ["Seed", "Carbon Budget Period"]
 
     return df
+
+
+def _new_axes():
+    fig, ax = plt.subplots(figsize=(11, 6), layout="constrained")
+    return fig, ax
+
+
+def _intervals(confidence_intervals: list | None) -> tuple[tuple[int, int], tuple[int, int] | None]:
+    limits = sorted(confidence_intervals or [10, 90])
+    outer = (limits[0], limits[-1])
+    inner = (limits[1], limits[-2]) if len(limits) == 4 else None
+    return outer, inner
+
+
+# Quarter-start dates. 2050 Q2 is 1 April, so this drops 2050 Q2–Q4.
+SERIES_END = pd.Timestamp("2050-04-01")
+SERIES_XLIM = (dt.datetime(2014, 1, 1), SERIES_END.to_pydatetime())
+
+
+def _clip_time_series(frame: pd.DataFrame) -> pd.DataFrame:
+    """Keep quarters up to and including 2050 Q1."""
+    return frame.loc[frame["Time"] < SERIES_END]
+
+
+def _scale_frame(frame: pd.DataFrame, var_name: str, relative: bool) -> None:
+    scale = plotted_scale(var_name, relative)
+    if scale != 1.0:
+        frame["value"] = frame["value"] * scale
+
+
+def _format_time_axis(ax) -> None:
+    locator = mdates.AutoDateLocator()
+    ax.xaxis.set_major_locator(locator)
+    ax.xaxis.set_major_formatter(mdates.ConciseDateFormatter(locator))
+    ax.set_xlabel("")
+
+
+def _mark_shock(ax, scenario_name: str) -> None:
+    if scenario_name == "Baseline":
+        return
+    # Date numbers, not datetime objects: constrained layout cannot transform those.
+    shock = mdates.date2num(dt.datetime(2025, 1, 1))
+    ax.axvline(shock, linestyle="--", color="0.45", linewidth=0.8, zorder=0)
+    ax.annotate(
+        "CCC shock",
+        xy=(shock, 0.98),
+        xytext=(6, 0),
+        textcoords="offset points",
+        xycoords=("data", "axes fraction"),
+        color="0.45",
+        va="top",
+        ha="left",
+        fontsize=9,
+    )
+
+
+def _legend_outside(ax) -> None:
+    if ax.get_legend() is None:
+        return
+    ax.legend(bbox_to_anchor=(1.02, 1), loc="upper left", borderaxespad=0, frameon=False)
+
+
+def _finish(fig, ax, results_path: Path, name: str) -> None:
+    sns.despine(ax=ax)
+    for side in ("left", "bottom"):
+        ax.spines[side].set_linewidth(1.8)
+    ax.tick_params(width=1.6, length=6)
+    ax.xaxis.label.set_fontweight("bold")
+    ax.yaxis.label.set_fontweight("bold")
+    for label in (*ax.get_xticklabels(), *ax.get_yticklabels()):
+        label.set_fontweight("bold")
+    save_plot(fig, results_path, name)
+
+
+def _lineplot(ax, data, confidence_intervals, **kwargs):
+    """Median line with a light outer band. A darker inner band is drawn by the caller."""
+    outer, inner = _intervals(confidence_intervals)
+    sns.lineplot(
+        data=data,
+        linewidth=2,
+        errorbar=("pi", outer[1] - outer[0]),
+        err_kws={"alpha": 0.12 if inner else 0.2, "linewidth": 0},
+        ax=ax,
+        **kwargs,
+    )
+    return inner
+
+
+def _fill_inner_band(ax, data, inner: tuple[int, int], color) -> None:
+    low, high = inner
+    quantiles = data.groupby("Time")["value"].quantile([low / 100, high / 100]).unstack()
+    ax.fill_between(
+        quantiles.index,
+        quantiles[low / 100],
+        quantiles[high / 100],
+        color=color,
+        alpha=0.28,
+        linewidth=0,
+        zorder=2,
+    )
+
+
+def _raise_median(ax) -> None:
+    for line in ax.lines:
+        line.set_zorder(4)
+
+
+def _annotate_bar_ends(ax, containers, label_for) -> None:
+    labelled = False
+    for container in containers:
+        if not hasattr(container, "datavalues"):
+            continue
+        for rect, val in zip(container, container.datavalues):
+            if np.isnan(val):
+                continue
+            above = val >= 0
+            ax.annotate(
+                label_for(val),
+                (rect.get_x() + rect.get_width() / 2, rect.get_height()),
+                xytext=(0, 4 if above else -4),
+                textcoords="offset points",
+                va="bottom" if above else "top",
+                ha="center",
+                fontsize=9,
+                color="0.15",
+                bbox={"boxstyle": "round,pad=0.15", "fc": "white", "ec": "none", "alpha": 0.9},
+            )
+            labelled = True
+    if not labelled:
+        return
+    ymin, ymax = ax.get_ylim()
+    pad = (ymax - ymin) * 0.1
+    ax.set_ylim(ymin - pad, ymax + pad)
 
 
 def plot_line(
@@ -903,102 +971,36 @@ def plot_line(
     central_line: str = "median",
     confidence_intervals: list | None = None,
 ):
-    """
-    Produce & Save Line chart of single scenario (absolute/relative to baseline)
-        with confidence intervals & descriptive labels & title.
-
-    Args:
-        results_path: Path - Path for relevant plot folder
-        scenario_data: dataframe of all runs and all vars
-        scenario_name: str - name for labels/title
-        var_name: str - filter data & set labels/title
-        relative: bool - whether the data being passed is relative to baseline or absolute
-        central_line: str - name of estimator function to use for plotting central line
-        confidence_intervals: list of integers used as quantiles for confidence intervals
-    """
-
-    # filter data to relevant variable & rename (var_level, var_name) = 'variable'
-    scenario_data = scenario_data.loc[:, [pd.IndexSlice["Global", var_name]]]
+    """Line chart of one global series, median across seeds, with percentile bands."""
+    scenario_data = scenario_data.loc[:, [pd.IndexSlice["Global", var_name]]].copy()
     scenario_data.columns = pd.Index(["value"])
-    scenario_data = scenario_data.reset_index()
+    scenario_data = _clip_time_series(scenario_data.reset_index())
+    _scale_frame(scenario_data, var_name, relative)
+    seaborn_data = scenario_data.drop("Seed", axis=1)
 
-    # Reindex & drop differentiating 'Seed' for seaborn estimator func
-    seaborn_data = scenario_data.copy().drop("Seed", axis=1)
-
-    if confidence_intervals == None:
-        confidence_intervals = [10, 90]
-
-    # define seaborn errorbars method
-    seaborn_ci = ("pi", max(confidence_intervals) - min(confidence_intervals))
-
-    manual_ci = None
-    # define optional second set of error bars
-    if len(confidence_intervals) == 4:
-        # get remaining CI limits
-        manual_ci = sorted(confidence_intervals)[1:-1]  # inner two quantiles
-        # calculate upper and lower quantiles for manual CIs from raw data
-        ci_data = (
-            scenario_data.copy()
-            .groupby("Time")["value"]
-            .agg([(f"q{i}", lambda x, _i=i: x.quantile(_i / 100)) for i in manual_ci])
-        )
-
-    fig, ax = plt.subplots(figsize=(12, 5))
-
-    # plot seaborn line with automated estimator & CIs
-    g = sns.lineplot(
-        data=seaborn_data,
+    fig, ax = _new_axes()
+    colour = scenario_colour(scenario_name)
+    inner = _lineplot(
+        ax,
+        seaborn_data,
+        confidence_intervals,
         x="Time",
         y="value",
-        color=SCENARIO_COLOURS[scenario_name],
-        errorbar=seaborn_ci,
+        color=colour,
         estimator=central_line,
-        ax=ax,
     )
+    if inner:
+        _fill_inner_band(ax, scenario_data, inner, colour)
+    _raise_median(ax)
+    _mark_shock(ax, scenario_name)
 
-    # Add optional second set of error_bars
-    if manual_ci:
-        ax.fill_between(
-            ci_data.index,
-            ci_data[f"q{manual_ci[0]}"],
-            ci_data[f"q{manual_ci[1]}"],
-            color=SCENARIO_COLOURS[scenario_name],
-            alpha=0.2,
-            linewidth=0,
-            label=f"{abs(manual_ci[0]-manual_ci[1])}% CI",
-            zorder=3,
-        )
-
-    if scenario_name != "Baseline":
-        # Add Shock start line
-        ax.axvline(x=dt.datetime(2025, 1, 1), linestyle="--", color="grey")
-        ax.text(
-            dt.datetime(2025, 1, 1),
-            0.97,
-            " CCC shock start",
-            color="grey",
-            rotation=0,
-            va="top",
-            ha="left",
-            transform=ax.get_xaxis_transform(),
-        )
-
-    # Create Labels
-    var_str = READABLE_GLOBAL_VARIABLES(var_name)  # readable variable info
-
-    if relative:
-        # add readable description of shock relative to baseline
-        rel_str = relative_str(var_name)
-        y_axis = var_str + f" ({rel_str})"
-        var_str += " relative to Baseline"
-    else:
-        y_axis = var_str + f" ({VAR_PREFIX[var_name]}{VAR_SUFFIX[var_name]})"
-
-    title = f"{var_str}\n{scenario_name}"
-
-    g.set(xlim=(dt.datetime(2014, 1, 1), dt.datetime(2051, 1, 1)), xlabel="Date", ylabel=y_axis, title=title)
-
-    save_plot(fig, results_path, var_name)
+    ax.set(
+        xlim=SERIES_XLIM,
+        ylabel=axis_unit(var_name, relative),
+        title=chart_title(display_name(var_name), scenario_name, relative),
+    )
+    _format_time_axis(ax)
+    _finish(fig, ax, results_path, var_name)
 
 
 def plot_industry_line(
@@ -1008,6 +1010,7 @@ def plot_industry_line(
     industry_code: str,
     var_name: str,
     relative: bool = False,
+    level_gap: bool = False,
     central_line: str = "median",
     confidence_intervals: list | None = None,
 ):
@@ -1016,50 +1019,38 @@ def plot_industry_line(
     if column not in scenario_data.columns:
         return
 
-    scenario_data = scenario_data.loc[:, [pd.IndexSlice[industry_code, var_name]]]
+    scenario_data = scenario_data.loc[:, [pd.IndexSlice[industry_code, var_name]]].copy()
     scenario_data.columns = pd.Index(["value"])
-    scenario_data = scenario_data.reset_index()
-    seaborn_data = scenario_data.copy().drop("Seed", axis=1)
+    scenario_data = _clip_time_series(scenario_data.reset_index())
+    _scale_frame(scenario_data, var_name, relative=False if level_gap else relative)
+    seaborn_data = scenario_data.drop("Seed", axis=1)
 
-    if confidence_intervals is None:
-        confidence_intervals = [10, 90]
-    seaborn_ci = ("pi", max(confidence_intervals) - min(confidence_intervals))
-
-    fig, ax = plt.subplots(figsize=(12, 5))
-    g = sns.lineplot(
-        data=seaborn_data,
+    fig, ax = _new_axes()
+    colour = scenario_colour(scenario_name)
+    inner = _lineplot(
+        ax,
+        seaborn_data,
+        confidence_intervals,
         x="Time",
         y="value",
-        color=SCENARIO_COLOURS[scenario_name],
-        errorbar=seaborn_ci,
+        color=colour,
         estimator=central_line,
-        ax=ax,
     )
-
-    if scenario_name != "Baseline":
-        ax.axvline(x=dt.datetime(2025, 1, 1), linestyle="--", color="grey")
-        ax.text(
-            dt.datetime(2025, 1, 1),
-            0.97,
-            " CCC shock start",
-            color="grey",
-            rotation=0,
-            va="top",
-            ha="left",
-            transform=ax.get_xaxis_transform(),
-        )
+    if inner:
+        _fill_inner_band(ax, scenario_data, inner, colour)
+    _raise_median(ax)
+    _mark_shock(ax, scenario_name)
+    if level_gap:
+        ax.axhline(0.0, color="0.4", linewidth=0.9, zorder=1)
 
     industry_label = INDUSTRIES.get(industry_code, industry_code)
-    var_str = f"{READABLE_INDUSTRY_VARIABLES.get(var_name, var_name)} ({industry_label})"
-    if relative:
-        y_axis = var_str + f" ({relative_str(var_name)})"
-        var_str += " relative to Baseline"
-    else:
-        y_axis = var_str + f" ({VAR_PREFIX[var_name]}{VAR_SUFFIX[var_name]})"
-
-    title = f"{var_str}\n{scenario_name}"
-    g.set(xlim=(dt.datetime(2014, 1, 1), dt.datetime(2051, 1, 1)), xlabel="Date", ylabel=y_axis, title=title)
-    save_plot(fig, results_path, f"{industry_code}_{var_name}")
+    ax.set(
+        xlim=SERIES_XLIM,
+        ylabel=level_gap_unit(var_name) if level_gap else axis_unit(var_name, relative),
+        title=_comparison_title(f"{display_name(var_name)}, {industry_label}", scenario_name, relative, level_gap),
+    )
+    _format_time_axis(ax)
+    _finish(fig, ax, results_path, f"{industry_code}_{var_name}")
 
 
 def plot_price_lines(
@@ -1067,110 +1058,194 @@ def plot_price_lines(
     scenario_data: pd.DataFrame,
     scenario_name: str,
     relative: bool = False,
+    level_gap: bool = False,
     central_line: str = "median",
     confidence_intervals: list | None = None,
 ):
-    """
-    Produce & Save Line chart of single scenario (absolute/relative to baseline)
-        with confidence intervals & descriptive labels & title.
-
-    Args:
-        results_path: Path - Path for relevant plot folder
-        scenario_data: dataframe of all runs and all vars
-        scenario_name: str - name for labels/title
-        relative: bool - whether the data being passed is relative to baseline or absolute
-        central_line: str - name of estimator function to use for plotting central line
-        confidence_intervals: list of integers used as quantiles for confidence intervals
-    """
-
-    # filter data to prices for industryies: C19, B05, D and convert to long format
-    scenario_data = scenario_data.loc[:, pd.IndexSlice[["C19", "B05", "D"], "prices"]]
+    """Coal, petroleum, electricity, and gas prices on one chart."""
+    codes = _industries_with_variable(scenario_data, "prices", _ENERGY_PRICE_CODES)
+    if not codes:
+        return
+    labels = [INDUSTRIES.get(code, code) for code in codes]
+    scenario_data = scenario_data.loc[:, pd.IndexSlice[codes, "prices"]].copy()
     scenario_data = (
-        scenario_data.melt(
-            var_name="Industry",
-            ignore_index=False,
-            col_level=0,
-            # Reindex & drop differentiating 'Seed' for seaborn estimator func
-        )
-        .reset_index()
-        .drop("Seed", axis=1)
+        scenario_data.melt(var_name="Industry", ignore_index=False, col_level=0).reset_index().drop("Seed", axis=1)
     )
     scenario_data["Industry"] = scenario_data["Industry"].replace(INDUSTRIES)
+    scenario_data = _clip_time_series(scenario_data)
+    _scale_frame(scenario_data, "prices", relative=False if level_gap else relative)
 
-    if confidence_intervals == None:
-        confidence_intervals = [10, 90]
-
-    # define seaborn errorbars method
-    seaborn_ci = ("pi", max(confidence_intervals) - min(confidence_intervals))
-
-    manual_ci = None
-    # define optional second set of error bars
-    if len(confidence_intervals) == 4:
-        # get remaining CI limits
-        manual_ci = sorted(confidence_intervals)[1:-1]  # inner two quantiles
-        # calculate upper and lower quantiles for manual CIs from raw data
-        ci_data = scenario_data.groupby("Time", "Industry")["value"].agg(
-            [(f"q{i}", lambda x, _i=i: x.quantile(_i / 100)) for i in manual_ci]
-        )
-
-    fig, ax = plt.subplots(figsize=(12, 5))
-
-    # plot seaborn line with automated estimator & CIs
-    g = sns.lineplot(
-        data=scenario_data,
+    fig, ax = _new_axes()
+    inner = _lineplot(
+        ax,
+        scenario_data,
+        confidence_intervals,
         x="Time",
         y="value",
         hue="Industry",
-        palette=sns.color_palette(["black", "blue", "green"]),
-        hue_order=["Coal & Gas", "Petroleum", "Electricity"],
-        errorbar=seaborn_ci,
+        palette=[_ENERGY_PRICE_COLOURS[code] for code in codes],
+        hue_order=labels,
         estimator=central_line,
-        ax=ax,
     )
-
-    # Add optional second set of error_bars
-    if manual_ci:
-        for i, industry in enumerate(["B05", "C19", "D"]):
+    if inner:
+        low, high = (inner[0] / 100, inner[1] / 100)
+        quantiles = scenario_data.groupby(["Time", "Industry"])["value"].quantile([low, high]).unstack()
+        for code in codes:
+            label = INDUSTRIES.get(code, code)
+            industry_ci = quantiles.xs(label, level="Industry")
             ax.fill_between(
-                ci_data.index,
-                ci_data.loc[ci_data["Industry"] == industry, f"q{manual_ci[0]}"],
-                ci_data[ci_data["Industry"] == industry, f"q{manual_ci[1]}"],
-                color=sns.color_palette(["blue", "black", "green"])[i],
-                alpha=0.2,
+                industry_ci.index,
+                industry_ci[low],
+                industry_ci[high],
+                color=_ENERGY_PRICE_COLOURS[code],
+                alpha=0.28,
                 linewidth=0,
-                zorder=3,
+                zorder=2,
             )
+    _raise_median(ax)
+    _mark_shock(ax, scenario_name)
+    _legend_outside(ax)
+    if level_gap:
+        ax.axhline(0.0, color="0.4", linewidth=0.9, zorder=1)
 
-    if scenario_name != "Baseline":
-        # Add Shock start line
-        ax.axvline(x=dt.datetime(2025, 1, 1), linestyle="--", color="grey")
-        ax.text(
-            dt.datetime(2025, 1, 1),
-            0.97,
-            " CCC shock start",
-            color="grey",
-            rotation=0,
-            va="top",
-            ha="left",
-            transform=ax.get_xaxis_transform(),
+    ax.set(
+        xlim=SERIES_XLIM,
+        ylabel=level_gap_unit("prices") if level_gap else axis_unit("prices", relative),
+        title=_comparison_title(display_name("prices"), scenario_name, relative, level_gap),
+    )
+    _format_time_axis(ax)
+    _finish(fig, ax, results_path, "energy_prices")
+
+
+def _level_series(
+    frame: pd.DataFrame, column: tuple[str, str], scenario_label: str, var_name: str
+) -> pd.DataFrame | None:
+    """One absolute series, clipped and scaled, tagged with its scenario label."""
+    if column not in frame.columns:
+        return None
+    data = frame.loc[:, [column]].copy()
+    data.columns = pd.Index(["value"])
+    data = _clip_time_series(data.reset_index())
+    _scale_frame(data, var_name, relative=False)
+    data["Scenario"] = scenario_label
+    return data
+
+
+def plot_overlay_line(
+    results_path: Path,
+    baseline_data: pd.DataFrame,
+    scenario_data: pd.DataFrame,
+    scenario_name: str,
+    var_name: str,
+    industry_code: str | None = None,
+    central_line: str = "median",
+    confidence_intervals: list | None = None,
+):
+    """Absolute baseline and one scenario on the same axis, each in its own colour."""
+    column = ("Global", var_name) if industry_code is None else (industry_code, var_name)
+    series = [
+        part
+        for part in (
+            _level_series(baseline_data, column, "Baseline", var_name),
+            _level_series(scenario_data, column, scenario_name, var_name),
         )
+        if part is not None
+    ]
+    if len(series) < 2:
+        return
+    combined = pd.concat(series, ignore_index=True)
+    hue_order = ["Baseline", scenario_name]
+    palette = [scenario_colour(name) for name in hue_order]
 
-    # Create Labels
-    var_str = READABLE_INDUSTRY_VARIABLES["prices"]  # readable variable info
+    fig, ax = _new_axes()
+    inner = _lineplot(
+        ax,
+        combined.drop(columns="Seed"),
+        confidence_intervals,
+        x="Time",
+        y="value",
+        hue="Scenario",
+        hue_order=hue_order,
+        palette=palette,
+        estimator=central_line,
+    )
+    if inner:
+        for name, colour in zip(hue_order, palette):
+            _fill_inner_band(ax, combined.loc[combined["Scenario"] == name], inner, colour)
+    _raise_median(ax)
+    _mark_shock(ax, scenario_name)
+    _legend_outside(ax)
 
-    if relative:
-        # add readable description of shock relative to baseline
-        rel_str = relative_str("prices")
-        y_axis = var_str + f" ({rel_str})"
-        var_str += " relative to Baseline"
+    if industry_code is None:
+        series_name = display_name(var_name)
+        file_name = var_name
     else:
-        y_axis = var_str + f" ({VAR_PREFIX['prices']}{VAR_SUFFIX['prices']})"
+        series_name = f"{display_name(var_name)}, {INDUSTRIES.get(industry_code, industry_code)}"
+        file_name = f"{industry_code}_{var_name}"
+    ax.set(
+        xlim=SERIES_XLIM,
+        ylabel=axis_unit(var_name, relative=False),
+        title=chart_title(series_name, f"{scenario_name} and baseline", relative=False),
+    )
+    _format_time_axis(ax)
+    _finish(fig, ax, results_path, file_name)
 
-    title = f"{var_str}\n{scenario_name}"
 
-    g.set(xlim=(dt.datetime(2014, 1, 1), dt.datetime(2051, 1, 1)), xlabel="Date", ylabel=y_axis, title=title)
+def plot_overlay_price_lines(
+    results_path: Path,
+    baseline_data: pd.DataFrame,
+    scenario_data: pd.DataFrame,
+    scenario_name: str,
+    central_line: str = "median",
+    confidence_intervals: list | None = None,
+):
+    """Energy prices for baseline (dashed) and one scenario (solid), coloured by industry."""
+    present = set(_industries_with_variable(baseline_data, "prices", _ENERGY_PRICE_CODES)) & set(
+        _industries_with_variable(scenario_data, "prices", _ENERGY_PRICE_CODES)
+    )
+    codes = [code for code in _ENERGY_PRICE_CODES if code in present]
+    if not codes:
+        return
 
-    save_plot(fig, results_path, "B05_C19_D_prices")
+    def melt_prices(frame: pd.DataFrame, label: str) -> pd.DataFrame:
+        data = frame.loc[:, pd.IndexSlice[codes, "prices"]].copy()
+        data = data.melt(var_name="Industry", ignore_index=False, col_level=0).reset_index().drop("Seed", axis=1)
+        data["Industry"] = data["Industry"].replace(INDUSTRIES)
+        data = _clip_time_series(data)
+        _scale_frame(data, "prices", relative=False)
+        data["Scenario"] = label
+        return data
+
+    combined = pd.concat(
+        [melt_prices(baseline_data, "Baseline"), melt_prices(scenario_data, scenario_name)],
+        ignore_index=True,
+    )
+    labels = [INDUSTRIES.get(code, code) for code in codes]
+    fig, ax = _new_axes()
+    _lineplot(
+        ax,
+        combined,
+        confidence_intervals,
+        x="Time",
+        y="value",
+        hue="Industry",
+        hue_order=labels,
+        style="Scenario",
+        style_order=["Baseline", scenario_name],
+        dashes={"Baseline": (4, 2), scenario_name: (None, None)},
+        palette=[_ENERGY_PRICE_COLOURS[code] for code in codes],
+        estimator=central_line,
+    )
+    _raise_median(ax)
+    _mark_shock(ax, scenario_name)
+    _legend_outside(ax)
+    ax.set(
+        xlim=SERIES_XLIM,
+        ylabel=axis_unit("prices", relative=False),
+        title=chart_title(display_name("prices"), f"{scenario_name} and baseline", relative=False),
+    )
+    _format_time_axis(ax)
+    _finish(fig, ax, results_path, "energy_prices")
 
 
 def plot_comparison_bar(
@@ -1180,87 +1255,46 @@ def plot_comparison_bar(
     central_line="median",
     confidence_intervals: list | None = None,
 ):
-    """
-    Plot & save bar chart of all scenarios (relative to baseline) side by side for CB5, CB6, CB7 periods
-        with deafult confidence intervals q10-q90 and descriptive labels & title.
-
-    Args:
-        results_path: Path - Path for relevant plot folder
-        scenarios_data: dataframe of all scenarios, all runs and all vars by CB period
-        var_name: str - filter data & set labels/title
-        central_line: str - name of estimator function to use for plotting central line
-    """
+    """Bar chart of every scenario against baseline, for CB5 through CB8."""
     scenario_order = list(scenarios_data.keys())
-
-    # Combine all scenario dataframes into one dataframe with new index level = 'Scenario'
     scenarios_data = pd.concat(
         [*scenarios_data.values()],
-        keys=[READABLE_SCENARIOS[s] for s in scenario_order],
+        keys=[readable_scenario_name(s) for s in scenario_order],
         names=["Scenario", "Seed", "Carbon Budget Period"],
-        # filter data by variable & rename (var_level, var_name)='value'
     ).loc[:, [pd.IndexSlice["Global", var_name]]]
     scenarios_data.columns = pd.Index(["value"])
-
-    # Reindex & drop differentiating 'Seed' for seaborn estimator func
     seaborn_data = scenarios_data.reset_index().drop("Seed", axis=1)
+    _scale_frame(seaborn_data, var_name, relative=True)
 
-    if confidence_intervals == None:
-        confidence_intervals = [10, 90]
-
-    # define seaborn errorbars method
-    seaborn_ci = ("pi", max(confidence_intervals) - min(confidence_intervals))
-
+    outer, _inner = _intervals(confidence_intervals)
     scenario_names = [s for s in scenario_order if s != "Baseline"]
-    hue_order = [READABLE_SCENARIOS[s] for s in scenario_names]
-    palette = sns.color_palette([SCENARIO_COLOURS[scenario] for scenario in hue_order])
+    period_order = [period for period in CB_PERIOD_ORDER if period in set(seaborn_data["Carbon Budget Period"])]
 
-    fig, ax = plt.subplots(figsize=(12, 5))
-
-    # Plot seaborn bar chart by CB Period & scenario with confidence intervals 10-90
-    g = sns.barplot(
+    fig, ax = _new_axes()
+    sns.barplot(
         seaborn_data,
         x="Carbon Budget Period",
         y="value",
         hue="Scenario",
-        hue_order=hue_order,
-        palette=palette,
-        errorbar=seaborn_ci,
+        order=period_order,
+        hue_order=[readable_scenario_name(s) for s in scenario_names],
+        palette=[scenario_colour(s) for s in scenario_names],
+        errorbar=("pi", outer[1] - outer[0]),
         estimator=central_line,
         ax=ax,
     )
-
     ax.axhline(0.0, color="0.4", linewidth=0.9, zorder=1)
-
-    for c in g.containers:
-        for i, r in enumerate(c):
-            val = c.datavalues[i]
-            if np.isnan(val):
-                continue
-            label = "%.1f%%" % val
-            y_offset = 5 if val >= 0 else -5
-            va = "bottom" if val >= 0 else "top"
-            ax.annotate(
-                label,
-                (r.get_center()[0], 0),
-                (0, y_offset),
-                textcoords="offset points",
-                va=va,
-                ha="center",
-                fontsize=10,
-                color="white",
-            )
-
-    # Create labels
-    var_str = READABLE_GLOBAL_VARIABLES(var_name)  # readable variable info
-    var_str += " relative to Baseline"
-    y_axis = var_str + f" ({relative_str(var_name)})"
-
-    # Create title from readable strings
-    title = f"{var_str}\nComparison of Scenarios at each Carbon Budget Period"
-
-    g.set(xlabel="Carbon Budget Period", ylabel=y_axis, title=title)
-
-    save_plot(fig, results_path, var_name)
+    ax.set_xticks(
+        ax.get_xticks(),
+        [f"{period}\n{CB_PERIOD_RANGES[period]}" for period in period_order],
+    )
+    _legend_outside(ax)
+    ax.set(
+        xlabel="Carbon budget",
+        ylabel=axis_unit(var_name, relative=True),
+        title=chart_title(display_name(var_name), "Scenarios by carbon budget", relative=True),
+    )
+    _finish(fig, ax, results_path, var_name)
 
 
 def plot_cb7_industry_bar(
@@ -1269,20 +1303,15 @@ def plot_cb7_industry_bar(
     scenario_name: str,
     var_name: str,
     relative: bool = True,
+    level_gap: bool = False,
     central_line="median",
     confidence_intervals: list | None = None,
     n_industries=10,
 ):
-    # filter by variable name and CB7
-    industry_data = scenario_data.loc[
-        pd.IndexSlice[:, "CB7: 2038 Q1 - 2042 Q4"], pd.IndexSlice[:, var_name]
-    ].reset_index()
-
+    industry_data = scenario_data.loc[pd.IndexSlice[:, "CB7"], pd.IndexSlice[:, var_name]].reset_index()
     industry_data.columns = industry_data.columns.droplevel(level=1)
-
     industry_data.drop("Carbon Budget Period", axis=1, inplace=True)
 
-    # Reformat data wide to long and drop differentiating 'Seed'
     seaborn_data = (
         industry_data.reset_index()
         .melt(id_vars=["Seed"], value_vars=list(set(industry_data.columns) - {"Seed"}), var_name="Industry")
@@ -1290,89 +1319,42 @@ def plot_cb7_industry_bar(
         .drop("Seed", axis=1)
     )
     seaborn_data["Industry"] = seaborn_data["Industry"].replace(INDUSTRIES)
+    _scale_frame(seaborn_data, var_name, relative=False if level_gap else relative)
 
-    if confidence_intervals == None:
-        confidence_intervals = [10, 90]
-
-    # define seaborn errorbars method
-    seaborn_ci = ("pi", max(confidence_intervals) - min(confidence_intervals))
-
-    fig, ax = plt.subplots(figsize=(12, 5))
-
-    # Calculate order of industries
+    outer, _inner = _intervals(confidence_intervals)
     ordered_industries = (
-        industry_data.drop("Seed", axis=1)
-        .median(axis=0)  # series of meadian CB7 values indexed by industry code
-        .abs()
-        .sort_values(ascending=False)  # sort by meadian CB7 values
-        .index.map(INDUSTRIES)  # get industry codes
+        industry_data.drop("Seed", axis=1).median(axis=0).abs().sort_values(ascending=False).index.map(INDUSTRIES)
     )
-
     if n_industries:
-        # Filter top n industries
         ordered_industries = ordered_industries[:n_industries]
         seaborn_data = seaborn_data.loc[seaborn_data["Industry"].isin(ordered_industries)]
 
-    # Plot seaborn bar chart by industry with confidence intervals q10-q90
-    g = sns.barplot(
+    fig, ax = _new_axes()
+    bars = sns.barplot(
         seaborn_data,
         x="Industry",
         y="value",
-        color=SCENARIO_COLOURS[scenario_name],
-        errorbar=seaborn_ci,
+        color=scenario_colour(scenario_name),
+        errorbar=("pi", outer[1] - outer[0]),
         order=ordered_industries,
         estimator=central_line,
         ax=ax,
     )
-
     ax.axhline(0.0, color="0.4", linewidth=0.9, zorder=1)
+    unit = level_gap_unit(var_name) if level_gap else axis_unit(var_name, relative)
+    _annotate_bar_ends(ax, bars.containers, lambda value: _bar_label(var_name, value, relative, unit))
 
-    if relative:
-        label_func = lambda v: ("%.1f%%" % v)
-    else:
-        scale = 1e-6 if VAR_SUFFIX[var_name] == "M" else 1e-9 if VAR_SUFFIX[var_name] == "B" else 1
-        label_func = lambda v: VAR_PREFIX[var_name] + ("%.1f" % (v * scale)) + VAR_SUFFIX[var_name]
-
-    for c in g.containers:
-        for i, r in enumerate(c):
-            val = c.datavalues[i]
-            if np.isnan(val):
-                continue
-            label = label_func(val)
-            y_offset = 5 if val >= 0 else -5
-            va = "bottom" if val >= 0 else "top"
-            ax.annotate(
-                label,
-                (r.get_center()[0], 0),
-                (0, y_offset),
-                textcoords="offset points",
-                va=va,
-                ha="center",
-                fontsize=10,
-                color="white",
-            )
-
-    # Create labels
-    var_str = f"{READABLE_INDUSTRY_VARIABLES.get(var_name, var_name)}"  # readable variable info
-
-    if relative:
-        # add readable description of shock relative to baseline
-        rel_str = relative_str(var_name)
-        y_axis = var_str + f" ({rel_str})"
-        var_str += " relative to Baseline"
-    else:
-        y_axis = var_str + f" ({VAR_PREFIX.get(var_name, '')}{VAR_SUFFIX.get(var_name, '')})"
-
-    ind_str = "industries" if n_industries is None else f"top {n_industries} industries"
-    # Create title
-    title = f"{var_str}\nCB7 period average, across {ind_str} for {scenario_name}"
-
-    g.set(xlabel="Industry", ylabel=y_axis, title=title)
+    ind_str = "all industries" if n_industries is None else f"top {n_industries} industries"
+    ax.set(
+        xlabel="Industry",
+        ylabel=unit,
+        title=_comparison_title(
+            display_name(var_name), f"CB7 average, {ind_str}, {scenario_name}", relative, level_gap
+        ),
+    )
     ax.tick_params(axis="x", rotation=45)
     plt.setp(ax.get_xticklabels(), ha="right")
-
-    fig.tight_layout()
-    save_plot(fig, results_path, var_name)
+    _finish(fig, ax, results_path, var_name)
 
 
 def line_plot_tasks(
@@ -1386,7 +1368,7 @@ def line_plot_tasks(
     if scenario_name not in scenarios_data:
         return []
     df = scenarios_data[scenario_name]
-    readable = READABLE_SCENARIOS[scenario_name]
+    readable = readable_scenario_name(scenario_name)
     path = str(scenario_plots_folder)
     return [
         ("line", path, frame_key, readable, var_name, relative, confidence_intervals)
@@ -1402,19 +1384,17 @@ def industry_bar_plot_tasks(
     scenario_name: str,
     relative: bool,
     confidence_intervals: list | None = None,
+    kind: str = "industry_bar",
 ) -> list[tuple]:
     if scenario_name not in scenarios_data:
         return []
     df = scenarios_data[scenario_name]
-    readable = READABLE_SCENARIOS[scenario_name]
+    readable = readable_scenario_name(scenario_name)
     path = str(scenario_plots_folder)
     industry_vars = list(
         dict.fromkeys(var_name for var_level, var_name in df.columns if var_level != "Global" and var_name != "prices")
     )
-    return [
-        ("industry_bar", path, frame_key, readable, var_name, relative, confidence_intervals)
-        for var_name in industry_vars
-    ]
+    return [(kind, path, frame_key, readable, var_name, relative, confidence_intervals) for var_name in industry_vars]
 
 
 def all_line_plots(
@@ -1434,7 +1414,7 @@ def all_line_plots(
         plot_line(
             results_path=scenario_plots_folder,
             scenario_data=df,
-            scenario_name=READABLE_SCENARIOS[scenario_name],
+            scenario_name=readable_scenario_name(scenario_name),
             var_name=var_name,
             relative=relative,
             confidence_intervals=confidence_intervals,
@@ -1459,7 +1439,7 @@ def all_industry_bar_plots(
         plot_cb7_industry_bar(
             results_path=scenario_plots_folder,
             scenario_data=df,
-            scenario_name=READABLE_SCENARIOS[scenario_name],
+            scenario_name=readable_scenario_name(scenario_name),
             var_name=var_name,
             relative=relative,
             confidence_intervals=confidence_intervals,
@@ -1484,6 +1464,8 @@ def produce_plots(results_folder: str, max_workers: int | None = None):
     relative_scenarios = relative_runs_by_scenario(scenario_data)
     absolute_scenarios_by_period = {s: agg_by_cb_periods(df) for s, df in absolute_scenarios.items()}
     relative_scenarios_by_period = {s: agg_by_cb_periods(df) for s, df in relative_scenarios.items()}
+    level_gaps = industry_level_gaps(absolute_scenarios)
+    level_gaps_by_period = {s: agg_by_cb_periods(df) for s, df in level_gaps.items()}
 
     if not relative_scenarios_by_period:
         raise ValueError(f"No relative scenario data found in {data_folder}")
@@ -1497,7 +1479,7 @@ def produce_plots(results_folder: str, max_workers: int | None = None):
         plot_folders = ["global", "industry"]
         data_folders = ["absolute"]
         if scenario != "Baseline":
-            data_folders.append("relative")
+            data_folders.extend(["relative", "with_baseline"])
 
         for d, p in product(data_folders, plot_folders):
             os.makedirs(scenario_plots_folder / d / p, exist_ok=True)
@@ -1524,14 +1506,14 @@ def produce_plots(results_folder: str, max_workers: int | None = None):
                     None,
                 )
             )
-            if ("D", "profits") in absolute_scenarios[scenario].columns:
+            for code in _industries_with_variable(absolute_scenarios[scenario], "profits", _ELECTRICITY_PROFIT_CODES):
                 tasks.append(
                     (
                         "industry_line",
                         str(scenario_plots_folder / "absolute" / "industry"),
                         abs_key,
                         readable_scenario_name(scenario),
-                        "D",
+                        code,
                         "profits",
                         False,
                         None,
@@ -1574,14 +1556,16 @@ def produce_plots(results_folder: str, max_workers: int | None = None):
                         None,
                     )
                 )
-                if ("D", "profits") in relative_scenarios[scenario].columns:
+                for code in _industries_with_variable(
+                    relative_scenarios[scenario], "profits", _ELECTRICITY_PROFIT_CODES
+                ):
                     tasks.append(
                         (
                             "industry_line",
                             str(scenario_plots_folder / "relative" / "industry"),
                             rel_key,
                             readable_scenario_name(scenario),
-                            "D",
+                            code,
                             "profits",
                             True,
                             None,
@@ -1601,10 +1585,87 @@ def produce_plots(results_folder: str, max_workers: int | None = None):
                     )
                 )
 
+            gap_dir = scenario_plots_folder / "relative_level" / "industry"
+            os.makedirs(gap_dir, exist_ok=True)
+            gap_key = ("level_gap", scenario)
+            if scenario in level_gaps:
+                frames[gap_key] = level_gaps[scenario]
+                tasks.append(
+                    (
+                        "price_gap",
+                        str(gap_dir),
+                        gap_key,
+                        readable_scenario_name(scenario),
+                        False,
+                        None,
+                    )
+                )
+                for code in _industries_with_variable(level_gaps[scenario], "profits", _ELECTRICITY_PROFIT_CODES):
+                    tasks.append(
+                        (
+                            "industry_gap_line",
+                            str(gap_dir),
+                            gap_key,
+                            readable_scenario_name(scenario),
+                            code,
+                            "profits",
+                            False,
+                            None,
+                        )
+                    )
+            gap_period_key = ("level_gap_period", scenario)
+            if scenario in level_gaps_by_period:
+                frames[gap_period_key] = level_gaps_by_period[scenario]
+                tasks.extend(
+                    industry_bar_plot_tasks(
+                        gap_dir,
+                        gap_period_key,
+                        level_gaps_by_period,
+                        scenario,
+                        relative=False,
+                        kind="industry_gap_bar",
+                    )
+                )
+
+    baseline_key = ("absolute", "Baseline")
+    if baseline_key in frames:
+        for scenario, frame in absolute_scenarios.items():
+            scenario_key = ("absolute", scenario)
+            if scenario == "Baseline" or scenario_key not in frames:
+                continue
+            readable = readable_scenario_name(scenario)
+            global_dir = plot_root / "plots" / scenario / "with_baseline" / "global"
+            industry_dir = plot_root / "plots" / scenario / "with_baseline" / "industry"
+            tasks.extend(
+                ("overlay_line", str(global_dir), baseline_key, scenario_key, readable, var_name, None)
+                for var_level, var_name in frame.columns
+                if var_level == "Global" and (var_level, var_name) in frames[baseline_key].columns
+            )
+            tasks.append(("overlay_price", str(industry_dir), baseline_key, scenario_key, readable, None))
+            profit_codes = set(_industries_with_variable(frame, "profits", _ELECTRICITY_PROFIT_CODES)) & set(
+                _industries_with_variable(frames[baseline_key], "profits", _ELECTRICITY_PROFIT_CODES)
+            )
+            tasks.extend(
+                (
+                    "overlay_industry_line",
+                    str(industry_dir),
+                    baseline_key,
+                    scenario_key,
+                    readable,
+                    code,
+                    "profits",
+                    None,
+                )
+                for code in _ELECTRICITY_PROFIT_CODES
+                if code in profit_codes
+            )
+
     comparison_root = plot_root / "plots" / "scenario_comparison_bars"
-    cb7_only_root = comparison_root / "cb7_only"
+    cb7_ff_export_phaseout_root = comparison_root / "CB7_ff_export_phaseout"
+    cb7_no_ff_export_phaseout_root = comparison_root / "CB7_no_ff_export_phaseout"
     all_scenarios_root = comparison_root / "all_scenarios"
-    os.makedirs(cb7_only_root, exist_ok=True)
+    os.makedirs(cb7_ff_export_phaseout_root, exist_ok=True)
+    os.makedirs(cb7_no_ff_export_phaseout_root, exist_ok=True)
     os.makedirs(all_scenarios_root, exist_ok=True)
 
     global_cols = [
@@ -1613,15 +1674,40 @@ def produce_plots(results_folder: str, max_workers: int | None = None):
         if var_level == "Global"
     ]
 
-    cb7_only_scenarios = {
+    cb7_ff_export_phaseout_scenarios = {
         scenario: data
         for scenario, data in relative_scenarios_by_period.items()
-        if scenario.startswith("Baseline") or scenario.startswith("CB7")
+        if scenario.startswith("CB7") and scenario.endswith("_ff_export_phaseout")
     }
-    if cb7_only_scenarios:
-        frames["comparison_cb7"] = cb7_only_scenarios
+    if cb7_ff_export_phaseout_scenarios:
+        frames["comparison_cb7_ff_export_phaseout"] = cb7_ff_export_phaseout_scenarios
         tasks.extend(
-            ("comparison_bar", str(cb7_only_root), "comparison_cb7", var_name, None) for var_name in global_cols
+            (
+                "comparison_bar",
+                str(cb7_ff_export_phaseout_root),
+                "comparison_cb7_ff_export_phaseout",
+                var_name,
+                None,
+            )
+            for var_name in global_cols
+        )
+
+    cb7_no_ff_export_phaseout_scenarios = {
+        scenario: data
+        for scenario, data in relative_scenarios_by_period.items()
+        if scenario.startswith("CB7") and not scenario.endswith("_ff_export_phaseout")
+    }
+    if cb7_no_ff_export_phaseout_scenarios:
+        frames["comparison_cb7_no_ff_export_phaseout"] = cb7_no_ff_export_phaseout_scenarios
+        tasks.extend(
+            (
+                "comparison_bar",
+                str(cb7_no_ff_export_phaseout_root),
+                "comparison_cb7_no_ff_export_phaseout",
+                var_name,
+                None,
+            )
+            for var_name in global_cols
         )
 
     frames["comparison_all"] = relative_scenarios_by_period

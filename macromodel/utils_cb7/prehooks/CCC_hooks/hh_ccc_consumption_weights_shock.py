@@ -2,7 +2,7 @@
 
 Fixed industry multipliers are applied only to households linked to houses that
 were retrofitted in a *previous* timestep. Every eligible household receives the
-same multipliers. The B05 multiplier is also applied to C19.
+same multipliers. Oil (C19) and solid fuel (B05) keep the factors they are given.
 """
 
 from __future__ import annotations
@@ -26,15 +26,11 @@ def create_hh_consumption_weights_prehook(
         country_code: Country in the simulation to apply the shock to.
         energy_multipliers: Fixed industry-code → multiplier map applied to
             eligible households. Values should be derived from CCC demand
-            ratios and represent multiplicative consumption factors. When B05
-            is present, C19 receives the same factor.
+            ratios and represent multiplicative consumption factors.
     """
     applied = [False]
 
     multipliers = dict(energy_multipliers)
-    # Petroleum (C19) shares the coal-and-gas (B05) household energy factor.
-    if "B05" in multipliers:
-        multipliers["C19"] = multipliers["B05"]
 
     def _households_eligible_for_energy_change(properties: pd.DataFrame, t: int, n_households: int) -> np.ndarray:
         """Households inhabiting houses retrofitted strictly before this timestep."""
