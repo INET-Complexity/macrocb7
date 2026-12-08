@@ -10,6 +10,9 @@ from macromodel.utils_cb7.prehooks.CCC_hooks.firm_capex_shock import (
 from macromodel.utils_cb7.prehooks.CCC_hooks.firms_energy_transition import (
     create_firms_energy_transition_hook,
 )
+from macromodel.utils_cb7.prehooks.CCC_hooks.fossil_fuel_export_phaseout import (
+    create_fossil_fuel_export_phaseout_hook,
+)
 from macromodel.utils_cb7.prehooks.CCC_hooks.hh_ccc_consumption_weights_shock import (
     create_hh_consumption_weights_prehook,
 )
@@ -37,6 +40,7 @@ __all__ = [
     "create_wp2_shock_scheduler",
     # CCC
     "create_firm_capex_shock_hook",
+    "create_fossil_fuel_export_phaseout_hook",
     "create_firms_energy_transition_hook",
     "create_targeted_hh_inv_prehook",
     "create_hh_consumption_weights_prehook",

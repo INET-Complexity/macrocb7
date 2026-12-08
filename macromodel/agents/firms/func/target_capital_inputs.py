@@ -226,6 +226,77 @@ class FinancialTargetCapitalInputsSetter(TargetCapitalInputsSetter):
         )
 
 
+class CapacityExpansionTargetCapitalInputsSetter(FinancialTargetCapitalInputsSetter):
+    """Capital targeting that builds capacity towards target production.
+
+    Firms buy the capital used up at target production, plus a fraction of any
+    shortfall between the stock needed for target production and the stock they hold:
+
+        target = y * delta + capacity_adjustment_speed * max(0, K0 * y / y0 - K)
+
+    where ``y`` is target production, ``delta`` the depreciation coefficients, ``K0``
+    and ``y0`` the initial capital stock and production, and ``K`` the current stock.
+    ``K0 * y / y0`` keeps the initial spare capacity set by the capital utilisation
+    rate. Investment is irreversible: surplus capital only depreciates, because the
+    stock is many quarters of output and cutting purchases by the surplus would stop
+    capital-goods demand after a small fall in sales. ``target_capital_inputs_fraction``
+    is not used. Credit constraints apply as in ``FinancialTargetCapitalInputsSetter``.
+
+    Attributes:
+        capacity_adjustment_speed (float): Share of the capital gap closed per period
+    """
+
+    def __init__(
+        self,
+        target_capital_inputs_fraction: float,
+        credit_gap_fraction: float,
+        capacity_adjustment_speed: float = 0.25,
+    ) -> None:
+        """Initialize the capacity-expansion target capital inputs setter.
+
+        Args:
+            target_capital_inputs_fraction (float): Kept for configuration compatibility; not used
+            credit_gap_fraction (float): How much to reduce capital targets when
+                facing credit constraints (between 0 and 1)
+            capacity_adjustment_speed (float, optional): Share of the gap between required
+                and current capital stock closed per period. Defaults to 0.25.
+        """
+        super().__init__(target_capital_inputs_fraction, credit_gap_fraction)
+        self.capacity_adjustment_speed = capacity_adjustment_speed
+
+    def compute_unconstrained_target_capital_inputs(
+        self,
+        current_target_production: np.ndarray,
+        capital_inputs_depreciation_matrix: np.ndarray,
+        prev_capital_inputs_stock: np.ndarray,
+        initial_capital_inputs_stock: np.ndarray,
+        prev_production: np.ndarray,
+        initial_production: np.ndarray,
+        previous_good_prices: np.ndarray,
+        substitution_bundle_matrix: np.ndarray,
+        extra_taxes: Optional[np.ndarray] = None,
+    ) -> np.ndarray:
+        """Calculate replacement plus capacity-expansion capital targets.
+
+        Args:
+            [same as FinancialTargetCapitalInputsSetter]
+
+        Returns:
+            np.ndarray: Unconstrained target capital inputs by firm and type
+        """
+        replacement = current_target_production[:, None] * capital_inputs_depreciation_matrix
+        production_ratio = np.divide(
+            current_target_production,
+            initial_production,
+            out=np.zeros_like(current_target_production),
+            where=initial_production != 0.0,
+        )
+        shortfall = np.maximum(
+            0.0, production_ratio[:, None] * initial_capital_inputs_stock - prev_capital_inputs_stock
+        )
+        return replacement + self.capacity_adjustment_speed * shortfall
+
+
 class BundleWeightedTargetCapitalInputsSetter(FinancialTargetCapitalInputsSetter):
     """Implementation of capital input targeting with bundle-based weighting.
 

@@ -150,7 +150,7 @@ def get_industry_vectors(
             data_country = country_name
         n_firms_by_industry = econ_reader.read_business_demography(
             country=data_country,
-            output=pd.Series(industry_vectors["Output in USD"].values),
+            output=industry_vectors["Output in USD"],
             year=sea_reader.year,
         )
         n_firms_by_industry[n_firms_by_industry == 0] = 1
