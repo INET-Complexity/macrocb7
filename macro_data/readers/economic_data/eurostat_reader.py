@@ -348,15 +348,15 @@ class EuroStatReader:
 
         if "unit" in df.columns:
             country_name = self.c_map.loc[self.c_map["Alpha-3 code"] == country].values[0][2]
-            #Only select rows with unit MIO_NAC, co_nco NCO, sector S11, finpos LIAB, na_item F4, and geo\time matching the country and keep all the other columns
+            # Only select rows with unit MIO_NAC, co_nco NCO, sector S11, finpos LIAB, na_item F4, and geo\time matching the country and keep all the other columns
             df = df[
-                (df["unit"] == "MIO_NAC") &
-                (df["co_nco"] == "NCO") &
-                (df["sector"] == "S11") &
-                (df["finpos"] == "LIAB") &
-                (df["na_item"] == "F4") &
-                (df["geo"] == country_name)
-                ].copy()
+                (df["unit"] == "MIO_NAC")
+                & (df["co_nco"] == "NCO")
+                & (df["sector"] == "S11")
+                & (df["finpos"] == "LIAB")
+                & (df["na_item"] == "F4")
+                & (df["geo"] == country_name)
+            ].copy()
         else:
             country_name_short = self.c_map.loc[self.c_map["Alpha-3 code"] == country, "Alpha-2 code"].values[0]
             df = df.loc[
@@ -393,7 +393,7 @@ class EuroStatReader:
 
         if "unit" in df.columns:
             country_name_short = self.c_map.loc[self.c_map["Alpha-3 code"] == country, "Alpha-3 code"].values[0]
-            #Only select rows with unit MIO_NAC, co_nco NCO, sector S12, finpos LIAB, na_item F4, and geo\time matching the country
+            # Only select rows with unit MIO_NAC, co_nco NCO, sector S12, finpos LIAB, na_item F4, and geo\time matching the country
             df = df.loc[
                 (df["unit"] == "MIO_NAC")
                 & (df["co_nco"] == "NCO")
@@ -432,7 +432,7 @@ class EuroStatReader:
         df = self.data["financial_balance_sheets"]
         country_name_short = self.c_map.loc[self.c_map["Alpha-3 code"] == country, "Alpha-2 code"].values[0]
         if "unit" in df.columns:
-            #Only select rows with unit MIO_NAC, co_nco NCO, sector S1314, finpos ASS, na_item F2, and geo\time matching the country
+            # Only select rows with unit MIO_NAC, co_nco NCO, sector S1314, finpos ASS, na_item F2, and geo\time matching the country
             df = df.loc[
                 (df["unit"] == "MIO_NAC")
                 & (df["co_nco"] == "NCO")
@@ -480,7 +480,7 @@ class EuroStatReader:
         df = self.data["non_financial_balance_sheets"]
         country_name_short = self.c_map.loc[self.c_map["Alpha-3 code"] == country, "Alpha-2 code"].values[0]
         if unit := "unit" in df.columns:
-            #Only select rows with unit CRC_MNAC, freq A, nace_r2 TOTAL, asset10 N111N, and geo\time matching the country
+            # Only select rows with unit CRC_MNAC, freq A, nace_r2 TOTAL, asset10 N111N, and geo\time matching the country
             df = df.loc[
                 (df["unit"] == "CRC_MNAC")
                 & (df["freq"] == "A")
@@ -489,7 +489,9 @@ class EuroStatReader:
                 & (df["geo"] == country_name_short)
             ]
         else:
-            df = df.loc[df[r"freq,unit,nace_r2,asset10,geo\TIME_PERIOD"] == "A,CRC_MNAC,TOTAL,N111N," + country_name_short]
+            df = df.loc[
+                df[r"freq,unit,nace_r2,asset10,geo\TIME_PERIOD"] == "A,CRC_MNAC,TOTAL,N111N," + country_name_short
+            ]
         val = df[str(year)].values
         if len(val) == 0:
             return (
@@ -593,7 +595,7 @@ class EuroStatReader:
         df = self.data["financial_balance_sheets"]
         country_name_short = self.c_map.loc[self.c_map["Alpha-3 code"] == country, "Alpha-2 code"].values[0]
         if "unit" in df.columns:
-            #Only select rows with unit MIO_NAC, co_nco NCO, sector S11, finpos ASS, na_item F2, and geo\time matching the country
+            # Only select rows with unit MIO_NAC, co_nco NCO, sector S11, finpos ASS, na_item F2, and geo\time matching the country
             df = df.loc[
                 (df["unit"] == "MIO_NAC")
                 & (df["co_nco"] == "NCO")
@@ -603,7 +605,9 @@ class EuroStatReader:
                 & (df["geo"] == country_name_short)
             ]
         else:
-            df = df.loc[df[r"unit,co_nco,sector,finpos,na_item,geo\time"] == "MIO_NAC,NCO,S11,ASS,F2," + country_name_short]
+            df = df.loc[
+                df[r"unit,co_nco,sector,finpos,na_item,geo\time"] == "MIO_NAC,NCO,S11,ASS,F2," + country_name_short
+            ]
 
         if df.empty or str(year) not in df.columns:
             return np.nan
@@ -672,7 +676,8 @@ class EuroStatReader:
             ]
         else:
             df = df.loc[
-                df[r"unit,co_nco,sector,finpos,na_item,geo\time"] == "MIO_NAC,NCO,S122_S123,ASS,F5," + country_name_short
+                df[r"unit,co_nco,sector,finpos,na_item,geo\time"]
+                == "MIO_NAC,NCO,S122_S123,ASS,F5," + country_name_short
             ]
         if str(year) in df.columns:
             val = df[str(year)].values
