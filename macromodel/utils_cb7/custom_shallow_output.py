@@ -79,6 +79,11 @@ def _r_gdp_nominal(c):
     return np.asarray(c.economy.gdp_output(), dtype=float)
 
 
+def _r_gdp_growth(c):
+    """Return quarter-on-quarter growth in output-approach GDP."""
+    return np.asarray(c.economy.ts.get_aggregate("gdp_output_growth"), dtype=float)
+
+
 def _r_gov_debt(c):
     return c.central_government.ts.get_aggregate("debt")
 
@@ -134,6 +139,29 @@ def _r_hh_insolvency_rate(c):
     return c.economy.ts.get_aggregate("household_insolvency_rate")
 
 
+def _r_hm_housing_vacancy_rate(c):
+    hm_ts = c.housing_market.ts
+    houses_unoccupied = np.asarray(hm_ts.get_aggregate("total_number_of_houses_unoccupied"), dtype=float)
+    housing_stock = (
+        houses_unoccupied
+        + np.asarray(hm_ts.get_aggregate("total_number_of_houses_rented"), dtype=float)
+        + np.asarray(hm_ts.get_aggregate("total_number_of_houses_owner_occupied"), dtype=float)
+    )
+    return _safe_div(houses_unoccupied, housing_stock)
+
+
+def _r_firm_average_work_effort(c):
+    labour_inputs = np.asarray(c.firms.ts.get_aggregate("labour_inputs"), dtype=float)
+    normalised_labour_inputs = np.asarray(c.firms.ts.get_aggregate("normalised_labour_inputs"), dtype=float)
+    return _safe_div(labour_inputs, normalised_labour_inputs)
+
+
+def _r_firm_labour_inputs_per_employee(c):
+    labour_inputs = np.asarray(c.firms.ts.get_aggregate("labour_inputs"), dtype=float)
+    employees = np.asarray(c.firms.ts.get_aggregate("number_of_employees"), dtype=float)
+    return _safe_div(labour_inputs, employees)
+
+
 def _r_retrofitted_housing_proportion(c):
     """Share of houses marked retrofitted at each timestep.
 
@@ -172,6 +200,10 @@ def _r_hh_extra_investment(c):
     return c.households.ts.get_aggregate("extra_investment")
 
 
+def _r_aggregate(c, agent_name: str, series_name: str):
+    return getattr(c, agent_name).ts.get_aggregate(series_name)
+
+
 def _r_hh_industry_consumption(c, industry_code: str):
     historic = c.households.ts.historic("industry_consumption")
     industries = list(c.firms.industries)
@@ -181,12 +213,29 @@ def _r_hh_industry_consumption(c, industry_code: str):
     return np.array([np.asarray(vals)[idx] for vals in historic])
 
 
-def _r_hh_consumption_d(c):
-    return _r_hh_industry_consumption(c, "D")
+# ONS electricity is D351; the OECD list keeps electricity and gas together as D.
+_ELECTRICITY_CODES = ("D351", "D")
+_GAS_CODES = ("D352_3",)
+_OIL_CODES = ("C19",)
 
 
-def _r_hh_consumption_b05(c):
-    return _r_hh_industry_consumption(c, "B05")
+def _present_industry(c, codes: tuple[str, ...]) -> str | None:
+    industries = c.firms.industries
+    return next((code for code in codes if code in industries), None)
+
+
+def _r_hh_fuel_consumption(c, codes: tuple[str, ...]):
+    code = _present_industry(c, codes)
+    if code is None:
+        return np.full(len(c.households.ts.historic("industry_consumption")), np.nan)
+    return _r_hh_industry_consumption(c, code)
+
+
+def _fuel_price_index(c, codes: tuple[str, ...]):
+    code = _present_industry(c, codes)
+    if code is None:
+        return np.full(len(c.economy.ts.historic("good_prices")), np.nan)
+    return _sector_price_index(c, code)
 
 
 # --- Real getters ---
@@ -264,12 +313,8 @@ def _r_hh_extra_investment_real(c):
     return _deflate(_r_hh_extra_investment(c), _extra_investment_price_index(c))
 
 
-def _r_hh_consumption_d_real(c):
-    return _deflate(_r_hh_consumption_d(c), _sector_price_index(c, "D"))
-
-
-def _r_hh_consumption_b05_real(c):
-    return _deflate(_r_hh_consumption_b05(c), _sector_price_index(c, "B05"))
+def _r_hh_fuel_consumption_real(c, codes: tuple[str, ...]):
+    return _deflate(_r_hh_fuel_consumption(c, codes), _fuel_price_index(c, codes))
 
 
 def _r_hh_debt_total_real(c):
@@ -303,24 +348,30 @@ def profits_by_industry(country) -> pd.DataFrame:
 
 
 REPORTING_VARIABLES = {
-    # Price / deflator indices (unsuffixed)
-    "CPI Level": _cpi,
-    "HPI Level": _hpi,
-    "Sector Price Index D": lambda c: _sector_price_index(c, "D"),
-    "Sector Price Index B05": lambda c: _sector_price_index(c, "B05"),
-    "HH Investment Price Index": _hh_investment_price_index,
-    "GDP Deflator": _gdp_deflator,
     # GDP
     "GDP_nominal": _r_gdp_nominal,
     "GDP_real": _r_gdp_real,
+    "GDP Growth": _r_gdp_growth,
+    # Price / deflator indices (unsuffixed)
+    "CPI Level": _cpi,
+    "Sector Price Index Electricity": lambda c: _fuel_price_index(c, _ELECTRICITY_CODES),
+    "Sector Price Index Gas": lambda c: _fuel_price_index(c, _GAS_CODES),
+    "Sector Price Index Oil": lambda c: _fuel_price_index(c, _OIL_CODES),
+    # Jobs
+    "Unemployment Rate": lambda c: c.economy.unemployment_rate(),
+    "Wages": lambda c: c.firms.total_wages(),
     # Government
     "Government Debt_nominal": _r_gov_debt,
     "Government Debt_real": _r_gov_debt_real,
-    "Government Debt / GDP_nominal": _r_gov_debt_to_gdp_nominal,
+    "Government Debt / GDP": _r_gov_debt_to_gdp_nominal,
     "Government Revenue_nominal": _r_gov_revenue,
     "Government Revenue_real": _r_gov_revenue_real,
     "Government Deficit_nominal": _r_gov_deficit,
     "Government Deficit_real": _r_gov_deficit_real,
+    "Taxes Paid on Production": lambda c: c.firms.total_taxes_paid_on_production(),
+    "Government Consumption": lambda c: c.government_entities.total_consumption(),
+    "Central Bank Policy Rate": lambda c: _r_aggregate(c, "central_bank", "policy_rate"),
+    "Deficit Risk Premium (pp)": lambda c: c.central_government.ts.get_aggregate("deficit_risk_premium_pct"),
     # Household flows
     "Household Income_nominal": _r_hh_income,
     "Household Income_real": _r_hh_income_real,
@@ -338,13 +389,17 @@ REPORTING_VARIABLES = {
     "Household Realised Investment_real": _r_hh_realised_investment_real,
     "Household Extra Investment_nominal": _r_hh_extra_investment,
     "Household Extra Investment_real": _r_hh_extra_investment_real,
-    "Household Consumption D_nominal": _r_hh_consumption_d,
-    "Household Consumption D_real": _r_hh_consumption_d_real,
-    "Household Consumption B05_nominal": _r_hh_consumption_b05,
-    "Household Consumption B05_real": _r_hh_consumption_b05_real,
+    "Household Consumption Electricity_nominal": lambda c: _r_hh_fuel_consumption(c, _ELECTRICITY_CODES),
+    "Household Consumption Electricity_real": lambda c: _r_hh_fuel_consumption_real(c, _ELECTRICITY_CODES),
+    "Household Consumption Gas_nominal": lambda c: _r_hh_fuel_consumption(c, _GAS_CODES),
+    "Household Consumption Gas_real": lambda c: _r_hh_fuel_consumption_real(c, _GAS_CODES),
+    "Household Consumption Oil_nominal": lambda c: _r_hh_fuel_consumption(c, _OIL_CODES),
+    "Household Consumption Oil_real": lambda c: _r_hh_fuel_consumption_real(c, _OIL_CODES),
     # Household stocks
     "Household Debt Total_nominal": _r_hh_debt_total,
     "Household Debt Total_real": _r_hh_debt_total_real,
+    "Consumption Loan Debt": lambda c: c.households.consumption_loan_debt(),
+    "Mortgage Debt": lambda c: c.households.mortgage_debt(),
     "Household Wealth Total_nominal": _r_hh_wealth_total,
     "Household Wealth Total_real": _r_hh_wealth_total_real,
     "Household Property Wealth_nominal": _r_hh_wealth_property,
@@ -356,6 +411,33 @@ REPORTING_VARIABLES = {
     # Rates / shares (unsuffixed)
     "Retrofitted Housing Proportion": _r_retrofitted_housing_proportion,
     "Household Insolvency Rate": _r_hh_insolvency_rate,
+    # Debt and credit-market diagnostics
+    "Bank equity": lambda c: _r_aggregate(c, "banks", "equity"),
+    "Bank total outstanding loans": lambda c: _r_aggregate(c, "banks", "total_outstanding_loans"),
+    "Firm deposits": lambda c: _r_aggregate(c, "firms", "total_deposits"),
+    "Bank new loans fraction firms": lambda c: _r_aggregate(c, "banks", "new_loans_fraction_firms"),
+    "Bank new loans fraction households consumption": lambda c: _r_aggregate(c, "banks", "new_loans_fraction_hh_cons"),
+    "Bank new loans fraction mortgages": lambda c: _r_aggregate(c, "banks", "new_loans_fraction_mortgages"),
+    # Housing
+    "Target mortgages": lambda c: _r_aggregate(c, "households", "target_mortgage"),
+    "Received mortgages": lambda c: _r_aggregate(c, "households", "received_mortgages"),
+    # Goods
+    "Imports": lambda c: c.economy.total_imports(),
+    "Exports": lambda c: c.economy.total_exports(),
+    "Sales": lambda c: c.firms.total_sales(),
+    "Gross Output": lambda c: c.firms.total_sales() + c.firms.total_taxes_paid_on_production(),
+    "Used Input Costs": lambda c: c.firms.total_used_input_costs(),
+    "Bought Input Costs": lambda c: c.firms.total_bought_input_costs(),
+    "Operating Surplus": lambda c: c.firms.total_operating_surplus(),
+    "Profits": lambda c: c.firms.total_profits(),
+    "Capital Bought": lambda c: c.firms.total_capital_bought(),
+    "Firm target production": lambda c: _r_aggregate(c, "firms", "target_production"),
+    "Firm realised production": lambda c: _r_aggregate(c, "firms", "production"),
+    "Firm estimated demand": lambda c: _r_aggregate(c, "firms", "estimated_demand"),
+    "Firm realised demand": lambda c: _r_aggregate(c, "firms", "demand"),
+    # Labour-market diagnostics
+    "Firm average work effort": _r_firm_average_work_effort,
+    "Vacancy rate": lambda c: _r_aggregate(c, "economy", "vacancy_rate"),
 }
 
 
@@ -364,7 +446,7 @@ def custom_shallow_output(
     country_code,
     variables: Dict[str, Union[Tuple[str, str], Callable]] = REPORTING_VARIABLES,
     # file_path: str,
-    include_defaults: bool = True,
+    include_defaults: bool = False,
 ):
     """
     Create and save a shallow output csv with custom variables.

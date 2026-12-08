@@ -252,17 +252,16 @@ def collect_buyer_info(
                             * average_price
                         )
                     elif transactor.transactor_buyer_states["Value Type"] == ValueType.NOMINAL:
+                        nominal_order = np.minimum(
+                            trade_proportions * transactor.transactor_buyer_states[init_field],
+                            transactor.transactor_buyer_states[rem_field],
+                        ).sum(axis=0)
+                        nominal_order = np.where(np.isfinite(nominal_order), nominal_order, 0.0)
                         total_real_demand[country_name] += np.divide(
-                            np.minimum(
-                                trade_proportions * transactor.transactor_buyer_states[init_field],
-                                transactor.transactor_buyer_states[rem_field],
-                            ).sum(axis=0),
+                            nominal_order,
                             average_price,
-                            out=np.full(
-                                transactor.transactor_buyer_states["Remaining Goods"].shape[1],
-                                np.nan,
-                            ),
-                            where=average_price != 0,
+                            out=np.zeros(nominal_order.shape),
+                            where=np.isfinite(average_price) & (average_price != 0),
                         )
                         total_nominal_demand[country_name] += np.minimum(
                             trade_proportions * transactor.transactor_buyer_states[init_field],
