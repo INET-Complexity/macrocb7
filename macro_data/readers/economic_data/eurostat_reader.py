@@ -71,8 +71,11 @@ def get_perc_growth_series(country: str, growth_df: pd.DataFrame, series_name: O
         Expects DataFrame with 'TIME' column for dates and country columns
     """
     df = growth_df.copy()
-    df.rename(columns={"TIME": "Country"}, inplace=True)
-    df.set_index("Country", inplace=True)
+    if "TIME" in df.columns:
+        df.rename(columns={"TIME": "Country"}, inplace=True)
+        df.set_index("Country", inplace=True)
+    else:
+        df.set_index("country", inplace=True)
     df = df.T
     df.index = pd.to_datetime(df.index, format="%Y-%m")
     series = df.loc[:, country]
@@ -342,11 +345,25 @@ class EuroStatReader:
         if isinstance(country, str):
             country = Country(country)
         df = self.data["financial_balance_sheets"]
-        country_name_short = self.c_map.loc[self.c_map["Alpha-3 code"] == country, "Alpha-2 code"].values[0]
-        df = df.loc[
-            df[r"unit,co_nco,sector,finpos,na_item,geo\time"] == "MIO_NAC,NCO,S11,LIAB,F4," + country_name_short
-        ]
+
+        if "unit" in df.columns:
+            country_name = self.c_map.loc[self.c_map["Alpha-3 code"] == country].values[0][2]
+            #Only select rows with unit MIO_NAC, co_nco NCO, sector S11, finpos LIAB, na_item F4, and geo\time matching the country and keep all the other columns
+            df = df[
+                (df["unit"] == "MIO_NAC") &
+                (df["co_nco"] == "NCO") &
+                (df["sector"] == "S11") &
+                (df["finpos"] == "LIAB") &
+                (df["na_item"] == "F4") &
+                (df["geo"] == country_name)
+                ].copy()
+        else:
+            country_name_short = self.c_map.loc[self.c_map["Alpha-3 code"] == country, "Alpha-2 code"].values[0]
+            df = df.loc[
+                df[r"unit,co_nco,sector,finpos,na_item,geo\time"] == "MIO_NAC,NCO,S11,LIAB,F4," + country_name_short
+            ]
         if str(year) in df.columns:
+
             res = df[str(year)].values[0]
             if len(res) <= 2:
                 return np.nan
@@ -373,10 +390,23 @@ class EuroStatReader:
         if isinstance(country, str):
             country = Country(country)
         df = self.data["financial_balance_sheets"]
-        country_name_short = self.c_map.loc[self.c_map["Alpha-3 code"] == country, "Alpha-2 code"].values[0]
-        df = df.loc[
-            df[r"unit,co_nco,sector,finpos,na_item,geo\time"] == "MIO_NAC,NCO,S12,LIAB,F4," + country_name_short
-        ]
+
+        if "unit" in df.columns:
+            country_name_short = self.c_map.loc[self.c_map["Alpha-3 code"] == country, "Alpha-3 code"].values[0]
+            #Only select rows with unit MIO_NAC, co_nco NCO, sector S12, finpos LIAB, na_item F4, and geo\time matching the country
+            df = df.loc[
+                (df["unit"] == "MIO_NAC")
+                & (df["co_nco"] == "NCO")
+                & (df["sector"] == "S12")
+                & (df["finpos"] == "LIAB")
+                & (df["na_item"] == "F4")
+                & (df["geo"] == country_name_short)
+            ]
+        else:
+            country_name_short = self.c_map.loc[self.c_map["Alpha-3 code"] == country, "Alpha-2 code"].values[0]
+            df = df.loc[
+                df[r"unit,co_nco,sector,finpos,na_item,geo\time"] == "MIO_NAC,NCO,S12,LIAB,F4," + country_name_short
+            ]
         return float(df[str(year)].values[0]) * 1e6
 
     def get_total_household_deposits(
@@ -401,9 +431,20 @@ class EuroStatReader:
             country = country.parent_country
         df = self.data["financial_balance_sheets"]
         country_name_short = self.c_map.loc[self.c_map["Alpha-3 code"] == country, "Alpha-2 code"].values[0]
-        df = df.loc[
-            df[r"unit,co_nco,sector,finpos,na_item,geo\time"] == "MIO_NAC,CO,S1314,ASS,F2," + country_name_short
-        ]
+        if "unit" in df.columns:
+            #Only select rows with unit MIO_NAC, co_nco NCO, sector S1314, finpos ASS, na_item F2, and geo\time matching the country
+            df = df.loc[
+                (df["unit"] == "MIO_NAC")
+                & (df["co_nco"] == "NCO")
+                & (df["sector"] == "S1314")
+                & (df["finpos"] == "ASS")
+                & (df["na_item"] == "F2")
+                & (df["geo"] == country_name_short)
+            ]
+        else:
+            df = df.loc[
+                df[r"unit,co_nco,sector,finpos,na_item,geo\time"] == "MIO_NAC,CO,S1314,ASS,F2," + country_name_short
+            ]
         val = df[str(year)].values
         if len(val) == 0 or val[0] == ": ":
             if proxy_country in self.total_output:
@@ -438,7 +479,17 @@ class EuroStatReader:
             country = country.parent_country
         df = self.data["non_financial_balance_sheets"]
         country_name_short = self.c_map.loc[self.c_map["Alpha-3 code"] == country, "Alpha-2 code"].values[0]
-        df = df.loc[df[r"freq,unit,nace_r2,asset10,geo\TIME_PERIOD"] == "A,CRC_MNAC,TOTAL,N111N," + country_name_short]
+        if unit := "unit" in df.columns:
+            #Only select rows with unit CRC_MNAC, freq A, nace_r2 TOTAL, asset10 N111N, and geo\time matching the country
+            df = df.loc[
+                (df["unit"] == "CRC_MNAC")
+                & (df["freq"] == "A")
+                & (df["nace_r2"] == "TOTAL")
+                & (df["asset10"] == "N111N")
+                & (df["geo"] == country_name_short)
+            ]
+        else:
+            df = df.loc[df[r"freq,unit,nace_r2,asset10,geo\TIME_PERIOD"] == "A,CRC_MNAC,TOTAL,N111N," + country_name_short]
         val = df[str(year)].values
         if len(val) == 0:
             return (
@@ -541,7 +592,19 @@ class EuroStatReader:
             country = Country(country)
         df = self.data["financial_balance_sheets"]
         country_name_short = self.c_map.loc[self.c_map["Alpha-3 code"] == country, "Alpha-2 code"].values[0]
-        df = df.loc[df[r"unit,co_nco,sector,finpos,na_item,geo\time"] == "MIO_NAC,NCO,S11,ASS,F2," + country_name_short]
+        if "unit" in df.columns:
+            #Only select rows with unit MIO_NAC, co_nco NCO, sector S11, finpos ASS, na_item F2, and geo\time matching the country
+            df = df.loc[
+                (df["unit"] == "MIO_NAC")
+                & (df["co_nco"] == "NCO")
+                & (df["sector"] == "S11")
+                & (df["finpos"] == "ASS")
+                & (df["na_item"] == "F2")
+                & (df["geo"] == country_name_short)
+            ]
+        else:
+            df = df.loc[df[r"unit,co_nco,sector,finpos,na_item,geo\time"] == "MIO_NAC,NCO,S11,ASS,F2," + country_name_short]
+
         if df.empty or str(year) not in df.columns:
             return np.nan
         else:
@@ -581,7 +644,10 @@ class EuroStatReader:
 
         df = self.data["financial_balance_sheets"]
         # Check if country is in the mapping, if not use proxy
-        country_mapping = self.c_map.loc[self.c_map["Alpha-3 code"] == country, "Alpha-2 code"]
+        if "unit" in df.columns:
+            country_mapping = self.c_map.loc[self.c_map["Alpha-3 code"] == country, "Alpha-3 code"]
+        else:
+            country_mapping = self.c_map.loc[self.c_map["Alpha-3 code"] == country, "Alpha-2 code"]
         if len(country_mapping) == 0:
             # Country not in mapping (e.g., GBR), use proxy country
             if proxy_country in self.total_output:
@@ -594,9 +660,20 @@ class EuroStatReader:
                 return self.get_total_bank_equity(proxy_country, year) * ratio
 
         country_name_short = country_mapping.values[0]
-        df = df.loc[
-            df[r"unit,co_nco,sector,finpos,na_item,geo\time"] == "MIO_NAC,NCO,S122_S123,ASS,F5," + country_name_short
-        ]
+        if "unit" in df.columns:
+            # Only select rows with unit MIO_NAC, co_nco NCO, sector S122_S123, finpos ASS, na_item F5, and geo matching the country
+            df = df.loc[
+                (df["unit"] == "MIO_NAC")
+                & (df["co_nco"] == "NCO")
+                & (df["sector"] == "S122_S123")
+                & (df["finpos"] == "ASS")
+                & (df["na_item"] == "F5")
+                & (df["geo"] == country_name_short)
+            ]
+        else:
+            df = df.loc[
+                df[r"unit,co_nco,sector,finpos,na_item,geo\time"] == "MIO_NAC,NCO,S122_S123,ASS,F5," + country_name_short
+            ]
         if str(year) in df.columns:
             val = df[str(year)].values
             if len(val) > 0 and val[0] != ": d" and val[0] != ": de" and val[0] != ": ":
@@ -981,12 +1058,30 @@ class EuroStatReader:
         """
         if isinstance(country, Region):
             country = country.parent_country
-        df = self.data["real_estate_services"].set_index(r"freq,unit,stk_flow,induse,prod_na,geo\TIME_PERIOD")
-        country_name_short = self.c_map.loc[self.c_map["Alpha-3 code"] == country, "Alpha-2 code"].values[0]
-        return float(df.at["A,MIO_NAC,TOTAL,P3_S14,CPA_L68A," + country_name_short, str(year)]) / (
-            float(df.at["A,MIO_NAC,TOTAL,P3_S14,CPA_L68A," + country_name_short, str(year)])
-            + float(df.at["A,MIO_NAC,TOTAL,P3_S14,CPA_L68B," + country_name_short, str(year)])
-        )
+
+        if "unit" in self.data["real_estate_services"].columns:
+            country_name = self.c_map.loc[self.c_map["Alpha-3 code"] == country, "Alpha-3 code"].values[0]
+            df = self.data["real_estate_services"].copy()
+            df = df.loc[
+                (df["freq"] == "A")
+                & (df["unit"] == "MIO_NAC")
+                & (df["stk_flow"] == "TOTAL")
+                & (df["induse"] == "P3_S14")
+                & (df["prod_na"].isin(["CPA_L68A", "CPA_L68B"]))
+                & (df["geo"] == country_name)
+            ]
+
+            CPA_L68A_dt = df.loc[df["prod_na"] == "CPA_L68A", str(year)].iloc[0]
+            CPA_L68B_dt = df.loc[df["prod_na"] == "CPA_L68B", str(year)].iloc[0]
+            return float(CPA_L68A_dt) / ((float(CPA_L68A_dt) + float(CPA_L68B_dt)))
+        else:
+            country_name_short = self.c_map.loc[self.c_map["Alpha-3 code"] == country, "Alpha-2 code"].values[0]
+            df = self.data["real_estate_services"].set_index(r"freq,unit,stk_flow,induse,prod_na,geo\TIME_PERIOD")
+
+            return float(df.at["A,MIO_NAC,TOTAL,P3_S14,CPA_L68A," + country_name_short, str(year)]) / (
+                float(df.at["A,MIO_NAC,TOTAL,P3_S14,CPA_L68A," + country_name_short, str(year)])
+                + float(df.at["A,MIO_NAC,TOTAL,P3_S14,CPA_L68B," + country_name_short, str(year)])
+            )
 
     def get_investment_fractions_of_country(
         self,
