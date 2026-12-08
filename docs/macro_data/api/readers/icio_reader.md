@@ -1,5 +1,48 @@
 # ICIOReader
 
+`ICIOReader` processes OECD Inter-Country Input-Output (ICIO) tables for use in the model.
+
+## Data source and download
+
+Download ICIO tables from the OECD dataset page:
+
+- **OECD ICIO dataset page:** `https://www.oecd.org/en/data/datasets/inter-country-input-output-tables.html`
+
+`ICIOReader` reads a local CSV extract (it does not call the OECD website directly at runtime).
+
+## Expected input files
+
+`ICIOReader.agg_from_csv(...)` uses:
+
+- `path`: raw ICIO CSV file
+- `pivot_path`: cached pivoted CSV written/read by the reader for faster reloads
+
+The raw CSV is expected to contain row and column identifiers in the first column/header in the form:
+
+```text
+COUNTRY_INDUSTRY
+```
+
+for example `FRA_C10T12`, which `read_df` splits into country/industry levels before building the multi-index table.
+
+## Example
+
+```python
+from pathlib import Path
+from macro_data.readers.io_tables.icio_reader import ICIOReader
+
+reader = ICIOReader.agg_from_csv(
+    path=Path("icio_data.csv"),
+    pivot_path=Path("icio_pivoted.csv"),
+    considered_countries=["FRA", "DEU"],
+    industries=["C10T12", "C13T15"],
+    year=2018,
+    exchange_rates=exchange_rates_reader,
+    imputed_rent_fraction={"FRA": 0.2, "DEU": 0.18},
+    investment_fractions=investment_fractions,
+)
+```
+
 ::: macro_data.readers.io_tables.icio_reader
     options:
         members:
