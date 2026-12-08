@@ -110,7 +110,12 @@ from macro_data.processing.synthetic_population.synthetic_population import (
 from macro_data.processing.synthetic_population.was_synthetic_population import (
     SyntheticWASPopulation,
 )
-from macro_data.readers import AGGREGATED_INDUSTRIES, ALL_INDUSTRIES, DataReaders
+from macro_data.readers import (
+    AGGREGATED_INDUSTRIES,
+    ALL_INDUSTRIES,
+    ONS_INDUSTRIES,
+    DataReaders,
+)
 from macro_data.readers.emissions.emissions_reader import EmissionsData
 from macro_data.readers.exogenous_data import ExogenousCountryData
 
@@ -218,7 +223,9 @@ class SyntheticCountry:
             This method should only be used for EU member countries. For non-EU
             countries, use proxied_synthetic_country instead.
         """
-        central_government = DefaultSyntheticCGovernment.from_readers(readers, country, year, year_range=year_range)
+        central_government = DefaultSyntheticCGovernment.from_readers(
+            readers, country, year, quarter=quarter, year_range=year_range
+        )
 
         total_unemployment_benefits = central_government.central_gov_data["Total Unemployment Benefits"].values[0]
 
@@ -286,7 +293,7 @@ class SyntheticCountry:
         long_term_interest_rate = readers.oecd_econ.read_long_term_interest_rates(country=country, year=year)
         policy_rate_markup = readers.eurostat.firm_risk_premium(country=country, year=year)
 
-        if set(industries).issubset(ALL_INDUSTRIES):
+        if set(industries).issubset(ALL_INDUSTRIES) or set(industries).issubset(ONS_INDUSTRIES):
             weights_by_income = readers.expand_weights_by_income(year=year, country=country)
         else:
             weights_by_income = readers.oecd_econ.get_household_consumption_by_income_quantile(
@@ -300,6 +307,7 @@ class SyntheticCountry:
             rental_income_taxes=tax_data.income_tax,
             social_housing_rent=population.social_housing_rent,
             total_imputed_rent=total_imputed_rent,
+            total_paid_rent=readers.icio[year].paid_rents.get(country),
         )
 
         housing_market = DefaultSyntheticHousingMarket(country, housing_data)
@@ -499,7 +507,7 @@ class SyntheticCountry:
         long_term_interest_rate = readers.oecd_econ.read_long_term_interest_rates(country=country, year=year)
         policy_rate_markup = readers.eurostat.firm_risk_premium(country=country, year=year)
 
-        if set(industries).issubset(ALL_INDUSTRIES):
+        if set(industries).issubset(ALL_INDUSTRIES) or set(industries).issubset(ONS_INDUSTRIES):
             weights_by_income = readers.expand_weights_by_income(year=year, country=country)
         else:
             weights_by_income = readers.oecd_econ.get_household_consumption_by_income_quantile(
@@ -513,6 +521,7 @@ class SyntheticCountry:
             rental_income_taxes=tax_data.income_tax,
             social_housing_rent=population.social_housing_rent,
             total_imputed_rent=total_imputed_rent,
+            total_paid_rent=readers.icio[year].paid_rents.get(country),
         )
 
         housing_market = DefaultSyntheticHousingMarket(country, housing_data)
@@ -611,7 +620,9 @@ class SyntheticCountry:
         Returns:
             SyntheticCountry: Initialized synthetic country instance
         """
-        central_government = DefaultSyntheticCGovernment.from_readers(readers, country, year, year_range=year_range)
+        central_government = DefaultSyntheticCGovernment.from_readers(
+            readers, country, year, quarter=quarter, year_range=year_range
+        )
 
         total_unemployment_benefits = central_government.central_gov_data["Total Unemployment Benefits"].values[0]
 
@@ -703,6 +714,7 @@ class SyntheticCountry:
             rental_income_taxes=tax_data.income_tax,
             social_housing_rent=population.social_housing_rent,
             total_imputed_rent=total_imputed_rent,
+            total_paid_rent=readers.icio[year].paid_rents.get(country),
         )
 
         housing_market = DefaultSyntheticHousingMarket(country, housing_data)

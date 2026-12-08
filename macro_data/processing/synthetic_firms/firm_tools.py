@@ -25,7 +25,6 @@ Note:
 """
 
 import logging
-from functools import reduce
 
 import numpy as np
 import numpy.typing as npt
@@ -144,7 +143,8 @@ def add_number_employees_compustat(
             )
 
         compustat_subset = compustat_data.iloc[current_firm_ind : current_firm_ind + n_firms_per_industry[industry]]
-        sizes = compustat_subset["Number of Employees"].values
+        # Compustat has a few negative headcounts; a negative share would leave a firm with no employees.
+        sizes = np.clip(compustat_subset["Number of Employees"].fillna(0.0).values, 0.0, None)
 
         sizes_norm = np.ones_like(sizes) if sizes.sum() == 0 else sizes / sizes.sum()
 
@@ -323,6 +323,16 @@ def add_production(
     return firm_data
 
 
+def _assign_industries(firm_data: pd.DataFrame, n_firms_per_industry) -> tuple[pd.DataFrame, np.ndarray, int]:
+    """Repeat each industry by its firm count. Negative counts contribute no firms."""
+    counts = np.maximum(np.floor(np.asarray(n_firms_per_industry, dtype=float)), 0).astype(int)
+    n_firms = int(counts.sum())
+    if len(firm_data) != n_firms:
+        firm_data = firm_data.reindex(range(n_firms))
+    firm_data["Industry"] = np.repeat(np.arange(len(counts)), counts)
+    return firm_data, counts, n_firms
+
+
 def initialise_basic_firm_fields_compustat(
     firm_data: pd.DataFrame,
     industry_data: dict[str, pd.DataFrame],
@@ -334,13 +344,7 @@ def initialise_basic_firm_fields_compustat(
     assume_initial_unit: bool = False,
 ):
     n_industries = len(n_employees_per_industry)
-    n_firms = sum(n_firms_per_industry)
-    firm_data["Industry"] = np.array(
-        reduce(
-            lambda a, b: a + b,
-            ([industry] * s for industry, s in enumerate(n_firms_per_industry)),
-        )
-    )
+    firm_data, n_firms_per_industry, n_firms = _assign_industries(firm_data, n_firms_per_industry)
 
     firms_inds = np.random.choice(range(len(compustat_data)), n_firms, replace=True)
 
@@ -409,13 +413,7 @@ def initialise_basic_firm_fields(
         pd.DataFrame: Preprocessed firm data
     """
     n_industries = len(n_employees_per_industry)
-    n_firms = sum(n_firms_per_industry)
-    firm_data["Industry"] = np.array(
-        reduce(
-            lambda a, b: a + b,
-            ([industry] * s for industry, s in enumerate(n_firms_per_industry)),
-        )
-    )
+    firm_data, n_firms_per_industry, n_firms = _assign_industries(firm_data, n_firms_per_industry)
 
     firm_data = add_number_employees_random(
         firm_data, firm_size_zetas, n_employees_per_industry, n_firms_per_industry, n_industries

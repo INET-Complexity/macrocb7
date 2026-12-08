@@ -59,6 +59,7 @@ def industry_vectors_stub() -> pd.DataFrame:
             "Government Consumption in LCU": base * 0.3,
             "Intermediate Inputs Use in LCU": base * 5,
             "Labour Compensation in LCU": base * 3,
+            "Value Added in LCU": base * 4,
             "Taxes Less Subsidies in LCU": base * 0.1,
             "Exports in LCU": base * 0.8,
             "Imports in LCU": base * 0.6,

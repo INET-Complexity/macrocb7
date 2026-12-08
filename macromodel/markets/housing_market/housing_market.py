@@ -452,12 +452,11 @@ class HousingMarket:
             with deviations from 1.0 indicating potential market imbalances.
         """
         current_sells = self.states["current_sales"].loc[self.states["current_sales"]["sales_types"] == "Sell"]
-        self.ts.price_value_histogram.append(
-            get_histogram(
-                current_sells["price_or_rent"].values / current_sells["property_value"].values,
-                None,
-            )
-        )
+        sale_price = current_sells["price_or_rent"].to_numpy(dtype=float)
+        property_value = current_sells["property_value"].to_numpy(dtype=float)
+        value_is_positive = np.isfinite(property_value) & (property_value != 0.0) & np.isfinite(sale_price)
+        price_to_value = np.divide(sale_price, property_value, out=np.ones_like(sale_price), where=value_is_positive)
+        self.ts.price_value_histogram.append(get_histogram(price_to_value[value_is_positive], None))
         if len(current_sells) == 0:
             return self.ts.current("observed_fraction_value_price")
         return self._perform_linear_regression(
