@@ -18,6 +18,8 @@ def _energy_data() -> pd.DataFrame:
             {"year": 2050, "scenario": "Balanced Pathway", "variable": "Energy: final demand gas", "value": 20},
             {"year": 2025, "scenario": "Balanced Pathway", "variable": "Energy: final demand oil", "value": 50},
             {"year": 2050, "scenario": "Balanced Pathway", "variable": "Energy: final demand oil", "value": 10},
+            {"year": 2025, "scenario": "Balanced Pathway", "variable": "Energy: final demand solid fuel", "value": 40},
+            {"year": 2050, "scenario": "Balanced Pathway", "variable": "Energy: final demand solid fuel", "value": 20},
             {
                 "year": 2025,
                 "scenario": "Balanced Pathway",
@@ -37,7 +39,7 @@ def _energy_data() -> pd.DataFrame:
 
 
 def test_household_energy_multipliers_use_final_balanced_pathway_demand():
-    assert household_energy_multipliers(_energy_data()) == {"D": 0.6, "B05": 0.4}
+    assert household_energy_multipliers(_energy_data()) == {"D351": 0.6, "D352_3": 0.4, "C19": 0.2, "B05": 0.5}
 
 
 @pytest.mark.parametrize(

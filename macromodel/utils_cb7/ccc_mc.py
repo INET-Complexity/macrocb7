@@ -27,8 +27,13 @@ from macromodel.utils_cb7.extract_industry_to_industry_sales import (
 from macromodel.utils_cb7.prehooks import (
     create_firm_capex_shock_hook,
     create_firms_energy_transition_hook,
+    create_fossil_fuel_export_phaseout_hook,
     create_hh_consumption_weights_prehook,
     create_targeted_hh_inv_prehook,
+)
+from macromodel.utils_cb7.prehooks.CCC_hooks.firms_energy_transition import (
+    build_firms_energy_transition_schedule,
+    create_firms_energy_transition_hook,
 )
 from macromodel.utils_cb7.save_firm_timeseries_by_industry import (
     extract_from_simulation,
@@ -52,13 +57,15 @@ def ccc_hooks(
     hh_subsidy: bool,
     hh_energy: bool,
     country_code: str = "GBR",
+    industries: list[str] | None = None,
+    fossil_fuel_export_phaseout: bool = False,
 ):
 
     hooks = []
 
     data = process_ccc(
         firms_CAPEX=firms_CAPEX,
-        firms_energy=False,  # Use firms_energy_transition_updated.csv directly
+        firms_energy=False,  # The energy hook builds its schedule from the CCC sheets.
         hh_CAPEX=hh_CAPEX,
         hh_energy=hh_energy,
         sector_path=f"{ccc_data_path}/CCC_sector.csv",
@@ -66,13 +73,31 @@ def ccc_hooks(
     )
 
     if firms_CAPEX:
-        hooks.append(create_firm_capex_shock_hook(country_code, data["firms_CAPEX"], firms_subsidy))
+        hooks.append(
+            create_firm_capex_shock_hook(
+                country_code,
+                data["firms_CAPEX"],
+                firms_subsidy,
+                output_weighted_capex=data.get("firms_CAPEX_output_groups"),
+            )
+        )
 
     if firms_energy:
+        if not industries:
+            raise ValueError("Firm energy hook: the model industry list is required to build the CCC schedule.")
+        schedule = build_firms_energy_transition_schedule(
+            industries,
+            sector_path=f"{ccc_data_path}/CCC_sector.csv",
+            subsector_path=f"{ccc_data_path}/CCC_subsector.csv",
+        )
+        # OECD electricity is D. ONS electricity is D351. Gas stays D352_3, which
+        # the hook skips when that code is not on the industry list.
+        electricity_sector_code = "D351" if "D351" in industries else "D"
         hooks.append(
             create_firms_energy_transition_hook(
                 country_code,
-                csv_path=f"{ccc_data_path}/firms_energy_transition_updated.csv",
+                schedule=schedule,
+                electricity_sector_code=electricity_sector_code,
             )
         )
 
@@ -97,6 +122,9 @@ def ccc_hooks(
             )
         )
 
+    if fossil_fuel_export_phaseout:
+        hooks.append(create_fossil_fuel_export_phaseout_hook(country_code))
+
     return hooks
 
 
@@ -110,6 +138,7 @@ def _worker_init(
     hh_CAPEX: bool,
     hh_subsidy: bool,
     hh_energy: bool,
+    fossil_fuel_export_phaseout: bool,
     t_max,
 ):
 
@@ -139,6 +168,8 @@ def _worker_init(
             hh_subsidy=hh_subsidy,
             hh_energy=hh_energy,
             country_code="GBR",
+            industries=list(_WORKER_DATA.industries),
+            fossil_fuel_export_phaseout=fossil_fuel_export_phaseout,
         )
 
 
@@ -221,18 +252,17 @@ def model_run_worker(seed):
 
         try:
             # Create an output folder if it does not exist
-            industry_sales_C27_D = extract_industry_sales(
-                simulation=sim, country_name="GBR", seller_industry="C27", buyer_industry="D"
+            industry_sales_C27_D351 = extract_industry_sales(
+                simulation=sim, country_name="GBR", seller_industry="C27", buyer_industry="D351"
             )
-            # Save to dataframe with multindex (industry, variable)
-            industry_sales_C27_D.columns = pd.MultiIndex.from_tuples(
-                [("Global", "C27_to_D_sales_LCU")],
+            industry_sales_C27_D351.columns = pd.MultiIndex.from_tuples(
+                [("Global", "C27_to_D351_sales_LCU")],
                 names=["var_level", "var_name"],
             )
-            data.append(industry_sales_C27_D)  # add to list for combined df
+            data.append(industry_sales_C27_D351)
 
         except Exception as e:
-            print(f"Warning: Could not extract C27 to D sales: {e}")
+            print(f"Warning: Could not extract C27 to D351 sales: {e}")
 
         try:
             df_dest = extract_domestic_production_destination(sim, "GBR")
@@ -286,6 +316,7 @@ def parallel_run(
     hh_CAPEX: bool | None = None,
     hh_subsidy: bool | None = None,
     hh_energy: bool | None = None,
+    fossil_fuel_export_phaseout: bool = False,
 ):
 
     if isinstance(runs, int):
@@ -369,13 +400,21 @@ def parallel_run(
             exp_name = None
 
         if exp_name is None:
-            raise ValueError("Unexpected experiment type")
+            if fossil_fuel_export_phaseout and hook_combos == 0:
+                exp_name = "ff_export_phaseout"
+            else:
+                raise ValueError("Unexpected experiment type")
+        elif fossil_fuel_export_phaseout:
+            exp_name = f"{exp_name}_ff_export_phaseout"
 
         results_path = Path(results_path).resolve() / "raw_results" / exp_name
 
         os.makedirs(results_path, exist_ok=True)
 
     else:
+
+        if fossil_fuel_export_phaseout:
+            raise ValueError("fossil_fuel_export_phaseout=True requires ccc=True.")
 
         ccc_data_path = None
 
@@ -400,6 +439,7 @@ def parallel_run(
             hh_CAPEX,
             hh_subsidy,
             hh_energy,
+            fossil_fuel_export_phaseout,
             t_max,
         ),
     ) as pool:

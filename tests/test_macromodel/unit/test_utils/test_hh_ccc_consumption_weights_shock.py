@@ -88,8 +88,8 @@ def test_energy_change_lags_one_step_and_uses_fixed_multipliers():
     assert np.isclose(scale[1, d_idx], ENERGY_MULTIPLIERS["D"])
     assert np.isclose(scale[0, b_idx], ENERGY_MULTIPLIERS["B05"])
     assert np.isclose(scale[1, b_idx], ENERGY_MULTIPLIERS["B05"])
-    assert np.isclose(scale[0, c_idx], ENERGY_MULTIPLIERS["B05"])
-    assert np.isclose(scale[1, c_idx], ENERGY_MULTIPLIERS["B05"])
+    assert np.isclose(scale[0, c_idx], 1.0)
+    assert np.isclose(scale[1, c_idx], 1.0)
     assert np.isclose(scale[0, f_idx], 1.0)
     assert np.allclose(scale[0], scale[1])
     assert np.allclose(scale[2:], 1.0)
@@ -106,5 +106,5 @@ def test_custom_energy_multipliers():
     scale = simulation.countries["GBR"].households.states["retrofit_energy_scale"]
     assert np.isclose(scale[0, industries.index("D")], 1.2)
     assert np.isclose(scale[0, industries.index("B05")], 0.5)
-    assert np.isclose(scale[0, industries.index("C19")], 0.5)
+    assert np.isclose(scale[0, industries.index("C19")], 0.9)
     assert np.allclose(scale[1:], 1.0)
