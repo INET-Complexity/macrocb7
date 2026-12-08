@@ -15,12 +15,83 @@ import numpy as np
 import pandas as pd
 
 from macromodel.simulation import Simulation
+from macromodel.utils_cb7.CCC_data_pipeline import INDUSTRY_CAPEX_OUTPUT_GROUPS
+
+
+def initial_output_by_industry(firms) -> dict[str, float]:
+    """Sum initial firm production, in quantity, by ONS industry code."""
+    industries = list(firms.industries)
+    production = np.nan_to_num(
+        np.asarray(firms.ts.initial("production"), dtype=float),
+        nan=0.0,
+        posinf=0.0,
+        neginf=0.0,
+    )
+    firm_industries = np.asarray(firms.states["Industry"])
+    return {code: float(np.sum(production[firm_industries == index])) for index, code in enumerate(industries)}
+
+
+def apply_output_weighted_capex(
+    annual_schedule: dict[tuple[int, str], float],
+    output_weighted_capex: pd.DataFrame,
+    output_by_industry: dict[str, float],
+    model_industries: set[str],
+) -> dict[str, dict[str, float]]:
+    # Replace the equal capex split with shares of initial output.
+    if output_weighted_capex is None or output_weighted_capex.empty:
+        return {}
+
+    shares_used: dict[str, dict[str, float]] = {}
+    for group, codes in INDUSTRY_CAPEX_OUTPUT_GROUPS.items():
+        group_rows = output_weighted_capex.loc[output_weighted_capex["group"] == group]
+        if group_rows.empty:
+            continue
+        present = [code for code in codes if code in model_industries]
+        if not present:
+            logging.warning(
+                "Firm capex shock hook: none of the ONS industries for '%s' are in the model. "
+                "Leaving the equal split in place.",
+                group,
+            )
+            continue
+
+        total_output = sum(max(float(output_by_industry.get(code, 0.0)), 0.0) for code in present)
+        if total_output <= 0.0:
+            share = 1.0 / len(present)
+            shares = {code: share for code in present}
+            logging.info(
+                "Firm capex shock hook: '%s' has no initial output. Using equal shares across %d industries.",
+                group,
+                len(present),
+            )
+        else:
+            shares = {code: max(float(output_by_industry.get(code, 0.0)), 0.0) / total_output for code in present}
+        shares_used[group] = shares
+        logging.info(
+            "Firm capex shock hook: fixed output shares for '%s': %s",
+            group,
+            ", ".join(f"{code} {share:.4%}" for code, share in shares.items()),
+        )
+
+        for year, year_rows in group_rows.groupby("year"):
+            equal = {str(row.industry_code): float(row.extra_capex_pounds) for row in year_rows.itertuples(index=False)}
+            lump = float(sum(equal.values()))
+            year_key = int(year)
+            for code in present:
+                key = (year_key, code)
+                updated = annual_schedule.get(key, 0.0) - equal.get(code, 0.0) + lump * shares[code]
+                if abs(updated) <= 1e-4:
+                    annual_schedule.pop(key, None)
+                else:
+                    annual_schedule[key] = updated
+    return shares_used
 
 
 def create_firm_capex_shock_hook(
     country_code: str,
     yearly_CCC_data: str | Path,
     subsidised: bool = False,
+    output_weighted_capex: pd.DataFrame | None = None,
 ) -> Callable[[Simulation, int, int, int], None]:
     """Create a pre-hook that forces firms to spend extra CAPEX.
 
@@ -30,6 +101,9 @@ def create_firm_capex_shock_hook(
         subsidised: If True, provides a government subsidy to target firms (via an injected
             deposits transfer) so they can cover the extra CAPEX. The subsidy for each firm
             equals that firm's share of the extra CAPEX applied at the current timestep.
+        output_weighted_capex: Equal-split slices for Food and drink, Chemicals, and
+            Other industry. On the first call the hook replaces those slices with shares
+            of initial output and keeps the shares for every year.
 
     Returns:
         Callable with signature `(simulation, t, year, month) -> None`.
@@ -74,9 +148,11 @@ def create_firm_capex_shock_hook(
         "Firm capex shock hook: Loaded %d yearly entries from CCC firms_CAPEX dataframe",
         len(annual_schedule),
     )
+    output_weights_applied = False
 
     # Define the pre-hook function.
     def hook(simulation: Simulation, t: int, year: int, month: int) -> None:
+        nonlocal output_weights_applied
         # Check if the country exists.
         if country_code not in simulation.countries:
             logging.warning(
@@ -87,8 +163,18 @@ def create_firm_capex_shock_hook(
 
         country = simulation.countries[country_code]
         firms = country.firms
+        if not output_weights_applied:
+            if output_weighted_capex is not None and not output_weighted_capex.empty:
+                apply_output_weighted_capex(
+                    annual_schedule,
+                    output_weighted_capex,
+                    initial_output_by_industry(firms),
+                    set(firms.industries),
+                )
+            output_weights_applied = True
+
         industries = list(firms.industries)
-        excluded_capital_good_sectors = {"B05", "C19"}
+        excluded_capital_good_sectors = {"B05", "C19", "B06 & B07", "D352_3"}
         excluded_capital_good_indices = [
             industries.index(code) for code in excluded_capital_good_sectors if code in industries
         ]
@@ -162,16 +248,15 @@ def create_firm_capex_shock_hook(
             capital_productivity_rates = np.asarray(
                 firms.base_capital_inputs_productivity_matrix[:, industry_index], dtype=float
             )
-            non_zero = capital_productivity_rates > 0
-            eligible = non_zero.copy()
+            finite_positive = np.isfinite(capital_productivity_rates) & (capital_productivity_rates > 0)
+            eligible = finite_positive.copy()
             if excluded_capital_good_indices:
                 eligible[excluded_capital_good_indices] = False
+            eligible_total = float(np.sum(capital_productivity_rates[eligible])) if np.any(eligible) else 0.0
 
-            if np.any(eligible):
-                relative_shares = np.zeros_like(capital_productivity_rates, dtype=float)
-                relative_shares[eligible] = capital_productivity_rates[eligible] / np.sum(
-                    capital_productivity_rates[eligible]
-                )
+            relative_shares = np.zeros_like(capital_productivity_rates, dtype=float)
+            if eligible_total > 0.0 and np.isfinite(eligible_total):
+                relative_shares[eligible] = capital_productivity_rates[eligible] / eligible_total
             else:
                 n_goods = int(len(capital_productivity_rates))
                 eligible_goods = np.ones(n_goods, dtype=bool)

@@ -64,13 +64,18 @@ def _add_country_investment(
     structural_reader: StructuralDataReader,
     yearly_factor: float = 4.0,
 ):
-    gfcf = icio_reader.column_allc(country_name, "Firm Fixed Capital Formation") / icio_reader.yearly_factor
-    cap_factors = structural_reader.get_values_in_usd(country_name, "Capital Compensation") / gfcf
+    gfcf = np.asarray(
+        icio_reader.column_allc(country_name, "Firm Fixed Capital Formation") / icio_reader.yearly_factor,
+        dtype=float,
+    )
+    compensation = np.asarray(structural_reader.get_values_in_usd(country_name, "Capital Compensation"), dtype=float)
+    # An industry with no firm capital formation has no finite ratio. An infinity
+    # in this vector makes the normalisation infinite divided by infinite.
+    cap_factors = np.divide(compensation, gfcf, out=np.zeros_like(gfcf), where=(gfcf > 0) & np.isfinite(gfcf))
+    cap_factors = np.where(np.isfinite(cap_factors), cap_factors, 0.0)
+    if cap_factors.sum() > 0:
+        cap_factors /= cap_factors.sum()
     value_added = icio_reader.get_value_added(country_name) * yearly_factor
-
-    # replace nans with 0
-    cap_factors = np.where(np.isnan(cap_factors), 0, cap_factors)
-    cap_factors /= cap_factors.sum()  # normalise to 1
 
     violated_constraint = cap_factors >= icio_reader.get_value_added(country_name) / gfcf.sum()
     if np.any(violated_constraint):
@@ -127,8 +132,9 @@ def get_sea(
     field: str,
     sea_reader: StructuralDataReader,
 ) -> np.ndarray:
-    country_label = _country_label(country_name)
-    return sea_reader.df.loc[IDX[country_label, :], field].to_numpy()
+    # Values follow the reader's industry order, which matches the IO table order.
+    # The structural table is sorted alphabetically, which differs for some ONS codes.
+    return sea_reader.get_values_in_usd(country_name, field)
 
 
 def _match_country_iot_with_sea(
