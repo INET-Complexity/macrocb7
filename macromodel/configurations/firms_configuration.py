@@ -216,17 +216,26 @@ class TargetCapitalInputs(BaseModel):
     """
     The function used to setting firms desired capital inputs.
     Options: FinancialTargetCapitalInputsSetter, CapacityExpansionTargetCapitalInputsSetter,
-    BundleWeightedTargetCapitalInputsSetter. CapacityExpansionTargetCapitalInputsSetter also
-    takes ``capacity_adjustment_speed`` (default 0.25).
+    BundleWeightedTargetCapitalInputsSetter, ExistingStockTargetCapitalInputsSetter.
+    CapacityExpansionTargetCapitalInputsSetter also takes ``capacity_adjustment_speed``
+    (default 0.25). ExistingStockTargetCapitalInputsSetter takes ``adjustment_speed``
+    (default 0.5), the share of a capital shortfall bought in one period.
     """
 
     name: Literal[
         "FinancialTargetCapitalInputsSetter",
         "CapacityExpansionTargetCapitalInputsSetter",
         "BundleWeightedTargetCapitalInputsSetter",
+        "ExistingStockTargetCapitalInputsSetter",
     ] = "CapacityExpansionTargetCapitalInputsSetter"
     path_name: str = "target_capital_inputs"
-    parameters: dict[str, Any] = {"target_capital_inputs_fraction": 0.0, "credit_gap_fraction": 0.0}
+    parameters: dict[str, Any] = {
+        "target_capital_inputs_fraction": 0.0,
+        "credit_gap_fraction": 0.0,
+        # Only used by ExistingStockTargetCapitalInputsSetter.
+        # Share of the gap between required and depreciated capital bought this period.
+        "adjustment_speed": 0.5,
+    }
 
 
 class TargetCredit(BaseModel):
@@ -243,12 +252,13 @@ class TargetCredit(BaseModel):
 class TargetIntermediateInputs(BaseModel):
     """
     The function for setting the firms target intermediate inputs.
-    Options: UnconstrainedTargetIntermediateInputsSetter, FinancialTargetIntermediateInputsSetter
+    Options: FinancialTargetIntermediateInputsSetter, BundleWeightedTargetIntermediateInputsSetter
     """
 
-    name: Literal["FinancialTargetIntermediateInputsSetter", "BundleWeightedTargetIntermediateInputsSetter"] = (
-        "FinancialTargetIntermediateInputsSetter"
-    )
+    name: Literal[
+        "FinancialTargetIntermediateInputsSetter",
+        "BundleWeightedTargetIntermediateInputsSetter",
+    ] = "FinancialTargetIntermediateInputsSetter"
     path_name: str = "target_intermediate_inputs"
     parameters: dict[str, Any] = {"target_intermediate_inputs_fraction": 0.0, "credit_gap_fraction": 0.0}
 
@@ -271,12 +281,18 @@ class WageSetter(BaseModel):
 class TargetProduction(BaseModel):
     """
     The function for setting the firms target production.
-    Options: DefaultTargetProductionSetter, GrowthSeekingTargetProductionSetter
+    Options: DefaultTargetProductionSetter, GrowthSeekingTargetProductionSetter,
+    WeightedAverageTargetProductionSetter, CapitalAwareDemandTargetProductionSetter.
+    CapitalAwareDemandTargetProductionSetter uses ``weight`` (default 0.7) and
+    ``adjustment_speed`` (default 0.5).
     """
 
-    name: Literal["DefaultTargetProductionSetter", "GrowthSeekingTargetProductionSetter"] = (
-        "DefaultTargetProductionSetter"
-    )
+    name: Literal[
+        "DefaultTargetProductionSetter",
+        "GrowthSeekingTargetProductionSetter",
+        "WeightedAverageTargetProductionSetter",
+        "CapitalAwareDemandTargetProductionSetter",
+    ] = "DefaultTargetProductionSetter"
     path_name: str = "target_production"
     parameters: dict[str, Any] = {
         "existing_inventory_fraction": 0.0,
@@ -292,6 +308,12 @@ class TargetProduction(BaseModel):
         # Only used by GrowthSeekingTargetProductionSetter
         "growth_rate": 0.05,
         "demand_tolerance": 0.05,
+        # Used by WeightedAverageTargetProductionSetter and CapitalAwareDemandTargetProductionSetter.
+        # Weight on last quarter's target; last quarter's demand receives 1 - weight.
+        "weight": 0.7,
+        # Only used by CapitalAwareDemandTargetProductionSetter.
+        # Share of the gap to capital-supportable output closed in one period.
+        "adjustment_speed": 0.5,
     }
 
 
