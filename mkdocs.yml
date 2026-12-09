@@ -45,6 +45,7 @@ nav:
     - World Bank: macro_data/api/readers/world_bank.md
     - OECD: macro_data/api/readers/oecd.md
     - IMF: macro_data/api/readers/imf.md
+    - ECB: macro_data/api/readers/ecb_reader.md
     - Emissions: macro_data/api/readers/emissions.md
     - Exchange Rates: macro_data/api/readers/exchange_rates.md
     - Policy Rates: macro_data/api/readers/policy_rates.md
