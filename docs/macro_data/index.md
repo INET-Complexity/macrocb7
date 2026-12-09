@@ -14,6 +14,12 @@ The package provides tools to:
 
 ## Core Components
 
+### DataConfiguration
+
+The `DataConfiguration` class is the top-level Pydantic model for synthetic data generation in `macro_data`. It fixes the simulation calendar, the set of countries to build, rest-of-world trade settings, industry aggregation, and optional regional aggregation.
+
+[View DataConfiguration documentation →](api/configuration/data_configuration.md)
+
 ### DataWrapper
 
 The main container class that manages synthetic economic data for multiple countries. It serves as the primary interface for data preprocessing and management, coordinating all economic agents, markets, and their relationships.
