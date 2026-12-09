@@ -42,6 +42,10 @@ The following specialized readers are used internally by DefaultReaders:
 
 - EmissionsReader: Environmental and emissions data
 
+### Supply Chain Data
+
+- [GoodsCriticalityReader](goods_criticality.md): Industry-by-industry input criticality (IHS Markit)
+
 ## Usage Example
 
 ```python
