@@ -147,17 +147,19 @@ def _capture(monkeypatch):
         ax = fig.axes[0]
         captured["ylabel"] = ax.get_ylabel()
         captured["xlabel"] = ax.get_xlabel()
-        captured["title"] = ax.get_title(loc="left") or ax.get_title()
-        title_artist = ax._left_title if ax.get_title(loc="left") else ax.title
+        title_artist = next((text for text in fig.texts if text.get_gid() == "title"), None)
+        captured["title"] = "" if title_artist is None else title_artist.get_text()
+        assert title_artist is not None
         captured["title_align"] = title_artist.get_horizontalalignment()
         captured["title_size"] = title_artist.get_fontsize()
         renderer = fig.canvas.get_renderer()
         title_box = title_artist.get_window_extent(renderer)
+        captured["title_inside_figure"] = 0 <= title_box.y0 and title_box.y1 <= fig.bbox.height
         ylabel_box = ax.yaxis.label.get_window_extent(renderer)
         captured["title_ylabel_left_delta"] = float(title_box.x0 - ylabel_box.x0)
         family = title_artist.get_fontfamily()
         captured["title_family"] = family if isinstance(family, str) else " ".join(family)
-        subtitle = next((text for text in ax.texts if text.get_gid() == "subtitle"), None)
+        subtitle = next((text for text in fig.texts if text.get_gid() == "subtitle"), None)
         captured["subtitle"] = "" if subtitle is None else subtitle.get_text()
         captured["subtitle_size"] = None if subtitle is None else subtitle.get_fontsize()
         subtitle_family = "" if subtitle is None else subtitle.get_fontfamily()
@@ -165,6 +167,7 @@ def _capture(monkeypatch):
         if subtitle is not None:
             subtitle_box = subtitle.get_window_extent(renderer=renderer)
             axes_box = ax.get_window_extent(renderer=renderer)
+            captured["subtitle_inside_figure"] = 0 <= subtitle_box.y0 and subtitle_box.y1 <= fig.bbox.height
             captured["subtitle_ylabel_left_delta"] = float(subtitle_box.x0 - ylabel_box.x0)
             captured["subtitle_bottom_gap"] = float(subtitle_box.y0 - axes_box.y1) * 72 / fig.dpi
             captured["title_subtitle_gap"] = float(title_box.y0 - subtitle_box.y1) * 72 / fig.dpi
@@ -337,6 +340,8 @@ def test_line_axis_uses_the_unit_and_scales_billions(tmp_path, monkeypatch):
     assert set(captured["ytick_weights"]) == {"normal"}
     assert captured["title"] == "GDP, nominal"
     assert captured["subtitle"] == "Baseline"
+    assert captured["title_inside_figure"]
+    assert captured["subtitle_inside_figure"]
     assert captured["subtitle_size"] < captured["title_size"]
     assert "sans" in captured["subtitle_family"].lower()
     assert abs(captured["subtitle_ylabel_left_delta"]) < 1
@@ -455,6 +460,18 @@ def test_single_scenario_comparison_uses_scenario_title_without_legend(tmp_path,
     assert captured["legend"] == []
     assert len(captured["annotation_offsets"]) == 4
     assert captured["annotation_offsets"] == [6] * 4
+
+
+def test_comparison_variables_are_limited_to_columns_shared_by_the_group():
+    index = pd.MultiIndex.from_product([[0], ["CB7"]], names=["Seed", "Carbon Budget Period"])
+    first = pd.DataFrame(
+        [[1, 2]],
+        index=index,
+        columns=pd.MultiIndex.from_tuples([("Global", "GDP_nominal"), ("Global", "employment")]),
+    )
+    second = first.loc[:, [("Global", "employment")]]
+
+    assert plots.comparison_global_variables({"first": first, "second": second}) == ["employment"]
 
 
 def test_produce_plots_adds_no_subsidies_comparison_against_baseline(tmp_path, monkeypatch):

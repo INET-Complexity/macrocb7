@@ -914,6 +914,44 @@ def agg_by_cb_periods(df):
     return df
 
 
+def comparison_scenario_groups(
+    relative_scenarios_by_period: dict[str, pd.DataFrame],
+) -> dict[str, dict[str, pd.DataFrame]]:
+    """Return the scenario groups used by the comparison-bar charts."""
+    groups = {
+        "CB7_ff_export_phaseout": {
+            scenario: data
+            for scenario, data in relative_scenarios_by_period.items()
+            if scenario.startswith("CB7") and scenario.endswith("_ff_export_phaseout")
+        },
+        "CB7_no_ff_export_phaseout": {
+            scenario: data
+            for scenario, data in relative_scenarios_by_period.items()
+            if scenario.startswith("CB7") and not scenario.endswith("_ff_export_phaseout")
+        },
+        "all_scenarios": relative_scenarios_by_period,
+    }
+    no_subsidies = "CB7_firms_unsub_hh_unsub"
+    if no_subsidies in relative_scenarios_by_period:
+        groups["CB7_firms_unsub_hh_unsub_vs_baseline"] = {
+            no_subsidies: relative_scenarios_by_period[no_subsidies]
+        }
+    return groups
+
+
+def comparison_global_variables(scenarios_data: dict[str, pd.DataFrame]) -> list[str]:
+    """Return global variables available in every scenario in a comparison."""
+    if not scenarios_data:
+        return []
+    first_scenario = next(iter(scenarios_data.values()))
+    return [
+        var_name
+        for var_level, var_name in first_scenario.columns
+        if var_level == "Global"
+        and all(("Global", var_name) in scenario_data.columns for scenario_data in scenarios_data.values())
+    ]
+
+
 # Georgia is a screen serif in the same spirit as a news-chart headline.
 CHART_SERIF = ["Georgia", "Palatino Linotype", "Cambria", "Times New Roman", "DejaVu Serif"]
 CHART_SANS = ["Calibri", "Carlito", "Segoe UI", "Arial", "DejaVu Sans"]
@@ -1062,49 +1100,51 @@ def _finish(fig, ax, results_path: Path, name: str) -> None:
     title = ax.get_title(loc="left") or ax.get_title()
     series, _, subtitle = title.partition("\n")
     ax.set_title("")
-    title_artist = ax.set_title(
+    layout_engine = fig.get_layout_engine()
+    if layout_engine is not None:
+        layout_engine.set(rect=(0, 0, 1, 0.9))
+    fig.draw_without_rendering()
+    renderer = fig.canvas.get_renderer()
+    ylabel_box = ax.yaxis.label.get_window_extent(renderer)
+    x = ylabel_box.x0 / fig.bbox.width
+    title_artist = fig.text(
+        x,
+        0,
         series,
-        loc="left",
-        pad=SUBTITLE_SIZE + 10 if subtitle else 20,
+        ha="left",
+        va="bottom",
         fontsize=TITLE_SIZE,
         fontfamily="serif",
         fontweight="regular",
         color=INK,
+        gid="title",
+        in_layout=False,
     )
     if subtitle:
-        subtitle_artist = ax.text(
+        subtitle_artist = fig.text(
+            x,
             0,
-            1,
             subtitle,
-            transform=ax.transAxes,
             ha="left",
             va="bottom",
             fontsize=SUBTITLE_SIZE,
             fontfamily="sans-serif",
             color=INK,
-            clip_on=False,
             gid="subtitle",
             in_layout=False,
         )
     fig.draw_without_rendering()
     renderer = fig.canvas.get_renderer()
     axes_box = ax.get_window_extent(renderer)
-    ylabel_box = ax.yaxis.label.get_window_extent(renderer)
     title_box = title_artist.get_window_extent(renderer)
-    x = ylabel_box.x0 / fig.bbox.width
-    title_artist.set_transform(fig.transFigure)
-    title_artist.set_in_layout(False)
-    title_artist.set_horizontalalignment("left")
-    title_artist.set_verticalalignment("bottom")
     if subtitle:
         subtitle_box = subtitle_artist.get_window_extent(renderer)
         subtitle_y = axes_box.y1 + SUBTITLE_GAP * fig.dpi / 72
         title_y = subtitle_y + subtitle_box.height + TITLE_SUBTITLE_GAP * fig.dpi / 72
         subtitle_artist.set_position((x, subtitle_y / fig.bbox.height))
-        subtitle_artist.set_transform(fig.transFigure)
-        title_artist.set_position((x, title_y / fig.bbox.height))
     else:
-        title_artist.set_position((x, title_box.y0 / fig.bbox.height))
+        title_y = axes_box.y1 + 20 * fig.dpi / 72
+    title_artist.set_position((x, title_y / fig.bbox.height))
     fig.set_layout_engine(None)
     save_plot(fig, results_path, name)
 
@@ -2014,77 +2054,17 @@ def produce_plots(results_folder: str, max_workers: int | None = None):
             )
 
     comparison_root = plot_root / "plots" / "scenario_comparison_bars"
-    cb7_ff_export_phaseout_root = comparison_root / "CB7_ff_export_phaseout"
-    cb7_no_ff_export_phaseout_root = comparison_root / "CB7_no_ff_export_phaseout"
-    cb7_no_subsidies_root = comparison_root / "CB7_firms_unsub_hh_unsub_vs_baseline"
-    all_scenarios_root = comparison_root / "all_scenarios"
-    os.makedirs(cb7_ff_export_phaseout_root, exist_ok=True)
-    os.makedirs(cb7_no_ff_export_phaseout_root, exist_ok=True)
-    os.makedirs(cb7_no_subsidies_root, exist_ok=True)
-    os.makedirs(all_scenarios_root, exist_ok=True)
-
-    global_cols = [
-        var_name
-        for var_level, var_name in next(iter(relative_scenarios_by_period.values())).columns
-        if var_level == "Global"
-    ]
-
-    cb7_ff_export_phaseout_scenarios = {
-        scenario: data
-        for scenario, data in relative_scenarios_by_period.items()
-        if scenario.startswith("CB7") and scenario.endswith("_ff_export_phaseout")
-    }
-    if cb7_ff_export_phaseout_scenarios:
-        frames["comparison_cb7_ff_export_phaseout"] = cb7_ff_export_phaseout_scenarios
+    for group_name, group_scenarios in comparison_scenario_groups(relative_scenarios_by_period).items():
+        if not group_scenarios:
+            continue
+        comparison_folder = comparison_root / group_name
+        comparison_folder.mkdir(parents=True, exist_ok=True)
+        frame_key = f"comparison_{group_name}"
+        frames[frame_key] = group_scenarios
         tasks.extend(
-            (
-                "comparison_bar",
-                str(cb7_ff_export_phaseout_root),
-                "comparison_cb7_ff_export_phaseout",
-                var_name,
-                None,
-            )
-            for var_name in global_cols
+            ("comparison_bar", str(comparison_folder), frame_key, var_name, None)
+            for var_name in comparison_global_variables(group_scenarios)
         )
-
-    cb7_no_ff_export_phaseout_scenarios = {
-        scenario: data
-        for scenario, data in relative_scenarios_by_period.items()
-        if scenario.startswith("CB7") and not scenario.endswith("_ff_export_phaseout")
-    }
-    if cb7_no_ff_export_phaseout_scenarios:
-        frames["comparison_cb7_no_ff_export_phaseout"] = cb7_no_ff_export_phaseout_scenarios
-        tasks.extend(
-            (
-                "comparison_bar",
-                str(cb7_no_ff_export_phaseout_root),
-                "comparison_cb7_no_ff_export_phaseout",
-                var_name,
-                None,
-            )
-            for var_name in global_cols
-        )
-
-    no_subsidies_scenario = "CB7_firms_unsub_hh_unsub"
-    if no_subsidies_scenario in relative_scenarios_by_period:
-        frames["comparison_cb7_no_subsidies"] = {
-            no_subsidies_scenario: relative_scenarios_by_period[no_subsidies_scenario]
-        }
-        tasks.extend(
-            (
-                "comparison_bar",
-                str(cb7_no_subsidies_root),
-                "comparison_cb7_no_subsidies",
-                var_name,
-                None,
-            )
-            for var_name in global_cols
-        )
-
-    frames["comparison_all"] = relative_scenarios_by_period
-    tasks.extend(
-        ("comparison_bar", str(all_scenarios_root), "comparison_all", var_name, None) for var_name in global_cols
-    )
 
     _run_plot_tasks(tasks, frames, max_workers=workers)
     print("All plots: Done")
