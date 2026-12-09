@@ -262,21 +262,15 @@ class PureLeontief(ProductionSetter):
                 bundles for goods (not used in Leontief technology)
 
         Returns:
-            np.ndarray: Production possible with intermediate inputs
+            np.ndarray: Production possible with intermediate inputs; ``inf`` for a
+                firm that uses no intermediate inputs (e.g. T97, households as employers)
         """
-
-        output_mask = np.all((intermediate_inputs_productivity_matrix == np.inf), axis=1)
-
-        limiting = np.multiply(
+        return np.multiply(
             intermediate_inputs_productivity_matrix,
             intermediate_inputs_stock,
             out=np.full(intermediate_inputs_productivity_matrix.shape, np.inf),
             where=intermediate_inputs_productivity_matrix != np.inf,
         ).min(axis=1)
-
-        limiting[output_mask] = 0
-
-        return limiting
 
     def compute_limiting_capital_inputs_stock(
         self,
@@ -884,10 +878,11 @@ class BundledLeontief(ProductionSetter):
         # Note: substitution_bundle_matrix has shape (n_goods, n_bundles)
         bundle_productivity = np.matmul(effective_inputs, substitution_bundle_matrix)
 
-        # industries with rows at infty are non-existent
+        # A firm using no intermediate inputs (all-inf row) is not limited by them;
+        # its bundle products are inf * 0 = nan, so set the limit explicitly.
         output_mask = np.all((intermediate_inputs_productivity_matrix == np.inf), axis=1)
         limiting = bundle_productivity.min(axis=1)
-        limiting[output_mask] = 0
+        limiting[output_mask] = np.inf
 
         # Take the minimum over bundles to get the limiting constraint
         return limiting
