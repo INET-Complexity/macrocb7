@@ -10,6 +10,14 @@ N_INDUSTRIES = 2
 CONSTRUCTORS = [FirmTimeSeries.from_data, create_firms_timeseries]
 
 
+@pytest.fixture(autouse=True)
+def _restore_global_numpy_state():
+    # The switch-on test seeds numpy's global stream; restore it so later tests are unaffected.
+    state = np.random.get_state()
+    yield
+    np.random.set_state(state)
+
+
 def _firm_data() -> pd.DataFrame:
     rng = np.random.default_rng(0)
     employees = np.maximum(1.0, np.floor(rng.pareto(1.5, N_FIRMS) * 5.0))
