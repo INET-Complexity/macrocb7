@@ -881,6 +881,16 @@ class Country:
                 bank_overdraft_rate_on_firm_deposits=self.banks.ts.current("overdraft_rate_on_firm_deposits"),
             )
         )
+        # Book the same amounts at each firm's own bank
+        firm_deposit_interest, firm_overdraft_interest = self.firms.compute_deposit_interest_components(
+            bank_interest_rate_on_firm_deposits=self.banks.ts.current("interest_rate_on_firm_deposits"),
+            bank_overdraft_rate_on_firm_deposits=self.banks.ts.current("overdraft_rate_on_firm_deposits"),
+        )
+        self.banks.record_firm_deposit_interest(
+            deposit_interest_received=firm_deposit_interest,
+            overdraft_interest_paid=firm_overdraft_interest,
+            firm_corresponding_bank=self.firms.states["Corresponding Bank ID"],
+        )
 
         # Calculate paid interest of firms
         self.firms.ts.interest_paid.append(self.firms.compute_interest_paid())
@@ -902,6 +912,16 @@ class Country:
                 bank_interest_rate_on_household_deposits=self.banks.ts.current("interest_rate_on_household_deposits"),
                 bank_overdraft_rate_on_household_deposits=self.banks.ts.current("overdraft_rate_on_household_deposits"),
             )
+        )
+        # Book the same amounts at each household's own bank
+        household_deposit_interest, household_overdraft_interest = self.households.compute_deposit_interest_components(
+            bank_interest_rate_on_household_deposits=self.banks.ts.current("interest_rate_on_household_deposits"),
+            bank_overdraft_rate_on_household_deposits=self.banks.ts.current("overdraft_rate_on_household_deposits"),
+        )
+        self.banks.record_household_deposit_interest(
+            deposit_interest_received=household_deposit_interest,
+            overdraft_interest_paid=household_overdraft_interest,
+            households_corresponding_bank=self.households.states["Corresponding Bank ID"],
         )
 
         # Calculate paid interest of households

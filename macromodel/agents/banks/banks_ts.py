@@ -109,6 +109,11 @@ def create_banks_timeseries(bank_data: pd.DataFrame, scale: int) -> TimeSeries:
         interest_received_on_deposits=bank_data["Interest received from Deposits"].values,
         interest_received=bank_data["Interest received from Loans"].values
         + bank_data["Interest received from Deposits"].values,
+        # Interest on depositors' accounts, booked when the depositors pay or receive it.
+        household_overdraft_interest_received=np.zeros(len(bank_data)),
+        household_deposit_interest_paid=np.zeros(len(bank_data)),
+        firm_overdraft_interest_received=np.zeros(len(bank_data)),
+        firm_deposit_interest_paid=np.zeros(len(bank_data)),
         #
         interest_rates_on_short_term_firm_loans=bank_data["Short-Term Interest Rates on Firm Loans"].values,
         average_interest_rates_on_short_term_firm_loans=[
