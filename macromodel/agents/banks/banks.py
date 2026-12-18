@@ -388,13 +388,11 @@ class Banks(Agent):
         firm_corresponding_bank: np.ndarray,
         households_corresponding_bank: np.ndarray,
     ) -> None:
-        """Update deposit balances.
+        """Book depositors' balances gross at each depositor's own bank.
 
-        Records:
-        - Firm deposits by bank
-        - Household deposits by bank
-        - Total deposits from firms
-        - Total deposits from households
+        A positive balance is a deposit (bank liability) and a negative balance
+        an overdraft (bank asset); one depositor's overdraft is never netted
+        against another's deposit.
 
         Args:
             current_firm_deposits (np.ndarray): Current firm deposits
@@ -402,20 +400,19 @@ class Banks(Agent):
             firm_corresponding_bank (np.ndarray): Bank IDs for firms
             households_corresponding_bank (np.ndarray): Bank IDs for households
         """
-        current_deposits_from_firms = np.bincount(
-            firm_corresponding_bank,
-            weights=current_firm_deposits,
-            minlength=self.ts.current("n_banks"),
-        )
-        current_deposits_from_households = np.bincount(
-            households_corresponding_bank,
-            weights=current_household_deposits,
-            minlength=self.ts.current("n_banks"),
-        )
-        self.ts.deposits_from_firms.append(current_deposits_from_firms)
-        self.ts.total_deposits_from_firms.append([current_deposits_from_firms.sum()])
-        self.ts.deposits_from_households.append(current_deposits_from_households)
-        self.ts.total_deposits_from_households.append([current_deposits_from_households.sum()])
+        n_banks = self.ts.current("n_banks")
+        firm_balances = np.asarray(current_firm_deposits, dtype=float)
+        household_balances = np.asarray(current_household_deposits, dtype=float)
+        for name, ids, balances in (
+            ("firms", firm_corresponding_bank, firm_balances),
+            ("households", households_corresponding_bank, household_balances),
+        ):
+            deposits = np.bincount(ids, weights=np.maximum(balances, 0.0), minlength=n_banks)
+            overdrafts = np.bincount(ids, weights=np.maximum(-balances, 0.0), minlength=n_banks)
+            getattr(self.ts, "deposits_from_" + name).append(deposits)
+            getattr(self.ts, "total_deposits_from_" + name).append([deposits.sum()])
+            getattr(self.ts, "overdrafts_to_" + name).append(overdrafts)
+            getattr(self.ts, "total_overdrafts_to_" + name).append([overdrafts.sum()])
 
     def update_loans(self, credit_market: CreditMarket) -> None:
         """Update loan balances.
@@ -449,21 +446,21 @@ class Banks(Agent):
         - Total outstanding loans
         - Total deposits from firms
         - Total deposits from households
+        - Total overdrafts to firms and to households
 
         Returns:
             np.ndarray: Market share by bank
         """
-        total_amount_of_loans_and_deposits = (
-            np.absolute(self.ts.current("total_outstanding_loans")).sum()
-            + np.absolute(self.ts.current("deposits_from_firms")).sum()
-            + np.absolute(self.ts.current("deposits_from_households")).sum()
+        loans_and_deposits = (
+            np.absolute(self.ts.current("total_outstanding_loans"))
+            + self.ts.current("deposits_from_firms")
+            + self.ts.current("deposits_from_households")
+            + self.ts.current("overdrafts_to_firms")
+            + self.ts.current("overdrafts_to_households")
         )
+        total_amount_of_loans_and_deposits = loans_and_deposits.sum()
         if total_amount_of_loans_and_deposits > 0:
-            return (
-                np.absolute(self.ts.current("total_outstanding_loans"))
-                + np.absolute(self.ts.current("deposits_from_firms"))
-                + np.absolute(self.ts.current("deposits_from_households"))
-            ) / total_amount_of_loans_and_deposits
+            return loans_and_deposits / total_amount_of_loans_and_deposits
         else:
             return np.full(self.ts.current("n_banks"), 1.0 / self.ts.current("n_banks"))
 
@@ -505,20 +502,21 @@ class Banks(Agent):
         )
 
     def compute_deposits(self) -> np.ndarray:
-        """Calculate total deposits.
+        """Calculate the bank's central-bank balance.
 
-        Sums:
-        - Deposits from firms
-        - Deposits from households
+        Liabilities (deposits from firms and households, equity) less the
+        assets held with non-banks (loans and overdrafts).
 
         Returns:
-            np.ndarray: Total deposits by bank
+            np.ndarray: Central-bank balance by bank
         """
         return (
             self.ts.current("deposits_from_firms")
             + self.ts.current("deposits_from_households")
             + self.ts.current("equity")
             - self.ts.current("total_outstanding_loans")
+            - self.ts.current("overdrafts_to_firms")
+            - self.ts.current("overdrafts_to_households")
         )
 
     def handle_insolvency(self, credit_market: CreditMarket) -> float:
