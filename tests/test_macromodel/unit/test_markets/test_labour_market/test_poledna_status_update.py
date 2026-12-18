@@ -41,8 +41,8 @@ def _clearer() -> PolednaLabourMarketClearer:
     )
 
 
-def _agents(third_status: ActivityStatus):
-    """Two workers of firm 0 (labour input 2, desired 1) and one individual without a firm."""
+def _agents(third_status: ActivityStatus, third_firm: int = -1):
+    """Two workers of firm 0 (labour input 2, desired 1) and one individual without a firm (ID third_firm < 0)."""
     firms = SimpleNamespace(
         ts=_DummyTS(
             {
@@ -69,7 +69,7 @@ def _agents(third_status: ActivityStatus):
         states={
             "Activity Status": np.array([ActivityStatus.EMPLOYED, ActivityStatus.EMPLOYED, third_status], dtype=object),
             "Employment Industry": np.array([0, 0, 0]),
-            "Corresponding Firm ID": np.array([0, 0, -1]),
+            "Corresponding Firm ID": np.array([0, 0, third_firm]),
             "Corresponding Household ID": np.array([0, 1, 2]),
             "Offered Wage of Accepted Job": np.zeros(3),
         },
@@ -106,3 +106,13 @@ def test_individual_without_firm_keeps_non_employed_status(status_without_firm):
 
     assert individuals.states["Corresponding Firm ID"][2] == -1
     assert individuals.states["Activity Status"][2] == status_without_firm
+
+
+@pytest.mark.parametrize("third_firm", [-1, -2])
+def test_employed_without_firm_at_entry_becomes_unemployed(third_firm):
+    # The state is built directly, so a firm ID of -2 reaches the clearer unchanged.
+    firms, households, individuals = _agents(ActivityStatus.EMPLOYED, third_firm)
+
+    _clearer().clear(firms=firms, households=households, individuals=individuals)
+
+    assert individuals.states["Activity Status"][2] == ActivityStatus.UNEMPLOYED
