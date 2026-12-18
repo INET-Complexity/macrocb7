@@ -73,6 +73,10 @@ def make_country(firm_balances, firm_bank, household_balances, household_bank, d
         total_deposits_from_firms=[0.0],
         deposits_from_households=zeros_banks.copy(),
         total_deposits_from_households=[0.0],
+        overdrafts_to_firms=zeros_banks.copy(),
+        total_overdrafts_to_firms=[0.0],
+        overdrafts_to_households=zeros_banks.copy(),
+        total_overdrafts_to_households=[0.0],
         interest_received_on_loans=zeros_banks.copy(),
         interest_rate_on_firm_deposits=np.asarray(deposit_rates, dtype=float),
         overdraft_rate_on_firm_deposits=np.asarray(overdraft_rates, dtype=float),
@@ -161,14 +165,19 @@ def settle_and_book(country: Country) -> tuple[np.ndarray, np.ndarray]:
 
 
 def old_netted_bank_interest(banks: Banks) -> np.ndarray:
-    """The bank's interest on deposits as booked before this fix: on the net balance per bank and sector."""
+    """The bank's interest on deposits as booked before this fix: on the net balance per bank and sector.
+
+    The bank books deposits and overdrafts gross; their difference is the net balance the old formula used.
+    """
     current = banks.ts.current
+    net_firms = current("deposits_from_firms") - current("overdrafts_to_firms")
+    net_households = current("deposits_from_households") - current("overdrafts_to_households")
     return (
-        current("overdraft_rate_on_firm_deposits") * np.maximum(0, -current("deposits_from_firms"))
-        + current("overdraft_rate_on_household_deposits") * np.maximum(0, -current("deposits_from_households"))
+        current("overdraft_rate_on_firm_deposits") * np.maximum(0, -net_firms)
+        + current("overdraft_rate_on_household_deposits") * np.maximum(0, -net_households)
     ) - (
-        current("interest_rate_on_firm_deposits") * np.maximum(0, current("deposits_from_firms"))
-        + current("interest_rate_on_household_deposits") * np.maximum(0, current("deposits_from_households"))
+        current("interest_rate_on_firm_deposits") * np.maximum(0, net_firms)
+        + current("interest_rate_on_household_deposits") * np.maximum(0, net_households)
     )
 
 

@@ -68,7 +68,8 @@ def create_banks_timeseries(bank_data: pd.DataFrame, scale: int) -> TimeSeries:
             - equity/deposits/profits: Balance sheet items
             - market_share: Bank market shares
             - liability: Total liabilities
-            - deposits_from_firms/households: Deposit breakdown
+            - deposits_from_firms/households: Deposit breakdown (positive balances, gross)
+            - overdrafts_to_firms/households: Overdraft breakdown (negative balances, gross)
             - loans_to_firms/households: Loan portfolio
             - interest_rates: Various product rates
             - new_loans_fraction: Portfolio composition
@@ -92,6 +93,11 @@ def create_banks_timeseries(bank_data: pd.DataFrame, scale: int) -> TimeSeries:
         total_deposits_from_firms=[bank_data["Deposits from Firms"].values.sum()],
         deposits_from_households=bank_data["Deposits from Households"].values,
         total_deposits_from_households=[bank_data["Deposits from Households"].values.sum()],
+        # Overdrafts are a bank asset booked gross, depositor by depositor (zero at t0).
+        overdrafts_to_firms=np.zeros(len(bank_data)),
+        total_overdrafts_to_firms=[0.0],
+        overdrafts_to_households=np.zeros(len(bank_data)),
+        total_overdrafts_to_households=[0.0],
         #
         short_term_loans_to_firms=np.zeros(len(bank_data)),
         total_short_term_loans_to_firms=[0.0],
