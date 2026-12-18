@@ -330,6 +330,11 @@ class Country:
             scale=scale,
         )
 
+        # The t0 bank series deposits_from_* are data sums of the depositors' balances and the t0
+        # overdrafts_to_* are zero, so they are gross only if no opening balance is negative.
+        if (firms.ts.current("deposits") < 0.0).any() or (households.ts.current("wealth_deposits") < 0.0).any():
+            raise ValueError("Negative opening deposit balance: t0 bank deposits would be net, not gross.")
+
         central_bank = CentralBank.from_pickled_agent(
             synthetic_central_bank=synthetic_country.central_bank,
             configuration=country_configuration.central_bank,
