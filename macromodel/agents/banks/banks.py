@@ -313,11 +313,11 @@ class Banks(Agent):
     def compute_interest_received_on_deposits(self, central_bank_policy_rate: float) -> np.ndarray:
         """Calculate net interest received on deposits.
 
-        Computes interest considering:
-        - Positive and negative deposit balances
-        - Different rates for firms and households
-        - Overdraft rates for negative balances
-        - Regular deposit rates for positive balances
+        The bank earns the policy rate on its central-bank balance and pays it
+        on a negative one. On its depositors' accounts it receives exactly the
+        overdraft interest they paid and pays exactly the deposit interest they
+        received, booked depositor by depositor when the depositors settle
+        (``record_household_deposit_interest`` / ``record_firm_deposit_interest``).
 
         Args:
             central_bank_policy_rate (float): Current policy rate
@@ -327,15 +327,46 @@ class Banks(Agent):
         """
         return (
             central_bank_policy_rate * np.maximum(0, self.ts.current("deposits"))
-            + self.ts.current("overdraft_rate_on_firm_deposits")
-            * np.maximum(0, -self.ts.current("deposits_from_firms"))
-            + self.ts.current("overdraft_rate_on_household_deposits")
-            * np.maximum(0, -self.ts.current("deposits_from_households"))
+            + self.ts.current("firm_overdraft_interest_received")
+            + self.ts.current("household_overdraft_interest_received")
         ) - (
             central_bank_policy_rate * np.maximum(0, -self.ts.current("deposits"))
-            + self.ts.current("interest_rate_on_firm_deposits") * np.maximum(0, self.ts.current("deposits_from_firms"))
-            + self.ts.current("interest_rate_on_household_deposits")
-            * np.maximum(0, self.ts.current("deposits_from_households"))
+            + self.ts.current("firm_deposit_interest_paid")
+            + self.ts.current("household_deposit_interest_paid")
+        )
+
+    def record_household_deposit_interest(
+        self,
+        deposit_interest_received: np.ndarray,
+        overdraft_interest_paid: np.ndarray,
+        households_corresponding_bank: np.ndarray,
+    ) -> None:
+        """Book, at each household's own bank, the deposit and overdraft interest it settled this period."""
+        self.ts.household_deposit_interest_paid.append(
+            np.bincount(
+                households_corresponding_bank, weights=deposit_interest_received, minlength=self.ts.current("n_banks")
+            )
+        )
+        self.ts.household_overdraft_interest_received.append(
+            np.bincount(
+                households_corresponding_bank, weights=overdraft_interest_paid, minlength=self.ts.current("n_banks")
+            )
+        )
+
+    def record_firm_deposit_interest(
+        self,
+        deposit_interest_received: np.ndarray,
+        overdraft_interest_paid: np.ndarray,
+        firm_corresponding_bank: np.ndarray,
+    ) -> None:
+        """Book, at each firm's own bank, the deposit and overdraft interest it settled this period."""
+        self.ts.firm_deposit_interest_paid.append(
+            np.bincount(
+                firm_corresponding_bank, weights=deposit_interest_received, minlength=self.ts.current("n_banks")
+            )
+        )
+        self.ts.firm_overdraft_interest_received.append(
+            np.bincount(firm_corresponding_bank, weights=overdraft_interest_paid, minlength=self.ts.current("n_banks"))
         )
 
     def compute_profits(self) -> np.ndarray:
