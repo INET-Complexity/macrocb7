@@ -300,7 +300,11 @@ class FirmTimeSeries(TimeSeries):
                 0.0 if not calculate_hill_exponent else calculate_tail_exponent(data["Production"].values.copy())
             ],
             total_hill_tail_estimate_number_of_employees=[
-                0.0 if not calculate_hill_exponent else data["Number of Employees"].values.astype(int).copy()
+                (
+                    0.0
+                    if not calculate_hill_exponent
+                    else calculate_tail_exponent(data["Number of Employees"].values.astype(int).copy())
+                )
             ],
             total_hill_tail_estimate_output_by_employee=[
                 (
@@ -508,7 +512,11 @@ def create_firms_timeseries(
             0.0 if not calculate_hill_exponent else calculate_tail_exponent(data["Production"].values.copy())
         ],
         total_hill_tail_estimate_number_of_employees=[
-            0.0 if not calculate_hill_exponent else data["Number of Employees"].values.astype(int).copy()
+            (
+                0.0
+                if not calculate_hill_exponent
+                else calculate_tail_exponent(data["Number of Employees"].values.astype(int).copy())
+            )
         ],
         total_hill_tail_estimate_output_by_employee=[
             (
