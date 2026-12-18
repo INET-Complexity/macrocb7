@@ -35,6 +35,9 @@ import pandas as pd
 from numba import njit
 
 from macromodel.agents.banks.banks import Banks
+from macromodel.agents.banks.func.capital_requirement import (
+    capital_requirement_exposure,
+)
 from macromodel.agents.firms import Firms
 from macromodel.agents.firms.func.liquidation import recently_restructured
 from macromodel.agents.households.households import Households
@@ -277,7 +280,7 @@ class DefaultCreditMarketClearer(CreditMarketClearer):
             max_car = np.maximum(
                 0.0,
                 banks.ts.current("equity") / banks.parameters.capital_adequacy_ratio
-                - banks.ts.current("total_outstanding_loans")
+                - capital_requirement_exposure(banks)
                 - new_credit_by_bank,
             )
             max_supply_based_on_preferences_firms = (
@@ -447,7 +450,7 @@ class DefaultCreditMarketClearer(CreditMarketClearer):
                 # Supply
                 total_credit_supply = (
                     banks.ts.current("equity")[bank_id] / banks.parameters.capital_adequacy_ratio
-                    - banks.ts.current("total_outstanding_loans")[bank_id]
+                    - capital_requirement_exposure(banks)[bank_id]
                     - new_credit_by_bank[bank_id]
                 )
 
@@ -589,7 +592,7 @@ class DefaultCreditMarketClearer(CreditMarketClearer):
                 # Supply
                 total_credit_supply = (
                     banks.ts.current("equity")[bank_id] / banks.parameters.capital_adequacy_ratio
-                    - banks.ts.current("total_outstanding_loans")[bank_id]
+                    - capital_requirement_exposure(banks)[bank_id]
                     - new_credit_by_bank[bank_id]
                 )
 
@@ -711,7 +714,7 @@ class DefaultCreditMarketClearer(CreditMarketClearer):
                 # Supply
                 total_credit_supply = (
                     banks.ts.current("equity")[bank_id] / banks.parameters.capital_adequacy_ratio
-                    - banks.ts.current("total_outstanding_loans")[bank_id]
+                    - capital_requirement_exposure(banks)[bank_id]
                     - new_credit_by_bank[bank_id]
                 )
 
@@ -904,7 +907,8 @@ class PolednaCreditMarketClearer(CreditMarketClearer):
                     break
                 bank_cap_req = (
                     banks.ts.current("equity")[bank_id] / banks.parameters.capital_adequacy_ratio
-                    - (1 - 1.0 / loan_maturity) * banks.ts.current("total_outstanding_loans")[bank_id]
+                    - capital_requirement_exposure(banks)[bank_id]
+                    + banks.ts.current("total_outstanding_loans")[bank_id] / loan_maturity
                     - new_credit_by_bank[bank_id]
                 )
                 firm_risk_assessment = (
@@ -1021,7 +1025,7 @@ class WaterBucketCreditMarketClearer(CreditMarketClearer):
         max_car = np.maximum(
             0.0,
             banks.ts.current("equity") / banks.parameters.capital_adequacy_ratio
-            - banks.ts.current("total_outstanding_loans")
+            - capital_requirement_exposure(banks)
             - new_credit_by_bank,
         )
 
@@ -1309,7 +1313,7 @@ class WaterBucketCreditMarketClearer(CreditMarketClearer):
             0.0,
             np.minimum(
                 banks.ts.current("equity") / banks.parameters.capital_adequacy_ratio
-                - banks.ts.current("total_outstanding_loans")
+                - capital_requirement_exposure(banks)
                 - new_credit_by_bank,
                 max_supply_based_on_preferences - new_credit_by_bank,
             ),
